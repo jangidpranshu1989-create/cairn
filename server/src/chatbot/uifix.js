@@ -43,15 +43,25 @@ export function fixCalcText(answer) {
       let v; try { v = evalExpr(o.expr, vars); } catch { continue; }
       if (!isFinite(v)) continue;
       known.push(v);
-      if (/₹|rs|inr/i.test(o.prefix || '')) money.push({ v, big: !!o.big });
+      if (/₹|rs|inr/i.test(o.prefix || '')) money.push({ v, big: !!o.big, label: String(o.label || '') });
     }
   }
   if (!money.length) return text;
-  const main = (money.find(m => m.big) || money[0]).v;
-  const fmt = '₹' + Math.round(main).toLocaleString('en-IN');
-  // Only touch prose, never the code/ui blocks themselves.
-  return text.split(/(```[\s\S]*?```)/g).map((part, k) => k % 2 ? part : part.replace(MONEY, (m, _c, num, unit) => {
-    const v = parseFloat(num.replace(/,/g, '')) * (unit ? MULT[unit.toLowerCase()] : 1);
-    return known.some(x => near(v, x)) ? m : fmt;
-  })).join('');
+  const pick = money.find(m => m.big) || money[0];
+  const fmt = '₹' + Math.round(pick.v).toLocaleString('en-IN');
+  // Only sentences that name this output (e.g. "EMI") are touched, and only their first unexplained amount:
+  // totals or interest the widget doesn't show stay as written.
+  const words = pick.label.toLowerCase().match(/[a-z\u0900-\u097f]{3,}/g)?.filter(w => !/^(monthly|total|amount|your|the|per)$/.test(w)) || [];
+  if (!words.length) return text;
+  const fixSentence = (sn) => {
+    if (!words.some(w => sn.toLowerCase().includes(w))) return sn;
+    let done = false;
+    return sn.replace(MONEY, (m, _c, num, unit) => {
+      if (done) return m;
+      const v = parseFloat(num.replace(/,/g, '')) * (unit ? MULT[unit.toLowerCase()] : 1);
+      if (known.some(x => near(v, x))) return m;
+      done = true; return fmt;
+    });
+  };
+  return text.split(/(```[\s\S]*?```)/g).map((part, k) => k % 2 ? part : part.split(/(?<=[.!?\n।])/).map(fixSentence).join('')).join('');
 }

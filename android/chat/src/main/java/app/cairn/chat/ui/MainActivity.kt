@@ -60,6 +60,9 @@ class MainActivity : ComponentActivity() {
         val said = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (!said.isNullOrBlank()) Ui.draft = (Ui.draft.trimEnd() + " " + said).trim()
     }
+    private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) Voice.start(this) else toast("Cairn Live needs the microphone. Allow it in Settings > Apps > Cairn Chat.")
+    }
     private val pickImage = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { u -> if (u != null) attach(u) }
     private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) attach(u) }
 
@@ -110,6 +113,12 @@ class MainActivity : ComponentActivity() {
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag()).putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask Cairn")
         runCatching { voice.launch(i) }.onFailure { toast("Voice typing isn't available on this phone") }
+    }
+    /** Opens Cairn Live (hands-free voice conversation), asking for the microphone the first time. */
+    fun startLive() {
+        if (Store.mode == Mode.NONE) { toast("Sign in or continue as a guest first"); return }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) Voice.start(this)
+        else micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
     }
     fun pickPhoto() = pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     fun pickDocument() = runCatching { pickFile.launch(arrayOf("application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",

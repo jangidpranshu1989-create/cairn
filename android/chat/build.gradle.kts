@@ -6,6 +6,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// UI screenshot tests (JVM, no emulator): ./gradlew -Pshots :chat:recordPaparazziDebug
+if (project.hasProperty("shots")) apply(plugin = "app.cash.paparazzi")
+
 // Cairn Chat: the standalone AI chat app. Same release keystore as the browser, so the two apps can verify each other.
 val ksProps = Properties().apply {
     val f = rootProject.file("keystore.properties"); if (f.exists()) f.inputStream().use { load(it) }
@@ -13,6 +16,7 @@ val ksProps = Properties().apply {
 
 android {
     namespace = "app.cairn.chat"
+    sourceSets.getByName("test").java.setSrcDirs(if (project.hasProperty("shots")) listOf("src/test/java") else emptyList<String>())
     compileSdk = 35
     buildToolsVersion = "35.0.0"
 
@@ -20,8 +24,8 @@ android {
         applicationId = "app.cairn.chat"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.1.0"
         buildConfigField("String", "DEFAULT_SERVER", "\"${(project.findProperty("cairnServer") as String?) ?: "https://cairn-cloud-zzhe.onrender.com"}\"")
     }
 

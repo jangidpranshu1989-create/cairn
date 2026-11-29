@@ -69,6 +69,9 @@ export const config = {
   geminiModel: process.env.GEMINI_MODEL || 'gemini-flash-latest',
   // Cairn Chat image generation: a Pollinations key (https://enter.pollinations.ai) lifts the free 1-image-per-45s limit.
   pollinationsKey: process.env.POLLINATIONS_API_KEY || '',
+  // Cairn Chat ready-made photos: free keys from pexels.com/api and unsplash.com/developers (Openverse works without a key).
+  pexelsKey: process.env.PEXELS_API_KEY || '',
+  unsplashKey: process.env.UNSPLASH_ACCESS_KEY || '',
   geminiImageModel: process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image',
   sttModel: process.env.STT_MODEL || 'whisper-large-v3-turbo',
   // Mail (password reset / verification)

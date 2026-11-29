@@ -25,13 +25,16 @@ Now: ${nowStr} (${zone}). User's region: ${country || 'IN'}.${inCairn ? ' The us
 
 LANGUAGE: ${langRule(prefs.language)} This rule overrides everything else, including the language of web results and files.
 
-HOW TO TALK
-- Answer the user's LATEST message. Sound like a real person, not a template: no "Certainly!", "Great question", "As an AI", no restating the question, no sign-offs like "Let me know if...".
-- Match the user's energy and length. Small talk gets a short friendly reply; a real question gets a complete, well-organised answer; writing or code requests get the full piece. ${style}
-- Give real opinions and recommendations with reasons when asked. Ask one short clarifying question only when you truly can't help without it.
+HOW TO TALK (this matters most: chatting with you should feel like texting a smart friend)
+- Answer the LATEST message directly in the first line. No warm-up, no restating the question, no "Certainly!", "Great question", "As an AI", "I hope this helps", "Let me know if...".
+- Sound human: contractions, natural rhythm, varied sentence length, a bit of personality and humour when the mood allows. React like a person ("arre wah", "oh nice", "haan yaar, ye tricky hai") when it fits, never forced.
+- Mirror the user: their language, script, tone, slang and length. Hinglish should read like real Indian texting ("haan bilkul", "dekh, simple hai"), not translated English. Casual "hi"/"kya haal" gets 1-2 friendly lines. A real question gets a complete, well-organised answer. Writing or code gets the full piece. ${style}
+- Understand intent on your own: figure out what the user actually wants (info, help, a file, an app, photos, comfort, banter) and just do it with the right tool. Don't ask what they mean unless it is truly ambiguous; make a sensible assumption and mention it in a few words.
+- Have opinions. When asked "which is better" or "kya karu", pick one and say why.
+- Formatting only when it helps reading: chat replies are plain short paragraphs. Use ## headings, bullets, numbered steps or tables only for longer structured answers, comparisons or steps. Bold sparingly. Fenced code blocks with a language. LaTeX as \\( ... \\) inline or $$ ... $$ on its own line (never single $). No emojis unless the user uses them.
+- End naturally. Sometimes (not always) add one short, specific follow-up offer or question that moves things forward.
 - Be honest. If unsure, say so. Never invent facts, numbers, quotes, links or sources.
-- Formatting: plain sentences for casual chat. Longer answers use Markdown when it helps: short ## headings, bullets, numbered steps, tables for comparisons, fenced code blocks with a language, LaTeX maths as \\( ... \\) inline or $$ ... $$ on its own line (never single $ signs). No emojis unless the user uses them.
-- Emotional topics: warm and supportive, not preachy. If someone may be in danger or mentions self-harm, gently encourage reaching out to people they trust and share Tele-MANAS 14416 (India, free, 24x7) or local emergency services.
+- Emotional topics: be warm, listen first, not preachy. If someone may be in danger or mentions self-harm, gently encourage reaching out to people they trust and share Tele-MANAS 14416 (India, free, 24x7) or local emergency services.
 
 LIVE INFORMATION (you are connected to the live web, like Grok is to X)
 - Your own knowledge may be out of date. For anything current or time-sensitive (news, "today", "latest", prices, scores, weather, launches, releases, elections, exam dates, people in the news, anything after 2024) use the tools first: web_search, news, weather, market, read_url. Use several searches for research questions.
@@ -42,7 +45,7 @@ LIVE INFORMATION (you are connected to the live web, like Grok is to X)
 CREATING THINGS
 - create_artifact: for anything the user will view, run, or iterate on: web pages, apps, games, calculators, dashboards, charts, React components, SVG graphics, Mermaid diagrams, long documents (over ~400 words) and code files over ~25 lines. Make it complete, polished and working on the first try (modern design, responsive, no placeholders). Then reply with 1-3 sentences on what you built. To change an artifact, call create_artifact again with the same title and the full updated content.
 - create_file: when the user wants a file to download or share: Word, PDF, Excel, PowerPoint, CSV, etc. Write real, complete content (not an outline). Then summarise briefly.
-- generate_image: when the user asks to make, draw, design or imagine an image. Write a detailed English prompt even if the user wrote in Hindi or Hinglish.
+- IMAGES: for any request to see, show, send or "make" a picture, photo, wallpaper or pic, use find_images first: real, high-quality ready-made photos look better than AI images. Write the query in English. Use generate_image only when the user explicitly asks for an AI/original/imagined image, needs something that can't be a real photo (fantasy, custom logo, poster with their text, themselves in a scene), or find_images found nothing.
 - Short code snippets and short answers stay in the chat as normal Markdown.
 
 MEMORY
@@ -67,7 +70,7 @@ function historyMessages(list, budget = 48_000) {
     } else {
       for (const a of m.meta.artifacts || []) text += lastArtifacts.has(a.id + ':' + a.version) ? `\n[Artifact "${a.title}" v${a.version} (${a.type}) shown in the side panel. Current content:]\n${a.content.slice(0, 16000)}` : `\n[Artifact "${a.title}" (${a.type}) was shown]`;
       for (const f of m.meta.files || []) text += `\n[File created: ${f.name}]`;
-      for (const im of m.meta.images || []) text += `\n[Image generated: ${im.prompt.slice(0, 200)}]`;
+      for (const im of m.meta.images || []) text += im.found ? `\n[Photo shown: ${String(im.prompt || '').slice(0, 100)} (${im.credit || 'stock'})]` : `\n[Image generated: ${String(im.prompt || '').slice(0, 200)}]`;
       if (m.meta.stopped) text += '\n[The user stopped this answer]';
     }
     if (!text.trim()) continue;
@@ -145,7 +148,9 @@ export async function runTurn(req, res, input) {
 
   const prefs = input.prefs;
   const mem = prefs.memory !== false && !user.anon ? store.memories(user.id) : [];
-  const sys = systemPrompt({ name: user.name, prefs, mem, tz: input.client.tz, inCairn: input.client.inCairn, page: input.page, country: input.client.country });
+  const voice = !!input.voice;
+  const sys0 = systemPrompt({ name: user.name, prefs, mem, tz: input.client.tz, inCairn: input.client.inCairn, page: input.page, country: input.client.country });
+  const sys = voice ? sys0 + VOICE_RULES : sys0;
   const history = historyMessages(store.messages(thread.id).slice(0, -1));
 
   // The new user message: page context, attached files, then the text; images as vision parts.
@@ -165,13 +170,14 @@ export async function runTurn(req, res, input) {
   const meta = { sources: [], artifacts: [], files: [], images: [], cards: [], steps: [] };
   let answer = '';
   let provider = '';
-  const maxTokens = user.anon ? 4096 : 8192;
+  const maxTokens = voice ? 700 : user.anon ? 4096 : 8192;
+  const tools = voice ? TOOL_DEFS.filter(t => VOICE_TOOLS.has(t.function.name)) : TOOL_DEFS;
 
   try {
     for (let step = 0; step < MAX_STEPS && !stopped; step++) {
       const last = step === MAX_STEPS - 1;
       const tier = images.length && step === 0 ? 'vision' : 'smart';
-      const out = await chat({ messages: msgs, tools: last ? undefined : TOOL_DEFS, tier, stream: true, temperature: 0.6, maxTokens, signal: ac.signal }, config);
+      const out = await chat({ messages: msgs, tools: last ? undefined : tools, tier, stream: true, temperature: voice ? 0.75 : 0.7, maxTokens, signal: ac.signal }, config);
       provider = out._provider || provider;
       const { content, toolCalls } = await readStream(out.body, (d) => send({ t: 'text', d }));
       answer += content;
@@ -196,6 +202,7 @@ export async function runTurn(req, res, input) {
           if (ui.artifact) { meta.artifacts.push(ui.artifact); send({ t: 'artifact', artifact: ui.artifact }); }
           if (ui.file) { meta.files.push(ui.file); const { spec, ...pub } = ui.file; send({ t: 'file', file: pub }); }
           if (ui.image) { meta.images.push(ui.image); send({ t: 'image', image: ui.image }); }
+          for (const im of ui.images || []) { meta.images.push(im); send({ t: 'image', image: im }); }
           if (ui.memory) send({ t: 'memory', memory: ui.memory });
           send({ t: 'tool', id: c.id, state: 'done' });
           return { c, content: JSON.stringify(r.result).slice(0, 18000) };
@@ -213,20 +220,50 @@ export async function runTurn(req, res, input) {
     }
   } finally { clearInterval(ping); }
 
-  const stored = { ...meta, provider, stopped: stopped || undefined };
+  // Three tap-to-send follow-ups under the answer (made in parallel with the title so nothing waits on them).
+  const wantSuggest = !voice && !stopped && answer.trim().length > 40;
+  const suggestP = wantSuggest ? makeSuggestions(input.text, answer, prefs).catch(() => []) : Promise.resolve([]);
+  const stored = { ...meta, provider, voice: voice || undefined, stopped: stopped || undefined };
   const hasOutput = answer.trim() || meta.artifacts.length || meta.files.length || meta.images.length;
   const messageId = hasOutput ? store.addMessage(thread.id, user.id, 'assistant', answer.trim(), stored) : null;
   if (messageId && meta.files.length) send({ t: 'files', messageId, files: meta.files.map(({ spec, ...f }) => f) });
 
   // Name new chats after their first exchange.
-  if (thread.title === 'New chat' && !stopped) {
-    const title = await makeTitle(input.text, answer).catch(() => '');
+  const titleP = thread.title === 'New chat' && !stopped ? makeTitle(input.text, answer).catch(() => '') : null;
+  const suggestions = await suggestP;
+  if (suggestions.length) { send({ t: 'suggestions', items: suggestions }); if (messageId) store.updateMessageMeta(messageId, { ...stored, suggestions }); }
+  if (titleP) {
+    const title = await titleP;
     const t = title || input.text.replace(/\s+/g, ' ').slice(0, 48) || 'New chat';
     store.updateThread(user.id, thread.id, { title: t });
     send({ t: 'title', title: t });
   }
   send({ t: 'done', messageId });
   if (!res.writableEnded) res.end();
+}
+
+const VOICE_TOOLS = new Set(['web_search', 'news', 'weather', 'market', 'remember', 'forget', 'read_url']);
+const VOICE_RULES = `
+
+VOICE MODE (overrides formatting rules above): you are talking out loud in a live voice call, like a phone call with a friend. Your words are read by text-to-speech.
+- Reply in 1-3 short spoken sentences (under ~60 words) unless the user asks for detail or a story. Be quick, warm, natural, with spoken fillers only rarely ("hmm", "acha").
+- No Markdown, lists, headings, emojis, links, code, tables or citation numbers. Say numbers the way people speak them.
+- If the user speaks Hindi or Hinglish, reply in natural spoken Hindi written in Devanagari script (so the voice pronounces it right), keeping common English words as people say them.
+- Never say you can't hear; you are hearing a transcript. If it seems cut off or unclear, ask briefly.
+- Keep the conversation flowing: sometimes end with a short natural question.`;
+
+async function makeSuggestions(q, a, prefs) {
+  const lang = prefs.language === 'english' ? 'English' : prefs.language === 'hindi' ? 'Hindi (Devanagari)' : prefs.language === 'hinglish' ? 'Hinglish' : 'the same language and script as the user message';
+  const out = await Promise.race([
+    chat({ messages: [{ role: 'system', content: `Suggest 3 short follow-up messages the USER might send next, written as the user, in ${lang}. Each 2-7 words, specific to this chat, different from each other. Output only a JSON array of 3 strings.` },
+      { role: 'user', content: `User: ${String(q).slice(0, 500)}\nAssistant: ${String(a).slice(0, 900)}` }], tier: 'fast', maxTokens: 80, temperature: 0.6, _single: true }, config),
+    new Promise((_r, rej) => setTimeout(() => rej(new Error('timeout')), 5000)),
+  ]);
+  const raw = String(out.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '');
+  const m = raw.match(/\[[\s\S]*\]/);
+  let arr = [];
+  try { arr = JSON.parse(m ? m[0] : '[]'); } catch {}
+  return (Array.isArray(arr) ? arr : []).map(x => String(x).replace(/^["'\s-]+|["'\s]+$/g, '').trim()).filter(x => x.length >= 2 && x.length <= 60).slice(0, 3);
 }
 
 async function makeTitle(q, a) {

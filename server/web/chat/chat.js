@@ -187,7 +187,7 @@
     { i: ICON.globe, t: "Today's top news", s: 'Live headlines, summarised', p: "What are today's top news stories in India? Keep it short." },
     { i: ICON.sun, t: 'Weather this week', s: 'Forecast for your city', p: 'What is the weather this week in ' },
     { i: ICON.code, t: 'Build a mini app', s: 'Runs right here in the chat', p: 'Build an interactive expense tracker app with a chart, dark theme.' },
-    { i: ICON.spark, t: 'Create an image', s: 'From a short description', p: 'Create an image of a cozy tea stall in Jaipur at golden hour, cinematic.' },
+    { i: ICON.spark, t: 'Show photos', s: 'Beautiful real pictures', p: 'Show me beautiful photos of Ladakh' },
     { i: ICON.file, t: 'Make a document', s: 'Word, PDF, Excel or slides', p: 'Make a one-page PDF study plan for JEE Physics for the next 30 days.' },
     { i: ICON.spark, t: 'Markets right now', s: 'Nifty, Sensex, stocks, crypto', p: 'How are Nifty 50 and Sensex doing today?' },
   ];
@@ -253,7 +253,7 @@
   // Builds (or rebuilds) one assistant message. Returns { el, update(meta, text, streaming) }.
   function botEl(m) {
     const el = document.createElement('div'); el.className = 'm bot'; el.dataset.id = m.id || '';
-    el.innerHTML = `<div class="who">${ICON.logo}Cairn</div><div class="steps"></div><div class="src-row"></div><div class="cards"></div><div class="imgs"></div><div class="arts"></div><div class="files"></div><div class="md"></div><div class="err"></div><div class="m-actions"></div>`;
+    el.innerHTML = `<div class="who">${ICON.logo}Cairn</div><div class="steps"></div><div class="src-row"></div><div class="cards"></div><div class="imgs"></div><div class="arts"></div><div class="files"></div><div class="md"></div><div class="err"></div><div class="m-actions"></div><div class="sugg"></div>`;
     el._m = m;
     const q = (c) => el.querySelector('.' + c);
     const state = { text: m.content || '', meta: m.meta || {}, streaming: false };
@@ -279,6 +279,10 @@
       q('md').classList.toggle('cursor', state.streaming && !!body);
       q('err').innerHTML = meta.error ? `<div class="err-box">${esc(meta.error)}<button data-act="retry">Try again</button></div>` : '';
       q('m-actions').innerHTML = state.streaming || !el.dataset.id ? '' : `<button data-act="copy" aria-label="Copy" title="Copy">${ICON.copy}</button><button data-act="regen" aria-label="Regenerate" title="Regenerate">${ICON.redo}</button><button data-act="speak" aria-label="Read aloud" title="Read aloud">${ICON.speak}</button>${meta.stopped ? '<small style="color:var(--faint);font-size:12px;align-self:center;margin-left:6px">Stopped</small>' : ''}`;
+      const sg = state.streaming || !el.dataset.id || el !== el.parentElement?.lastElementChild ? [] : (meta.suggestions || []);
+      q('sugg').innerHTML = sg.map(x => `<button data-sugg="${esc(x)}">${esc(x)}</button>`).join('');
+      q('sugg').style.display = sg.length ? '' : 'none';
+      q('sugg').querySelectorAll('[data-sugg]').forEach(b => { b.onclick = () => { q('sugg').innerHTML = ''; send(b.dataset.sugg); }; });
     }
     function paintImages(imgs) {
       const box = q('imgs');
@@ -290,11 +294,11 @@
         const d = document.createElement('div'); d.className = 'gimg loading'; d.dataset.id = im.id;
         if (im.width && im.height) d.style.aspectRatio = `${im.width}/${im.height}`;
         const src = blobUrl(im.src);
-        d.innerHTML = `<img alt="${esc(im.prompt || 'Generated image')}" referrerpolicy="no-referrer"><div class="img-acts"><button data-act="retry-img" title="Retry" aria-label="Retry">${ICON.redo}</button><a href="${esc(src)}" target="_blank" rel="noopener noreferrer" download="cairn-image.png" title="Open" aria-label="Open">${ICON.dl}</a></div>`;
+        d.innerHTML = `<img alt="${esc(im.prompt || 'Generated image')}" referrerpolicy="no-referrer">${im.found && im.credit ? `<a class="img-credit" href="${esc(im.link || src)}" target="_blank" rel="noopener noreferrer">${esc(im.credit)}</a>` : ''}<div class="img-acts"><button data-act="retry-img" title="Retry" aria-label="Retry">${ICON.redo}</button><a href="${esc(src)}" target="_blank" rel="noopener noreferrer" download="cairn-image.png" title="Open" aria-label="Open">${ICON.dl}</a></div>`;
         const img = d.querySelector('img');
         img.onload = () => d.classList.remove('loading', 'failed');
         img.onerror = () => { d.classList.remove('loading'); d.classList.add('failed'); };
-        const load = () => { d.classList.remove('failed'); d.classList.add('loading'); if (im.external) loadExternal(src, img, d); else img.src = src; };
+        const load = () => { d.classList.remove('failed'); d.classList.add('loading'); if (im.external && !im.found) loadExternal(src, img, d); else img.src = src; };
         load();
         d.querySelector('[data-act=retry-img]').onclick = (e) => { e.stopPropagation(); load(); };
         img.onclick = () => lightbox(img.src);
@@ -403,6 +407,7 @@
   const toBottom = () => { if (pinned) scrollEl.scrollTop = scrollEl.scrollHeight; };
 
   async function send(text, opts = {}) {
+    document.querySelectorAll('.m.bot .sugg').forEach(x => { x.innerHTML = ''; x.style.display = 'none'; });
     if (S.streaming) return;
     text = text == null ? null : String(text).trim();
     const ready = S.attachments.filter(a => !a.busy);
@@ -481,6 +486,7 @@
         case 'files': bot.el.dataset.id = ev.messageId; meta.files = ev.files; repaint(); break;
         case 'artifact': (meta.artifacts ||= []).push(ev.artifact); addArtifact(ev.artifact); openArtifact(ev.artifact.id, ev.artifact.version, { auto: true }); repaint(); break;
         case 'memory': toast('Saved to memory: ' + ev.memory.fact); break;
+        case 'suggestions': meta.suggestions = ev.items || []; repaint(); break;
         case 'title': S.thread.title = ev.title; $('barTitle').textContent = ev.title; break;
         case 'error': meta.error = ev.message; repaint(); break;
         case 'done': if (ev.messageId) { bot.el.dataset.id = ev.messageId; bot.el._m.id = ev.messageId; } break;

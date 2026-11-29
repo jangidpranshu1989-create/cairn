@@ -71,4 +71,11 @@ object Ic {
     val Menu: ImageVector by lazy { lucide("Menu", false, "M4 6h16", "M4 12h16", "M4 18h16") }
     val SquarePen: ImageVector by lazy { lucide("SquarePen", false, "M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7", "M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z") }
     val Compass: ImageVector by lazy { lucide("Compass", false, "M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0", "m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z") }
+    val AudioLines: ImageVector by lazy { lucide("AudioLines", false, "M2 10v3", "M6 6v11", "M10 3v18", "M14 8v7", "M18 5v13", "M22 10v3") }
+    val MicOff: ImageVector by lazy { lucide("MicOff", false, "M12 19v3", "M15 9.34V5a3 3 0 0 0-5.68-1.33", "M16.95 16.95A7 7 0 0 1 5 12v-2", "M18.89 13.23A7.12 7.12 0 0 0 19 12v-2", "m2 2 20 20", "M9 9v3a3 3 0 0 0 5.12 2.12") }
+    val ArrowDown: ImageVector by lazy { lucide("ArrowDown", false, "M12 5v14", "m19 12-7 7-7-7") }
+    val CornerDownRight: ImageVector by lazy { lucide("CornerDownRight", false, "m15 10 5 5-5 5", "M4 4v7a4 4 0 0 0 4 4h12") }
+    val Square: ImageVector by lazy { lucide("Square", true, "M7.0 7.0h10.0a1.0 1.0 0 0 1 1.0 1.0v8.0a1.0 1.0 0 0 1 -1.0 1.0h-10.0a1.0 1.0 0 0 1 -1.0 -1.0v-8.0a1.0 1.0 0 0 1 1.0 -1.0Z") }
+    val ThumbsUp: ImageVector by lazy { lucide("ThumbsUp", false, "M7 10v12", "M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z") }
+    val Languages: ImageVector by lazy { lucide("Languages", false, "m5 8 6 6", "m4 14 6-6 2-3", "M2 5h12", "M7 2h1", "m22 22-5-10-5 10", "M14 18h6") }
 }

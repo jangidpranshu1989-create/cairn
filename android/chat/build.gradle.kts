@@ -14,8 +14,17 @@ val ksProps = Properties().apply {
     val f = rootProject.file("keystore.properties"); if (f.exists()) f.inputStream().use { load(it) }
 }
 
+// The artifact runner is shared with the web app: copy server/web/chat/sandbox.html into the APK's assets.
+val sandboxAssets = layout.buildDirectory.dir("generated/sandboxAssets")
+val copySandbox = tasks.register<Copy>("copySandboxRunner") {
+    from(rootProject.file("../server/web/chat/sandbox.html"))
+    into(sandboxAssets)
+}
+tasks.named("preBuild") { dependsOn(copySandbox) }
+
 android {
     namespace = "app.cairn.chat"
+    sourceSets.getByName("main").assets.srcDir(sandboxAssets)
     sourceSets.getByName("test").java.setSrcDirs(if (project.hasProperty("shots")) listOf("src/test/java") else emptyList<String>())
     compileSdk = 35
     buildToolsVersion = "35.0.0"
@@ -24,8 +33,8 @@ android {
         applicationId = "app.cairn.chat"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.3.0"
+        versionCode = 7
+        versionName = "1.3.1"
         buildConfigField("String", "DEFAULT_SERVER", "\"${(project.findProperty("cairnServer") as String?) ?: "https://cairn-cloud-zzhe.onrender.com"}\"")
     }
 

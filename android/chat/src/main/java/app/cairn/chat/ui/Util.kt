@@ -107,6 +107,22 @@ object Speaker {
         if (speakingId == id) { stop(); return }
         val plain = text.replace(Regex("```[\\s\\S]*?```"), " code block ").replace(Regex("\\[(\\d{1,2})]"), "").replace(Regex("[*_#>`|]"), "")
             .replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1").take(3900)
+        stop()
+        if (NaturalVoice.enabled) {
+            val parts = NaturalVoice.chunks(plain)
+            if (parts.isNotEmpty()) {
+                speakingId = id
+                parts.forEachIndexed { i, p ->
+                    NaturalVoice.enqueue(p, onDone = { if (i == parts.lastIndex && speakingId == id) speakingId = null },
+                        onFail = { if (speakingId == id) { NaturalVoice.stop(); device(id, parts.drop(i).joinToString(" ")) } })
+                }
+                return
+            }
+        }
+        device(id, plain)
+    }
+
+    private fun device(id: String, plain: String) {
         val go = { t: TextToSpeech ->
             val hindi = plain.count { it in '\u0900'..'\u097F' } > plain.length / 5
             t.language = if (hindi) Locale("hi", "IN") else Locale.getDefault()
@@ -120,5 +136,5 @@ object Speaker {
         val t = tts
         if (t != null) go(t) else { var created: TextToSpeech? = null; created = TextToSpeech(ChatApp.instance) { st -> if (st == TextToSpeech.SUCCESS) { tts = created; go(created!!) } else toast("Read aloud isn't available on this phone") } }
     }
-    fun stop() { tts?.stop(); speakingId = null }
+    fun stop() { tts?.stop(); NaturalVoice.stop(); speakingId = null }
 }

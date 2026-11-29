@@ -179,6 +179,12 @@ object Api {
         authed(uploadHttp) { url(ep("/chatbot/upload")).post(body) }.obj()
     }
 
+    /** Natural voice (ElevenLabs on the server): MP3 bytes for [text], or null when the server has no voice set up. */
+    fun tts(text: String): ByteArray? {
+        val body = JSONObject().put("text", text.take(2500)).toString().toRequestBody(JSON)
+        return authed { url(ep("/chatbot/tts")).post(body) }.use { r -> if (r.isSuccessful) r.body?.bytes()?.takeIf { it.size > 200 } else null }
+    }
+
     /** Cairn Live: one spoken turn to text (server Whisper). Returns "" for silence. */
     fun stt(wav: ByteArray, language: String?): String {
         val b = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("audio", "turn.wav", wav.toRequestBody("audio/wav".toMediaType()))

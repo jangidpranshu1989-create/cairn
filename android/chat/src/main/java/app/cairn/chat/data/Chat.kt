@@ -46,6 +46,8 @@ class Msg(id: String?, val role: String, content: String = "") {
     val images = mutableStateListOf<Img>()
     val steps = mutableStateListOf<Step>()
     val suggestions = mutableStateListOf<String>()
+    /** Facts Cairn saved to memory during this answer (shown as a small chip). */
+    val memories = mutableStateListOf<String>()
     var voice = false
     var attachments: List<Attach> = emptyList()
     var page: PageRef? = null
@@ -100,8 +102,6 @@ object Chat {
 
     fun loadHome() = scope.launch {
         if (status == null) runCatching { Api.status() }.onSuccess { status = it }
-        if (live.isEmpty()) runCatching { Api.live(if (Locale.getDefault().language == "hi") "HI" else country().let { if (it in setOf("US", "GB")) it else "IN" }) }
-            .onSuccess { a -> live.clear(); for (i in 0 until a.length()) a.optJSONObject(i)?.let { live += it } }
     }
 
     fun newChat() { stop(); threadId = null; title = "New chat"; messages.clear(); banner = null; Store.lastThread = null }
@@ -170,6 +170,8 @@ object Chat {
         when (ev.optString("t")) {
             "start" -> { ev.optString("userMessageId").ifBlank { null }?.let { id -> messages.getOrNull(messages.indexOf(a) - 1)?.takeIf { it.role == "user" }?.id = id } }
             "text" -> a.content += ev.optString("d")
+            "replace" -> a.content = ev.optString("text")
+            "memory" -> ev.optJSONObject("memory")?.optString("fact")?.ifBlank { null }?.let { if (it !in a.memories) a.memories += it }
             "tool" -> {
                 val id = ev.optString("id"); val s = a.steps.firstOrNull { it.id == id }
                 if (s == null) a.steps += Step(id, ev.optString("label").ifBlank { ev.optString("name") }, ev.optString("state", "run"))

@@ -84,10 +84,9 @@ fun AssistantMessage(m: Msg, isLast: Boolean) {
     var viewing by remember { mutableStateOf<Int?>(null) }
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 10.dp)) {
-            // While Cairn works, its mark becomes a tiny living orb.
-            androidx.compose.animation.Crossfade(m.streaming, label = "mark") { busy ->
-                if (busy) Orb(Modifier.size(22.dp), mode = if (m.content.isEmpty()) OrbMode.Thinking else OrbMode.Speaking, halo = false) else Logo(20.dp)
-            }
+            // While Cairn works, the top stone of its mark lifts and settles, like it's breathing.
+            val lift = if (m.streaming) rememberInfiniteTransition(label = "lift").animateFloat(0f, 1f, infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "l").value else 0f
+            Logo(20.dp, lift = lift)
             Spacer(Modifier.width(8.dp))
             Text("Cairn", color = C.text, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
             if (m.voice) { Spacer(Modifier.width(6.dp)); Icon(Ic.AudioLines, "Voice", Modifier.size(13.dp), tint = C.faint) }
@@ -111,6 +110,7 @@ fun AssistantMessage(m: Msg, isLast: Boolean) {
         if (m.streaming && m.content.isNotBlank()) TypingDots()
         if (m.images.isNotEmpty()) ImageGrid(m.images) { viewing = it }
         m.arts.forEach { a -> ArtCard(a) }
+        if (m.memories.isNotEmpty()) MemoryNote(m.memories.toList())
         m.files.forEach { f ->
             val ready = m.id != null
             Row(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.surface).border(1.dp, C.line, RoundedCornerShape(14.dp))
@@ -245,17 +245,40 @@ private fun Steps(m: Msg) {
 
 @Composable
 private fun ArtCard(a: Art) {
-    Row(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.surface).border(1.dp, C.line, RoundedCornerShape(14.dp)).clickable { Chat.openArt = a }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(C.agentSoft), contentAlignment = Alignment.Center) {
-            Icon(when (a.type) { "code" -> Ic.Code; "markdown", "document" -> Ic.FileText; else -> Ic.Sparkle }, null, Modifier.size(20.dp), tint = C.agent)
+    val runnable = a.type in setOf("html", "react", "svg", "mermaid")
+    val kind = when (a.type) { "html" -> "Web app"; "react" -> "React app"; "svg" -> "SVG graphic"; "mermaid" -> "Diagram"; "code" -> a.language.ifBlank { "Code" }; else -> "Document" }
+    val lines = remember(a.content) { a.content.count { it == '\n' } + 1 }
+    Column(Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.surface).border(1.dp, C.line2, RoundedCornerShape(14.dp)).clickable { Chat.openArt = a }) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(C.surface2).border(1.dp, C.line, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                Icon(when (a.type) { "code" -> Ic.Code; "markdown", "document" -> Ic.FileText; "html", "react" -> Ic.Globe; else -> Ic.Sparkle }, null, Modifier.size(19.dp), tint = C.agent)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(a.title.ifBlank { "Artifact" }, color = C.text, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(buildString { append(kind); append(" · $lines lines"); if (a.version > 1) append(" · v${a.version}") }, color = C.faint, fontSize = 12.sp)
+            }
+            Row(Modifier.clip(RoundedCornerShape(50)).background(if (runnable) C.agent else C.surface2).clickable { Chat.openArt = a }.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (runnable) Ic.Eye else Ic.Code, null, Modifier.size(14.dp), tint = if (runnable) androidx.compose.ui.graphics.Color.White else C.text)
+                Spacer(Modifier.width(6.dp))
+                Text(if (runnable) "Preview" else "Open", color = if (runnable) androidx.compose.ui.graphics.Color.White else C.text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(a.title.ifBlank { "Artifact" }, color = C.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(buildString { append(when (a.type) { "html" -> "Web app"; "react" -> "React app"; "svg" -> "SVG"; "mermaid" -> "Diagram"; "code" -> a.language.ifBlank { "Code" }; else -> "Document" }); if (a.version > 1) append(" · v${a.version}") },
-                color = C.faint, fontSize = 12.sp)
+    }
+}
+
+/** "Saved to memory" note under an answer when Cairn remembered something about the user. */
+@Composable
+private fun MemoryNote(facts: List<String>) {
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.padding(top = 10.dp).clip(RoundedCornerShape(10.dp)).clickable { open = !open }.padding(vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Ic.Brain, null, Modifier.size(14.dp), tint = C.agent)
+            Spacer(Modifier.width(6.dp))
+            Text(if (facts.size == 1) "Memory updated" else "Memory updated (${facts.size})", color = C.muted, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+            Icon(if (open) Ic.ExpandLess else Ic.ExpandMore, null, Modifier.size(14.dp), tint = C.faint)
         }
-        Text("Open", color = C.agent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        if (open) facts.forEach { Text("• $it", color = C.faint, fontSize = 12.5.sp, modifier = Modifier.padding(start = 20.dp, top = 4.dp)) }
     }
 }
 
@@ -340,12 +363,12 @@ private fun ImageViewer(images: List<Img>, start: Int, onDismiss: () -> Unit) {
     }
 }
 
-/** Before the first words arrive: three soft lines with an aurora light sweeping across them. */
+/** Before the first words arrive: three soft lines with a light sweep across them. */
 @Composable
 fun ThinkingSkeleton() {
     val x = rememberInfiniteTransition(label = "sk").animateFloat(-0.6f, 1.6f, infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing)), label = "x").value
     val base = C.surface2
-    val cols = listOf(base, C.g1.copy(alpha = .55f), C.g2.copy(alpha = .55f), C.g3.copy(alpha = .45f), base)
+    val cols = listOf(base, C.agent.copy(alpha = .28f), C.agent.copy(alpha = .38f), C.agent.copy(alpha = .28f), base)
     Column(Modifier.padding(top = 2.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         listOf(0.94f, 0.82f, 0.56f).forEachIndexed { i, w ->
             androidx.compose.foundation.Canvas(Modifier.fillMaxWidth(w).height(11.dp)) {

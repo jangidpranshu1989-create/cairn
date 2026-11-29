@@ -50,7 +50,7 @@ import java.util.Locale
 
 /**
  * Cairn Live: a hands-free voice conversation. It listens, sends what you said, speaks the answer sentence by sentence
- * while it is still streaming, then listens again — round and round until you end the call. Tap the orb to interrupt.
+ * while it is still streaming, then listens again — round and round until you end the call. Tap the circle to interrupt.
  */
 object Voice {
     var open by mutableStateOf(false)
@@ -89,7 +89,8 @@ object Voice {
         Speaker.stop()
         initTts(ctx.applicationContext)
         Chat.scope.launch {
-            val ok = sttChecked ?: runCatching { app.cairn.chat.data.Api.status().optBoolean("voice") }.getOrDefault(false).also { sttChecked = it }
+            val st = Chat.status?.takeIf { sttChecked != null } ?: runCatching { app.cairn.chat.data.Api.status() }.getOrNull()?.also { Chat.status = it }
+            val ok = (st?.optBoolean("voice") ?: false).also { sttChecked = it }
             if (my != session || !open) return@launch
             server = ok
             if (ok) { LiveMic.paused = false; LiveMic.guarded = false; LiveMic.start(micEvents); listen() }
@@ -122,9 +123,9 @@ object Voice {
         override fun failed(msg: String) { error = msg; mode = OrbMode.Idle }
     }
 
-    /** Stop Cairn mid-answer (you spoke over it or tapped the orb). */
+    /** Stop Cairn mid-answer (you spoke over it or tapped the circle). */
     private fun interrupt() {
-        watch?.cancel(); tts?.stop(); queued = 0
+        watch?.cancel(); tts?.stop(); NaturalVoice.stop(); queued = 0
         if (Chat.busy) Chat.stop()
     }
 
@@ -134,7 +135,7 @@ object Voice {
         watch?.cancel(); watch = null
         runCatching { sr?.cancel(); sr?.destroy() }; sr = null
         LiveMic.stop()
-        tts?.stop(); queued = 0
+        tts?.stop(); NaturalVoice.stop(); queued = 0
         if (Chat.busy && Chat.messages.lastOrNull()?.voice == true) Chat.stop()
         mode = OrbMode.Idle; level = 0f
     }
@@ -151,7 +152,7 @@ object Voice {
         else if (mode == OrbMode.Muted || mode == OrbMode.Idle) listen()
     }
 
-    /** Orb tap: interrupt Cairn while it speaks or thinks; otherwise start listening. */
+    /** Circle tap: interrupt Cairn while it speaks or thinks; otherwise start listening. */
     fun tap() {
         when (mode) {
             OrbMode.Speaking, OrbMode.Thinking -> { interrupt(); muted = false; LiveMic.paused = false; listen() }
@@ -264,8 +265,22 @@ object Voice {
     }
 
     private fun speak(text: String) {
+        if (NaturalVoice.enabled) {
+            // ElevenLabs: natural, human-like voice in any language. Falls back to the phone's voice if a sentence fails.
+            queued++
+            val my = session
+            NaturalVoice.enqueue(text,
+                onStart = { if (open && my == session) mode = OrbMode.Speaking },
+                onDone = { if (my == session) { queued--; checkDone() } },
+                onFail = { if (my == session) { queued--; if (open) deviceSpeak(text) } })
+            return
+        }
+        deviceSpeak(text)
+    }
+
+    private fun deviceSpeak(text: String) {
         val t = tts
-        if (t == null || !ttsReady) { main.postDelayed({ if (open) speak(text) }, 300); return }
+        if (t == null || !ttsReady) { main.postDelayed({ if (open) deviceSpeak(text) }, 300); return }
         val dev = text.count { it in '\u0900'..'\u097F' } > text.length / 6
         pickVoice(t, dev)
         queued++
@@ -326,9 +341,7 @@ fun VoiceScreen() {
     DisposableEffect(Unit) { onDispose { if (Voice.open) Voice.end() } }
     val view = androidx.compose.ui.platform.LocalView.current
     DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
-    val bg = Brush.verticalGradient(listOf(Color(0xFF07080D), Color(0xFF0D0F18), Color(0xFF07080D)))
-    Box(Modifier.fillMaxSize().background(bg).clickable(remember { MutableInteractionSource() }, null) {}) {
-        AuroraGlow(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.55f), Voice.level, Voice.mode)
+    Box(Modifier.fillMaxSize().background(Color(0xFF0A0B0D)).clickable(remember { MutableInteractionSource() }, null) {}) {
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             // Top bar
             Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -336,7 +349,7 @@ fun VoiceScreen() {
                     Icon(Ic.ExpandMore, "Close", Modifier.size(22.dp), tint = Color.White.copy(alpha = .8f))
                 }
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(if (Voice.mode == OrbMode.Muted) Color(0xFF777780) else Color(0xFF4ADE80)))
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(if (Voice.mode == OrbMode.Muted) Color(0xFF646A74) else Color(0xFF4C8DFF)))
                     Spacer(Modifier.width(8.dp))
                     Text("Cairn Live", color = Color.White, fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, letterSpacing = (-0.1).sp)
                 }
@@ -350,15 +363,17 @@ fun VoiceScreen() {
                 }
             }
             Spacer(Modifier.weight(0.7f))
-            Orb(Modifier.size(300.dp).clickable(remember { MutableInteractionSource() }, null) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); Voice.tap() },
-                level = Voice.level, mode = Voice.mode)
+            Box(Modifier.size(168.dp).clip(CircleShape).background(Color(0xFF141518)).border(1.dp, Color.White.copy(alpha = .07f), CircleShape)
+                .clickable(remember { MutableInteractionSource() }, null) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); Voice.tap() }, contentAlignment = Alignment.Center) {
+                VoiceBars(Modifier.size(76.dp, 64.dp), level = Voice.level, mode = Voice.mode)
+            }
             Spacer(Modifier.height(18.dp))
             AnimatedContent(Voice.error ?: when (Voice.mode) {
                 OrbMode.Listening -> if (Voice.heard.isBlank()) (if (Voice.server) "Go ahead, I'm listening" else "Listening") else "Listening…"
                 OrbMode.Thinking -> "Thinking"
-                OrbMode.Speaking -> if (Voice.server) "Speak anytime to interrupt" else "Tap the orb to interrupt"
+                OrbMode.Speaking -> if (Voice.server) "Speak anytime to interrupt" else "Tap to interrupt"
                 OrbMode.Muted -> "Mic is off"
-                OrbMode.Idle -> "Tap the orb to talk"
+                OrbMode.Idle -> "Tap to talk"
             }, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "status") { s ->
                 Text(s, color = if (Voice.error != null) Color(0xFFFCA5A5) else Color.White.copy(alpha = .55f), fontFamily = Inter, fontSize = 13.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp)
             }
@@ -391,35 +406,5 @@ private fun RoundAction(icon: ImageVector, label: String, bg: Color, fg: Color, 
         }
         Spacer(Modifier.height(8.dp))
         Text(label, color = Color.White.copy(alpha = .6f), fontFamily = Inter, fontSize = 12.sp)
-    }
-}
-
-/** Gemini-Live-style light at the bottom of the call: aurora bands that drift, and rise with your voice or Cairn's. */
-@Composable
-fun AuroraGlow(modifier: Modifier, level: Float, mode: OrbMode) {
-    var time by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) { val t0 = withFrameNanos { it }; while (true) withFrameNanos { time = (it - t0) / 1e9f } }
-    val target = when (mode) {
-        OrbMode.Listening -> 0.35f + 0.65f * level
-        OrbMode.Speaking -> 0.55f + 0.25f * kotlin.math.abs(kotlin.math.sin(time * 5.2f))
-        OrbMode.Thinking -> 0.32f + 0.1f * kotlin.math.sin(time * 2.6f)
-        else -> 0.18f
-    }
-    val lvl by androidx.compose.animation.core.animateFloatAsState(target, androidx.compose.animation.core.spring(0.7f, 120f), label = "glow")
-    val cols = when (mode) {
-        OrbMode.Listening -> listOf(Color(0xFF45D4E8), Color(0xFF3B82F6), Color(0xFF8B7BFF))
-        OrbMode.Speaking -> listOf(Color(0xFFFF9E7D), Color(0xFF8B7BFF), Color(0xFFFFC08A))
-        OrbMode.Thinking -> listOf(Color(0xFF8B7BFF), Color(0xFFD06BFF), Color(0xFF45D4E8))
-        else -> listOf(Color(0xFF3A3F55), Color(0xFF2A2E3F), Color(0xFF3A3F55))
-    }
-    androidx.compose.foundation.Canvas(modifier) {
-        val w = size.width; val h = size.height
-        cols.forEachIndexed { i, c ->
-            val x = w * (0.2f + 0.3f * i) + kotlin.math.sin(time * (0.35f + i * 0.13f) + i * 2f) * w * 0.18f
-            val r = w * (0.55f + 0.1f * i) * (0.75f + 0.45f * lvl)
-            val y = h + r * 0.35f - h * 0.55f * lvl
-            drawCircle(Brush.radialGradient(listOf(c.copy(alpha = 0.55f * (0.35f + lvl)), c.copy(alpha = 0f)), androidx.compose.ui.geometry.Offset(x, y), r), r,
-                androidx.compose.ui.geometry.Offset(x, y), blendMode = androidx.compose.ui.graphics.BlendMode.Screen)
-        }
     }
 }

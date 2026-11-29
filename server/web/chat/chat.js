@@ -474,6 +474,7 @@
       switch (ev.t) {
         case 'start': if (uEl && ev.userMessageId) { uEl.dataset.id = ev.userMessageId; uEl._m.id = ev.userMessageId; } break;
         case 'text': bot.state.text += ev.d; repaint(); break;
+        case 'replace': bot.state.text = ev.text || ''; repaint(); break;
         case 'tool': {
           const s = meta.liveSteps.find(x => x.id === ev.id);
           if (s) { s.state = ev.state; if (ev.error) s.error = ev.error; } else meta.liveSteps.push({ id: ev.id, name: ev.name, label: ev.label, state: ev.state });

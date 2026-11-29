@@ -57,4 +57,14 @@ class ChatShots {
         shot { ChatScreen() }
     }
     @Test fun recording() { Chat.messages += Msg("u1", "user", "hi"); Recorder.active = true; Recorder.seconds = 7; repeat(40) { Recorder.bars += (0.2f + 0.8f * kotlin.math.abs(kotlin.math.sin(it * .6f))) }; shot { ChatScreen() } }
+    @Test fun artifact() {
+        Chat.title = "To-do app"
+        Chat.messages += Msg("u1", "user", "Build a clean to-do app with dark mode")
+        val a = Msg("a1", "assistant", "Here's your to-do app. Add tasks, tick them off, filter by status, and everything is saved on your phone.\n\nWant categories or due dates next?\n\n```html\n<button onclick=\"alert(1)\">Hi</button>\n```")
+        a.steps += Step("s1", "Building “To-do app”", "done")
+        a.arts += Art("a_1", 1, "html", "To-do app", "html", "<!doctype html>\n<html>\n<body></body>\n</html>")
+        a.memories += "Is building apps and likes dark mode."
+        Chat.messages += a
+        shot { ChatScreen() }
+    }
 }

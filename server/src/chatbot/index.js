@@ -10,10 +10,12 @@ import { aiAuth, quota } from '../ai.js';
 import * as store from './store.js';
 import { runTurn } from './engine.js';
 import { render } from './files.js';
-import { readUpload, speechToText, MAX_UPLOAD } from './uploads.js';
+import { readUpload, speechToText, cleanTranscript, MAX_UPLOAD } from './uploads.js';
 import os from 'node:os';
 import fsp from 'node:fs/promises';
 import { readPage, trending, hostOf } from './live.js';
+import { elevenTTS, elevenSTT, speakable } from './eleven.js';
+import { Readable } from 'node:stream';
 
 export const chatbotRouter = express.Router();
 // Uploads stream to a temp file (not RAM) so 100 MB files don't strain the server; they're deleted right after reading.
@@ -39,7 +41,8 @@ chatbotRouter.get('/status', (_req, res) => res.json({
   ok: true,
   ai: !!(config.groqKey || config.nvidiaKey || config.geminiKey || config.openrouterKey || config.freeFallback),
   images: config.pollinationsKey || config.nvidiaKey || config.geminiKey ? 'server' : 'browser',
-  voice: !!config.groqKey,
+  voice: !!(config.groqKey || config.elevenKey),
+  tts: config.elevenKey ? 'elevenlabs' : '',
 }));
 
 // Live "what's happening" cards for the home screen (public, cached for 10 minutes).
@@ -138,11 +141,30 @@ chatbotRouter.post('/upload', aiAuth, rateLimit({ windowMs: 60_000, limit: 30, s
 });
 
 // Cairn Live: one spoken turn (a short WAV/M4A clip) to text. Quiet or noisy clips come back as ''.
+// Natural voice (ElevenLabs): streams MP3 for one sentence or reply. Clients fall back to the phone's voice on 503.
+chatbotRouter.post('/tts', aiAuth, rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false }), async (req, res) => {
+  if (!config.elevenKey) return res.status(503).json({ error: 'Natural voice is not set up on the server', code: 'no_tts' });
+  const text = speakable(req.body?.text);
+  if (!text) return res.status(400).json({ error: 'text required' });
+  const ac = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) ac.abort(); });
+  try {
+    const r = await elevenTTS(text, { voice: req.body?.voice, signal: ac.signal });
+    res.set({ 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' });
+    Readable.fromWeb(r.body).on('error', () => res.end()).pipe(res);
+  } catch (e) {
+    if (ac.signal.aborted) return;
+    console.warn('[chat] tts failed:', e.status || '', String(e.message).slice(0, 200));
+    res.status(e.status === 401 || e.status === 429 ? 503 : 502).json({ error: 'Voice unavailable', code: 'tts_failed' });
+  }
+});
+
 chatbotRouter.post('/stt', aiAuth, rateLimit({ windowMs: 60_000, limit: 50, standardHeaders: true, legacyHeaders: false }), tooBig(sttUpload.single('audio'), 'Clip too long'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'audio required' });
-  if (!config.groqKey) return res.status(503).json({ error: 'Voice needs a Groq API key on the server', code: 'no_stt' });
+  if (!config.groqKey && !config.elevenKey) return res.status(503).json({ error: 'Voice needs a Groq or ElevenLabs API key on the server', code: 'no_stt' });
   try {
     const lang = /^(en|hi)$/.test(req.body?.language) ? req.body.language : undefined;
+    if (!config.groqKey) return res.json({ text: cleanTranscript(await elevenSTT(new Blob([req.file.buffer], { type: req.file.mimetype || 'audio/wav' }), req.file.originalname || 'turn.wav', lang)) });
     const text = await speechToText(new Blob([req.file.buffer], { type: req.file.mimetype || 'audio/wav' }), req.file.originalname || 'turn.wav', { language: lang });
     res.json({ text });
   } catch (e) { console.warn('[chat] stt failed:', e.status || '', String(e.message).slice(0, 200)); res.status(502).json({ error: "Couldn't hear that. Try again." }); }

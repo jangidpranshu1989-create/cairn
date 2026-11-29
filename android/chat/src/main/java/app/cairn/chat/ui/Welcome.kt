@@ -59,6 +59,8 @@ fun Welcome() {
                 if (Ui.signingIn) CircularProgressIndicator(Modifier.size(18.dp), color = C.accentInk, strokeWidth = 2.dp)
                 else { Icon(Ic.Compass, null, Modifier.size(18.dp)); Spacer(Modifier.width(10.dp)); Text("Continue with Cairn browser", fontWeight = FontWeight.SemiBold) }
             }
+            Text("Uses the account you're signed in to in the Cairn browser. Confirm with your fingerprint, no password needed.",
+                color = C.faint, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
             Spacer(Modifier.height(10.dp))
         }
         if (showEmail) {

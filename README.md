@@ -6,8 +6,8 @@
 
 **Just say it. Cairn gets it done.** Ask in English, Hindi, Hinglish or any language. Cairn browses, compares prices across trusted stores, fills your cart and stops at payment so you approve it with your fingerprint.
 
-[![Download Android APK](https://img.shields.io/badge/Download%20Android%20APK-v3.9.0%20·%2010%20MB-D9C3A0?style=for-the-badge&logo=android&logoColor=161618&labelColor=EEEDEA)](https://github.com/jangidpranshu1989-create/cairn/releases/latest/download/Cairn-Android.apk)
-[![Download Cairn Chat APK](https://img.shields.io/badge/Download%20Cairn%20Chat%20APK-v1.0.0-D9C3A0?style=for-the-badge&logo=android&logoColor=161618&labelColor=EEEDEA)](https://github.com/jangidpranshu1989-create/cairn/releases/latest/download/Cairn-Chat-Android.apk)
+[![Download Android APK](https://img.shields.io/badge/Download%20Android%20APK-v3.9.1%20·%2010%20MB-D9C3A0?style=for-the-badge&logo=android&logoColor=161618&labelColor=EEEDEA)](https://github.com/jangidpranshu1989-create/cairn/releases/latest/download/Cairn-Android.apk)
+[![Download Cairn Chat APK](https://img.shields.io/badge/Download%20Cairn%20Chat%20APK-v1.0.1-D9C3A0?style=for-the-badge&logo=android&logoColor=161618&labelColor=EEEDEA)](https://github.com/jangidpranshu1989-create/cairn/releases/latest/download/Cairn-Chat-Android.apk)
 [![Download Desktop](https://img.shields.io/badge/Download%20Desktop-Windows%20·%20macOS%20·%20Linux-EEEDEA?style=for-the-badge&logo=googlechrome&logoColor=161618&labelColor=D9C3A0)](https://jangidpranshu1989-create.github.io/cairn/download.html#desktop)
 
 [Website](https://jangidpranshu1989-create.github.io/cairn/) · [Get it on Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/jangidpranshu1989-create/cairn) · [Changelog](https://jangidpranshu1989-create.github.io/cairn/changelog.html) · [Latest release](https://github.com/jangidpranshu1989-create/cairn/releases/latest)
@@ -20,6 +20,7 @@ Full 30-second demos (1080x1920): [Home and answers](https://github.com/jangidpr
 
 ## What's new in 3.9
 
+- **Fingerprint sign-in for Cairn Chat (3.9.1)** — sign in once in the Cairn browser, then "Continue with Cairn browser" in Cairn Chat asks for your fingerprint, face or screen lock and signs you in without a password. If the browser isn't signed in, it opens Cairn Account sign-in (passkey or password) first. Offline (503) and busy (429) servers now show a clear message.
 - **Cairn Chat app for Android (3.9.0)** — Cairn Chat is now also a separate native app (`Cairn-Chat-Android.apk`, package `app.cairn.chat`) connected to the browser the way Grok is connected to X. Sign in with one tap from the Cairn browser, "Ask Cairn Chat about this page" in the browser opens the app with the page attached, links in chats open in Cairn, and you can share text, links or photos to it from any app. It has live web and news answers with sources, weather/market/crypto cards, file downloads, artifact previews, images, voice input and read aloud, and syncs with `/chat` on the web. Both apps verify each other's signing key before sharing anything.
 
 ## What's new in 3.8

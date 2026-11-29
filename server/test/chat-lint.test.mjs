@@ -33,3 +33,10 @@ test('a wrong EMI in the text is corrected from the calculator formula', async (
   assert.match(out, /₹17,356/); assert.ok(!out.split('```')[0].includes('1.75'));
   assert.equal(fixCalcText('EMI is ₹17,356.\n\n```ui\n' + a.split('```ui\n')[1]), 'EMI is ₹17,356.\n\n```ui\n' + a.split('```ui\n')[1]);
 });
+
+test('totals the calculator does not show are left alone', async () => {
+  const { fixCalcText } = await import('../src/chatbot/uifix.js');
+  const ui = '\n\n```ui\n{"type":"calculator","inputs":[{"id":"p","value":1000000},{"id":"r","value":9},{"id":"n","value":5}],"outputs":[{"label":"Monthly EMI","expr":"p*(r/1200)*(1+r/1200)^(n*12)/((1+r/1200)^(n*12)-1)","prefix":"₹","big":true}]}\n```';
+  const out = fixCalcText('EMI lagbhag ₹25,000 hogi. Total tum ₹12,45,480 chukaoge, jisme ₹2,45,480 byaaj hai.' + ui);
+  assert.match(out, /^EMI lagbhag ₹20,758 hogi\. Total tum ₹12,45,480 chukaoge, jisme ₹2,45,480 byaaj hai\./);
+});

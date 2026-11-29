@@ -1,0 +1,5 @@
+Cairn 3.8.0
+- New: Cairn Chat, a full AI chat with live web and news answers.
+- Creates files, images and live previews of code and apps.
+- Menu: "Ask Cairn Chat about this page" opens the chat signed in.
+- Reads photos, PDFs, Word and Excel files you attach.

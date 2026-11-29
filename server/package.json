@@ -1,6 +1,6 @@
 {
   "name": "cairn-server",
-  "version": "3.7.0",
+  "version": "3.8.0",
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
@@ -16,15 +16,22 @@
     "@simplewebauthn/server": "^14.0.3",
     "bcryptjs": "^3.0.3",
     "better-sqlite3": "^12.11.1",
+    "docx": "^9.16.2",
     "dotenv": "^18.0.10",
+    "exceljs": "^4.4.0",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.5",
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
+    "jszip": "^3.10.2",
+    "marked": "^18.3.0",
     "multer": "^2.5.0",
     "nodemailer": "^10.6.0",
+    "pdfkit": "^0.21.0",
+    "pptxgenjs": "^4.0.1",
     "qrcode": "^1.5.4",
     "svg-captcha": "^1.4.0",
+    "unpdf": "^2.2.3",
     "ws": "^8.23.0",
     "zod": "^4.6.7"
   },
@@ -34,5 +41,9 @@
   },
   "optionalDependencies": {
     "libsql": "^0.5.29"
+  },
+  "overrides": {
+    "image-size": "^2.0.3",
+    "uuid": "^11.1.1"
   }
 }

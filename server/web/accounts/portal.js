@@ -4,7 +4,7 @@
   const params = new URLSearchParams(location.search);
   const handoff = ['desktop', 'android'].includes(params.get('handoff')) ? params.get('handoff') : '';
   // After sign-in, go back to the consent screen (same-origin relative path only).
-  const ret = (() => { const r = params.get('return') || ''; return /^(consent\.html\?\S*|\.\.\/developers\/)$/.test(r) ? r : ''; })();
+  const ret = (() => { const r = params.get('return') || ''; return /^(consent\.html\?\S*|\.\.\/developers\/|\.\.\/chat\/)$/.test(r) ? r : ''; })();
   let mode = params.get('mode') === 'signup' ? 'signup' : 'signin';
   let captchaToken = null;
 

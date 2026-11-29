@@ -6,7 +6,7 @@
 
 **Just say it. Cairn gets it done.** Ask in English, Hindi, Hinglish or any language. Cairn browses, compares prices across trusted stores, fills your cart and stops at payment so you approve it with your fingerprint.
 
-[![Download Android APK](https://img.shields.io/badge/Download%20Android%20APK-v3.7.0%20·%2010%20MB-D9C3A0?style=for-the-badge&logo=android&logoColor=161618&labelColor=EEEDEA)](https://github.com/jangidpranshu1989-create/cairn/releases/latest/download/Cairn-Android.apk)
+[![Download Android APK](https://img.shields.io/badge/Download%20Android%20APK-v3.8.0%20·%2010%20MB-D9C3A0?style=for-the-badge&logo=android&logoColor=161618&labelColor=EEEDEA)](https://github.com/jangidpranshu1989-create/cairn/releases/latest/download/Cairn-Android.apk)
 [![Download Desktop](https://img.shields.io/badge/Download%20Desktop-Windows%20·%20macOS%20·%20Linux-EEEDEA?style=for-the-badge&logo=googlechrome&logoColor=161618&labelColor=D9C3A0)](https://jangidpranshu1989-create.github.io/cairn/download.html#desktop)
 
 [Website](https://jangidpranshu1989-create.github.io/cairn/) · [Get it on Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/jangidpranshu1989-create/cairn) · [Changelog](https://jangidpranshu1989-create.github.io/cairn/changelog.html) · [Latest release](https://github.com/jangidpranshu1989-create/cairn/releases/latest)
@@ -16,6 +16,10 @@
 Full 30-second demos (1080x1920): [Home and answers](https://github.com/jangidpranshu1989-create/cairn/releases/download/v3.0.0/Cairn-Demo-Home.mp4) · [Shopping and Circle to Ask](https://github.com/jangidpranshu1989-create/cairn/releases/download/v3.0.0/Cairn-Demo-Shopping.mp4)
 
 </div>
+
+## What's new in 3.8
+
+- **Cairn Chat (3.8.0)** — a full AI chat at `/chat` on Cairn Cloud, wired into the browser the way Grok is wired into X. It answers with live web and news search and source cards, shows weather, market and crypto cards, creates Word/PDF/Excel/PowerPoint/CSV files, opens code, web pages, React apps, SVG and Mermaid diagrams in a live artifact panel with versions, generates images, and reads the images, PDFs, Word, Excel and code files you attach. "Ask Cairn Chat about this page" (desktop menu, Ctrl+Shift+K, right-click, new tab page, Android menu) shares the page and opens the chat signed in. Voice input, read aloud, memory, custom instructions and a guest mode are included.
 
 ## What's new in 3.7
 

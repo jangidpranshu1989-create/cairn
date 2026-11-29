@@ -156,6 +156,7 @@ function createWindow() {
   tabs.on('ask', (text) => send('agent:prefill', { text, run: true }));
   tabs.on('speak', (text) => send('agent:event', { type: 'speak', text }));
   tabs.on('tool', (t) => runPageTool(t));
+  tabs.on('chat', (o) => openCairnChat(o));
   tabs.isAuthorizeUrl = (url) => cloud.isAuthorizeUrl(url);
   tabs.on('oauth-authorize', async (url, tab) => {
     const wc = tab.view.webContents;
@@ -261,7 +262,33 @@ function openMindmap(m) {
   tabs.create(`cairn://mindmap?id=${id}`);
 }
 
+// Cairn Chat (the full chat app on Cairn Cloud). Signed in: hand over the page and a one-time sign-in link so the
+// chat opens signed in with the page attached. Guest: open the chat with the page link in the prompt.
+async function openCairnChat({ withPage = false, prompt = '', selection = '' } = {}) {
+  const base = store.get().settings.data.serverUrl.replace(/\/$/, '');
+  const t = tabs.active;
+  const onPage = withPage && t && /^https?:/.test(t.url);
+  if (withPage && !onPage) return send('toast', { text: 'Open a web page first' });
+  try {
+    if (!cloud.isSignedIn()) {
+      const q = prompt || (onPage ? `Summarise this page and tell me the key points: ${t.url}` : '');
+      return tabs.create(`${base}/chat/${q ? '?from=desktop&q=' + encodeURIComponent(q.slice(0, 500)) : '?from=desktop'}`);
+    }
+    let contextId;
+    if (onPage) {
+      send('tool:busy', { kind: 'chat', busy: true });
+      const a = await pageTools.getArticle(t.view.webContents).catch(() => ({ title: t.title, url: t.url, text: '' }));
+      contextId = (await cloud.api('/chatbot/context', { method: 'POST', body: { url: t.url, title: a.title || t.title || '', text: String(a.text || '').slice(0, 60000), selection } })).id;
+    }
+    const body = { from: 'desktop', ...(contextId ? { contextId } : {}), ...(prompt ? { prompt } : {}) };
+    tabs.create((await cloud.api('/chatbot/link', { method: 'POST', body })).url);
+  } catch (e) {
+    send('toast', { text: /fetch|network|ENOTFOUND|ECONN/i.test(String(e.message)) ? "Cairn Chat isn't reachable right now. Check your internet connection." : e.message, error: true });
+  } finally { send('tool:busy', { kind: 'chat', busy: false }); }
+}
+
 async function runPageTool(kind) {
+  if (kind === 'chat') return openCairnChat({ withPage: true });
   const t = tabs.active;
   if (!t || !/^https?:/.test(t.url)) return send('toast', { text: 'Open a web page first' });
   const wc = t.view.webContents;
@@ -445,6 +472,7 @@ function registerIpc() {
   handle('cloud:signup', (_e, payload) => cloud.signup(payload), { internal: true });
   handle('cloud:logout', () => cloud.logout(), { internal: true });
   handle('cloud:me', () => cloud.api('/auth/me'), { internal: true });
+  handle('chat:open', (_e, o) => openCairnChat({ withPage: !!o?.withPage, prompt: typeof o?.prompt === 'string' ? o.prompt.slice(0, 500) : '' }), { internal: true });
   handle('cloud:devices', () => cloud.devices(), { internal: true });
   handle('cloud:pair', () => cloud.pairStart(), { internal: true });
   handle('cloud:removeDevice', (_e, id) => cloud.removeDevice(id), { internal: true });
@@ -627,6 +655,9 @@ function appMenu() {
     { label: 'Downloads', accelerator: 'CmdOrCtrl+J', click: () => openDownloads() },
     { label: 'Passwords', click: go('cairn://passwords') },
     { type: 'separator' },
+    { label: 'Cairn Chat', accelerator: 'CmdOrCtrl+Shift+K', click: () => openCairnChat() },
+    { label: 'Ask Cairn Chat about this page', click: () => openCairnChat({ withPage: true }) },
+    { type: 'separator' },
     { label: 'Summarize page', click: () => runPageTool('summary') },
     { label: 'Mind map', click: () => runPageTool('mindmap') },
     { label: 'Reader view', click: () => runPageTool('reader') },
@@ -667,6 +698,8 @@ function buildMenu() {
       { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => send('zoom', -1) },
       { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => send('zoom', 0) },
       { label: 'Toggle Assistant', accelerator: 'CmdOrCtrl+K', click: () => send('agent:toggle') },
+      { label: 'Open Cairn Chat', accelerator: 'CmdOrCtrl+Shift+K', click: () => openCairnChat() },
+      { label: 'Ask Cairn Chat About This Page', click: () => openCairnChat({ withPage: true }) },
       { label: 'Developer Tools', accelerator: isMac ? 'Alt+Cmd+I' : 'Ctrl+Shift+I', click: () => t().active?.view.webContents.toggleDevTools() },
       { label: 'Browser UI DevTools', accelerator: 'CmdOrCtrl+Alt+Shift+I', click: () => win.webContents.openDevTools({ mode: 'detach' }) },
       { role: 'togglefullscreen' },

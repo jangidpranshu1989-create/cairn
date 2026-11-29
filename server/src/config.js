@@ -67,6 +67,9 @@ export const config = {
   // Optional: Google Gemini (free tier key from aistudio.google.com) as another vision + chat provider.
   geminiKey: process.env.GEMINI_API_KEY || '',
   geminiModel: process.env.GEMINI_MODEL || 'gemini-flash-latest',
+  // Cairn Chat image generation: a Pollinations key (https://enter.pollinations.ai) lifts the free 1-image-per-45s limit.
+  pollinationsKey: process.env.POLLINATIONS_API_KEY || '',
+  geminiImageModel: process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image',
   sttModel: process.env.STT_MODEL || 'whisper-large-v3-turbo',
   // Mail (password reset / verification)
   smtpUrl: process.env.SMTP_URL || '',

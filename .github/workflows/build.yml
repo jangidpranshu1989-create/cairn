@@ -75,12 +75,15 @@ jobs:
           else echo "No keystore secret: release APK will be unsigned"; fi
       - run: |
           chmod +x gradlew && ./gradlew testDebugUnitTest assembleRelease --no-daemon
-          cd app/build/outputs/apk/release && f=$(ls *.apk | head -1) && mv "$f" Cairn-Android.apk
+          (cd app/build/outputs/apk/release && f=$(ls *.apk | head -1) && mv "$f" Cairn-Android.apk)
+          (cd chat/build/outputs/apk/release && f=$(ls *.apk | head -1) && mv "$f" Cairn-Chat-Android.apk)
         working-directory: android
       - uses: actions/upload-artifact@v6
         with:
           name: cairn-android
-          path: android/app/build/outputs/apk/release/*.apk
+          path: |
+            android/app/build/outputs/apk/release/*.apk
+            android/chat/build/outputs/apk/release/*.apk
       - name: Write in-app update manifest
         if: startsWith(github.ref, 'refs/tags/v')
         working-directory: android
@@ -98,4 +101,5 @@ jobs:
         with:
           files: |
             android/app/build/outputs/apk/release/*.apk
+            android/chat/build/outputs/apk/release/*.apk
             android/app/build/outputs/apk/release/android-update.json

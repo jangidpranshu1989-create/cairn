@@ -113,11 +113,31 @@ fun trackPrice(tab: Tab) {
 
 /** Opens Cairn Chat (the full chat app on Cairn Cloud) in a new tab. Signed in: the page is shared and the chat opens
  *  signed in through a one-time link. Guest: the chat opens with the page link in the first question. */
+const val CHAT_ASK = "app.cairn.chat.action.ASK"
+
+/** True when the Cairn Chat app is installed and signed with the same key as this browser. */
+fun chatAppTrusted(): Boolean = runCatching {
+    val pm = act.packageManager
+    pm.getPackageInfo(ChatSignInActivity.CHAT_PKG, 0)
+    pm.checkSignatures(ChatSignInActivity.CHAT_PKG, act.packageName) == android.content.pm.PackageManager.SIGNATURE_MATCH
+}.getOrDefault(false)
+
 fun openCairnChat(withPage: Boolean = false, prompt: String? = null) {
     val tab = Browser.current
     val onPage = withPage && tab != null && !tab.isNtp && tab.url.startsWith("http")
     val base = Prefs.server.trimEnd('/')
     if (withPage && !onPage) { act.toast("Open a web page first"); return }
+    // The Cairn Chat app (same signing key) gets the page directly; otherwise fall back to the web chat.
+    if (chatAppTrusted()) {
+        uiScope.launch {
+            val a = if (onPage) tab!!.web?.let { w -> runCatching { app.cairn.browser.agent.PageTools.article(w) }.getOrNull() } else null
+            val i = Intent(CHAT_ASK).setPackage(ChatSignInActivity.CHAT_PKG).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (onPage) i.putExtra("url", tab!!.url).putExtra("title", a?.title?.ifBlank { null } ?: tab.title).putExtra("text", a?.text.orEmpty().take(60_000))
+            if (!prompt.isNullOrBlank()) i.putExtra("prompt", prompt.take(2000))
+            runCatching { act.startActivity(i) }.onFailure { act.toast("Couldn't open Cairn Chat") }
+        }
+        return
+    }
     uiScope.launch {
         val url = runCatching {
             if (!Prefs.isSignedIn) {

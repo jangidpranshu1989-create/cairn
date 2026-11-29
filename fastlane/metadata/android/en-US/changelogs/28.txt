@@ -1,0 +1,5 @@
+Cairn 3.9.0
+- New: Cairn Chat, a separate Android app that works with the browser.
+- Sign in to Cairn Chat with one tap from the browser.
+- "Ask Cairn Chat about this page" opens the app with the page attached.
+- Links from Cairn Chat open in Cairn.

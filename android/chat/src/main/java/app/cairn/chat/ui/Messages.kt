@@ -1,0 +1,257 @@
+package app.cairn.chat.ui
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import app.cairn.chat.data.Api
+import app.cairn.chat.data.Art
+import app.cairn.chat.data.Chat
+import app.cairn.chat.data.Img
+import app.cairn.chat.data.Msg
+import org.json.JSONObject
+import java.util.Locale
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@Composable
+fun UserBubble(m: Msg) {
+    val ctx = LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        m.page?.let { p ->
+            Row(Modifier.padding(bottom = 6.dp).widthIn(max = 280.dp).clip(RoundedCornerShape(12.dp)).background(C.agentSoft).clickable { openLink(ctx, p.url) }.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Ic.Globe, null, Modifier.size(14.dp), tint = C.agent); Spacer(Modifier.width(6.dp))
+                Text(p.title, color = C.text, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (m.attachments.isNotEmpty()) FlowRow(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            m.attachments.forEach { a ->
+                if (a.kind == "image" && a.id != null) NetImage(Api.abs("blob/${a.id}"), Modifier.size(96.dp).clip(RoundedCornerShape(14.dp)).background(C.surface2))
+                else Row(Modifier.clip(RoundedCornerShape(12.dp)).background(C.surface2).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Ic.FileText, null, Modifier.size(15.dp), tint = C.agent); Spacer(Modifier.width(6.dp))
+                    Text(a.name, color = C.text, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp))
+                }
+            }
+        }
+        if (m.content.isNotBlank()) Box {
+            Text(m.content, color = C.text, style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)).background(C.surface2)
+                    .combinedClickable(onClick = {}, onLongClick = { menu = true }).padding(horizontal = 14.dp, vertical = 10.dp))
+            DropdownMenu(menu, { menu = false }, containerColor = C.surface2) {
+                DropdownMenuItem(text = { Text("Copy", color = C.text) }, leadingIcon = { Icon(Ic.Copy, null, tint = C.muted) }, onClick = { menu = false; copyText(ctx, m.content) })
+                if (m.id != null && !Chat.busy) DropdownMenuItem(text = { Text("Edit", color = C.text) }, leadingIcon = { Icon(Ic.Edit, null, tint = C.muted) }, onClick = { menu = false; Ui.editing = m.id; Ui.draft = m.content })
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AssistantMessage(m: Msg, isLast: Boolean) {
+    val ctx = LocalContext.current
+    val link: (String) -> Unit = { openLink(ctx, it) }
+    var viewing by remember { mutableStateOf<Img?>(null) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
+            val lift = if (m.streaming) rememberInfiniteTransition(label = "lift").animateFloat(0f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "l").value else 0f
+            Logo(20.dp, lift = lift); Spacer(Modifier.width(8.dp))
+            Text("Cairn", color = C.text, style = MaterialTheme.typography.titleSmall)
+            if (m.streaming && m.content.isEmpty() && m.steps.none { it.state == "run" }) Text("  thinking", color = C.faint, fontSize = 12.sp)
+        }
+        if (m.steps.isNotEmpty()) Steps(m)
+        if (m.sources.isNotEmpty()) LazyRow(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(m.sources.toList()) { s ->
+                Column(Modifier.width(170.dp).clip(RoundedCornerShape(12.dp)).background(C.surface).border(1.dp, C.line, RoundedCornerShape(12.dp)).clickable { link(s.url) }.padding(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(16.dp).clip(CircleShape).background(C.agentSoft), contentAlignment = Alignment.Center) { Text("${s.n}", color = C.agent, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
+                        Spacer(Modifier.width(6.dp)); Text(s.site.ifBlank { siteName(s.url) }, color = C.faint, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(s.title, color = C.text, fontSize = 12.5.sp, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+        }
+        m.cards.forEach { LiveCard(it) }
+        if (m.content.isNotBlank()) Markdown(m.content, m.sources, link)
+        if (m.images.isNotEmpty()) FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            m.images.forEach { im ->
+                val w = if (m.images.size == 1) 300.dp else 150.dp
+                NetImage(Api.abs(im.src), Modifier.width(w).aspectRatio(im.width.toFloat() / im.height.coerceAtLeast(1)).clip(RoundedCornerShape(16.dp)).background(C.surface2).clickable { viewing = im },
+                    placeholder = { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), color = C.agent, strokeWidth = 2.dp) } },
+                    failed = { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Image couldn't load", color = C.faint, fontSize = 12.sp) } })
+            }
+        }
+        m.arts.forEach { a -> ArtCard(a) }
+        m.files.forEach { f ->
+            val ready = m.id != null
+            Row(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.surface).border(1.dp, C.line, RoundedCornerShape(14.dp))
+                .clickable(enabled = ready) { download(ctx, Api.fileUrl(m.id!!, f.id), f.name) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(C.agentSoft), contentAlignment = Alignment.Center) {
+                    Icon(if (f.format == "pdf") Ic.PictureAsPdf else Ic.FileText, null, Modifier.size(20.dp), tint = C.agent)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(f.name, color = C.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(f.label.ifBlank { f.format.uppercase(Locale.ROOT) }, color = C.faint, fontSize = 12.sp)
+                }
+                if (ready) Icon(Ic.Download, "Download", Modifier.size(20.dp), tint = C.muted) else CircularProgressIndicator(Modifier.size(18.dp), color = C.agent, strokeWidth = 2.dp)
+            }
+        }
+        m.error?.let { e ->
+            Row(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.err.copy(alpha = .1f)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Ic.WarningAmber, null, Modifier.size(16.dp), tint = C.err); Spacer(Modifier.width(8.dp))
+                Text(e, color = C.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                if (isLast && !Chat.busy) Text("Retry", color = C.agent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.clickable { retry(m) }.padding(6.dp))
+            }
+        }
+        if (!m.streaming && (m.content.isNotBlank() || m.images.isNotEmpty())) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Act(Ic.Copy, "Copy") { copyText(ctx, m.content); toast("Copied") }
+            val key = m.id ?: m.hashCode().toString()
+            Act(if (Speaker.speakingId == key) Ic.Stop else Ic.Volume, "Read aloud") { Speaker.toggle(key, m.content) }
+            if (isLast && !Chat.busy) Act(Ic.Refresh, "Regenerate") { retry(m) }
+            Act(Ic.Share, "Share") { shareText(ctx, m.content + m.sources.joinToString("") { "\n[${it.n}] ${it.url}" }) }
+        }
+    }
+    viewing?.let { im -> ImageViewer(im) { viewing = null } }
+}
+
+private fun retry(m: Msg) {
+    val id = m.id
+    if (id != null) Chat.send("", regenerate = id)
+    else {
+        // The answer never got saved: resend the question.
+        val i = Chat.messages.indexOf(m); val q = Chat.messages.getOrNull(i - 1)?.takeIf { it.role == "user" } ?: return
+        Chat.messages.remove(m); Chat.messages.remove(q)
+        Chat.send(q.content, q.attachments)
+    }
+}
+
+@Composable
+private fun Act(icon: ImageVector, label: String, onClick: () -> Unit) =
+    IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) { Icon(icon, label, Modifier.size(17.dp), tint = C.faint) }
+
+@Composable
+private fun Steps(m: Msg) {
+    var open by remember { mutableStateOf(false) }
+    val running = m.steps.lastOrNull { it.state == "run" }
+    Column(Modifier.padding(bottom = 10.dp).clip(RoundedCornerShape(12.dp)).background(C.surface).clickable { open = !open }.padding(horizontal = 12.dp, vertical = 9.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (running != null) CircularProgressIndicator(Modifier.size(13.dp), color = C.agent, strokeWidth = 1.6.dp) else Icon(Ic.Check, null, Modifier.size(14.dp), tint = C.ok)
+            Spacer(Modifier.width(8.dp))
+            Text(running?.label ?: "${m.steps.size} step${if (m.steps.size == 1) "" else "s"}", color = C.muted, fontSize = 13.sp, modifier = Modifier.weight(1f, fill = false))
+            Spacer(Modifier.width(4.dp))
+            Icon(if (open) Ic.ExpandLess else Ic.ExpandMore, null, Modifier.size(15.dp), tint = C.faint)
+        }
+        if (open) m.steps.forEach { s ->
+            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(when (s.state) { "error" -> C.err; "run" -> C.agent; else -> C.ok }))
+                Spacer(Modifier.width(8.dp))
+                Text(s.label + (s.error?.let { " — $it" } ?: ""), color = C.muted, fontSize = 12.5.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtCard(a: Art) {
+    Row(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.surface).border(1.dp, C.line, RoundedCornerShape(14.dp)).clickable { Chat.openArt = a }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(C.agentSoft), contentAlignment = Alignment.Center) {
+            Icon(when (a.type) { "code" -> Ic.Code; "markdown", "document" -> Ic.FileText; else -> Ic.Sparkle }, null, Modifier.size(20.dp), tint = C.agent)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(a.title.ifBlank { "Artifact" }, color = C.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(buildString { append(when (a.type) { "html" -> "Web app"; "react" -> "React app"; "svg" -> "SVG"; "mermaid" -> "Diagram"; "code" -> a.language.ifBlank { "Code" }; else -> "Document" }); if (a.version > 1) append(" · v${a.version}") },
+                color = C.faint, fontSize = 12.sp)
+        }
+        Text("Open", color = C.agent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+private fun num(o: JSONObject, k: String): Double? = if (o.has(k) && !o.isNull(k)) o.optDouble(k).takeIf { !it.isNaN() } else null
+private fun fmt(d: Double?, dp: Int = 2) = d?.let { String.format(Locale.US, "%,.${dp}f", it) } ?: "—"
+
+@Composable
+private fun LiveCard(c: JSONObject) {
+    Column(Modifier.padding(bottom = 10.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.surface).border(1.dp, C.line, RoundedCornerShape(16.dp)).padding(14.dp)) {
+        when (c.optString("kind")) {
+            "weather" -> {
+                val now = c.optJSONObject("now") ?: JSONObject()
+                Text(c.optString("place"), color = C.muted, fontSize = 12.5.sp)
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("${fmt(num(now, "tempC"), 0)}°", color = C.text, fontSize = 40.sp, fontWeight = FontWeight.Light)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.padding(bottom = 6.dp)) {
+                        Text(now.optString("sky"), color = C.text, fontSize = 14.sp)
+                        Text("Feels ${fmt(num(now, "feelsC"), 0)}° · Humidity ${fmt(num(now, "humidity"), 0)}% · Wind ${fmt(num(now, "windKmh"), 0)} km/h", color = C.faint, fontSize = 12.sp)
+                    }
+                }
+                val days = c.optJSONArray("days")
+                if (days != null && days.length() > 0) Row(Modifier.padding(top = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    for (i in 0 until minOf(4, days.length())) { val d = days.getJSONObject(i)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            val label = runCatching { java.time.LocalDate.parse(d.optString("date")).dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.getDefault()) }.getOrDefault("")
+                            Text(if (i == 0) "Today" else label, color = C.faint, fontSize = 11.5.sp)
+                            Text("${fmt(num(d, "maxC"), 0)}° / ${fmt(num(d, "minC"), 0)}°", color = C.text, fontSize = 12.5.sp)
+                            num(d, "rainChance")?.let { Text("${it.toInt()}% rain", color = C.agent, fontSize = 11.sp) }
+                        }
+                    }
+                }
+            }
+            "market", "crypto" -> {
+                val crypto = c.optString("kind") == "crypto"
+                val ch = num(c, if (crypto) "change24hPct" else "changePct")
+                Text(c.optString("name") + (c.optString("symbol").takeIf { it.isNotBlank() }?.let { " · ${it.uppercase()}" } ?: ""), color = C.muted, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val price = if (crypto) "₹" + fmt(num(c, "priceInr")) else (c.optString("currency").let { if (it == "INR") "₹" else if (it == "USD") "$" else "$it " }) + fmt(num(c, "price"))
+                    Text(price, color = C.text, fontSize = 28.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.width(10.dp))
+                    if (ch != null) { val up = ch >= 0
+                        Icon(if (up) Ic.TrendingUp else Ic.TrendingDown, null, Modifier.size(16.dp), tint = if (up) C.ok else C.err)
+                        Text(" ${if (up) "+" else ""}${fmt(ch)}%", color = if (up) C.ok else C.err, fontSize = 14.sp)
+                    }
+                }
+                Text(if (crypto) "$" + fmt(num(c, "priceUsd")) + " · ${c.optString("source")}" else listOfNotNull(c.optString("exchange").ifBlank { null }, num(c, "dayLow")?.let { "Day ${fmt(it)} – ${fmt(num(c, "dayHigh"))}" }, c.optString("source")).joinToString(" · "),
+                    color = C.faint, fontSize = 12.sp)
+            }
+            else -> Text(c.toString().take(200), color = C.muted, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun ImageViewer(im: Img, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
+            NetImage(Api.abs(im.src), Modifier.fillMaxSize().align(Alignment.Center), scale = ContentScale.Fit)
+            Row(Modifier.align(Alignment.TopEnd).systemBarsPadding().padding(8.dp)) {
+                IconButton(onClick = { download(ctx, Api.abs(im.src), "cairn-image-${im.id.ifBlank { System.currentTimeMillis().toString() }}.png", "image/png") }) { Icon(Ic.Download, "Save", tint = androidx.compose.ui.graphics.Color.White) }
+                IconButton(onClick = onDismiss) { Icon(Ic.Close, "Close", tint = androidx.compose.ui.graphics.Color.White) }
+            }
+            if (im.prompt.isNotBlank()) Text(im.prompt, color = androidx.compose.ui.graphics.Color.White.copy(alpha = .8f), fontSize = 13.sp,
+                modifier = Modifier.align(Alignment.BottomCenter).systemBarsPadding().padding(16.dp))
+        }
+    }
+}

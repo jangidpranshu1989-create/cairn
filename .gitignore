@@ -8,6 +8,7 @@ out/
 android/.gradle/
 android/build/
 android/app/build/
+android/chat/build/
 android/local.properties
 android/keystore.properties
 *.jks

@@ -25,3 +25,11 @@ test('calculator and quiz intents get an Intelligent UI nudge', () => {
   assert.ok(uiHint('quiz me on the solar system'));
   assert.ok(!uiHint('hello'));
 });
+
+test('a wrong EMI in the text is corrected from the calculator formula', async () => {
+  const { fixCalcText } = await import('../src/chatbot/uifix.js');
+  const a = 'EMI roughly ₹1.75 lakh ke aas-paas aayegi, 20 lakh ke loan pe.\n\n```ui\n{"type":"calculator","inputs":[{"id":"p","value":2000000,"prefix":"₹"},{"id":"r","value":8.5},{"id":"n","value":20}],"outputs":[{"label":"EMI","expr":"p*(r/1200)*(1+r/1200)^(n*12)/((1+r/1200)^(n*12)-1)","prefix":"₹","big":true}]}\n```';
+  const out = fixCalcText(a);
+  assert.match(out, /₹17,356/); assert.ok(!out.split('```')[0].includes('1.75'));
+  assert.equal(fixCalcText('EMI is ₹17,356.\n\n```ui\n' + a.split('```ui\n')[1]), 'EMI is ₹17,356.\n\n```ui\n' + a.split('```ui\n')[1]);
+});

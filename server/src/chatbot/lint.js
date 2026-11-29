@@ -30,6 +30,7 @@ export function lintArtifact(type, content) {
     for (const m of c.matchAll(/getElementById\(\s*["']([^"']+)["']\s*\)/g)) if (!ids.has(m[1])) missing.add(m[1]);
     for (const m of c.matchAll(/querySelector(?:All)?\(\s*["']#([\w-]+)["']\s*\)/g)) if (!ids.has(m[1])) missing.add(m[1]);
     if (missing.size) issues.push(`The script uses elements that are not in the HTML: ${[...missing].slice(0, 8).map(x => '#' + x).join(', ')}. Add them or fix the ids.`);
+    if (/classList\.(add|remove|toggle)\(\s*(['"`])[^'"`]*\s[^'"`]*\2/.test(c)) issues.push('classList.add/remove/toggle take ONE class per argument; "a b" in one string throws. Use classList.add("a", "b") or loop over the classes.');
     if (/\.appendChild\(\s*[\w.$]+\s*,\s*[\w.$]+\s*\)/.test(c)) issues.push('appendChild() takes ONE node, the second one is silently dropped; use el.append(a, b).');
   }
   return issues;

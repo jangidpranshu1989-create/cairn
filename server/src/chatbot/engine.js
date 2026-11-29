@@ -10,7 +10,7 @@ const STALL_MS = 40_000;
 
 // Common Hindi words written in Latin letters. Words that are also normal English ("par", "pe", "to", "hi") are left out
 // so an English message is never mistaken for Hinglish.
-const HINGLISH = /\b(kya|kaise|kaisa|kaisi|hai|hain|hoon|hu|mujhe|mujhse|mera|meri|mere|tum|tera|teri|aap|aapka|bata|batao|bta|dikha|dikhao|karo|kr|krna|karna|kardo|kar|krde|bana|banao|banade|nahi|nhi|haan|kuch|kyu|kyun|kab|kaha|kahan|wala|wali|waali|acha|accha|achha|achhi|acche|bhai|yaar|yrr|samjha|samjhao|chahiye|sakta|sakte|sakhe|raha|rahi|rha|rhi|aur|bhi|toh|matlab|lekin|abhi|sab|ki|ka|ke|ko|se|mein|isme|usme|jaise|thoda|bahut|bohot|ek|kaun|kyon|apna|apni|hum|humko|tujhe|jab|fir|phir)\b/gi;
+const HINGLISH = /\b(kya|kaise|kaisa|kaisi|hai|hain|hoon|hu|mujhe|mujhse|mera|meri|mere|tum|tera|teri|aap|aapka|bata|batao|bta|dikha|dikhao|karo|kr|krna|karna|kardo|kar|krde|bana|banao|banade|nahi|nhi|haan|kuch|kyu|kyun|kab|kaha|kahan|wala|wali|waali|acha|accha|achha|achhi|acche|bhai|yaar|yrr|samjha|samjhao|chahiye|sakta|sakte|sakhe|raha|rahi|rha|rhi|aur|bhi|toh|matlab|lekin|abhi|sab|ki|ka|ke|ko|se|mein|isme|usme|jaise|thoda|bahut|bohot|ek|kaun|kyon|apna|apni|hum|humko|tujhe|jab|fir|phir|pe|kitna|kitni|kitne|banega|banegi|banenge|saal|mahina|mahine|hoga|hogi|honge|lagega|lagegi|chalega|milega|milegi|dena|dedo|de\s*do|ye|yeh|wo|woh|iska|iski|uska|uski|liye|kuchh|paisa|paise|rupaye|kaunsa|kaunsi|konsa|konsi|zyada|jyada|kam|sasta|mehenga|accha|bata\s*do|samjha\s*do|chalo|karke|krke|wala|hona|tha|thi)\b/gi;
 /** What the user's text looks like: 'devanagari', 'hinglish' (Hindi in Latin letters), 'english', or '' (too short / other). */
 export function detectScript(text) {
   const t = String(text || '');
@@ -115,6 +115,7 @@ INTERACTIVE ANSWERS (Intelligent UI: Cairn draws these natively inside your repl
 - quiz, to test or teach (3-6 questions): {"type":"quiz","title":"...","questions":[{"q":"...","options":["...","...","...","..."],"answer":1,"explain":"..."}]} (answer = index from 0)
 - stats, for a few key numbers: {"type":"stats","items":[{"label":"...","value":"...","note":"..."}]}
 - choices, when the best next step depends on what the user picks: {"type":"choices","prompt":"...","options":["...","..."]} (tapping sends the option as their next message)
+- With a calculator, do NOT work out the result yourself in the text (mental maths is often wrong). Say what it calculates and let the widget show the exact number, e.g. "Neeche calculator mein exact EMI dikh rahi hai; sliders se badal ke dekh lo."
 - The JSON must be valid (double quotes, no comments, no trailing commas). Keep text short. Don't repeat the same data as a table too. Full apps, pages and games still go in create_artifact; code goes in normal code blocks.
 
 MEMORY (Cairn also saves important details automatically after each chat)

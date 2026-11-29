@@ -11,6 +11,10 @@
     'window.addEventListener("error",function(e){s(e.message+(e.lineno?" (line "+e.lineno+")":""))});' +
     'window.addEventListener("unhandledrejection",function(e){s(e.reason&&e.reason.message||e.reason)});' +
     'var ce=console.error;console.error=function(){s([].slice.call(arguments).join(" "));ce.apply(console,arguments)};' +
+    'try{var T=DOMTokenList.prototype,sp=function(a){return [].concat.apply([],[].map.call(a,function(x){return String(x).trim().split(/\\s+/).filter(Boolean)}))};' +
+    '["add","remove"].forEach(function(k){var o=T[k];T[k]=function(){return o.apply(this,sp(arguments))}});' +
+    'var tg=T.toggle;T.toggle=function(t,f){var l=sp([t]);if(l.length<2)return tg.apply(this,arguments);var self=this,r=false;l.forEach(function(x){r=f===undefined?tg.call(self,x):tg.call(self,x,f)});return r};' +
+    'var ac=Node.prototype.appendChild;Node.prototype.appendChild=function(n){if(arguments.length>1&&this.append){this.append.apply(this,arguments);return n}return ac.call(this,n)}}catch(e){}' +
     'document.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a[href]");if(a&&/^https?:/.test(a.href)&&!a.target){e.preventDefault();window.open(a.href,"_blank","noopener")}});})()<\/script>';
   function esc(s) { return String(s).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
   function page(head, body) { return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' + reporter + head + '</head><body>' + body + '</body></html>'; }

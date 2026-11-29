@@ -19,10 +19,31 @@
   function fixTailwind(c) {
     return c.replace(/<link\b[^>]*href=["'][^"']*tailwindcss(?:@(?![12]\.)[^\/"']*)?\/[^"']*\.css[^"']*["'][^>]*>/gi, '<script src="https://cdn.tailwindcss.com"><\/script>');
   }
+  // Models often write shadcn-style classes (bg-primary, text-muted-foreground, border-border) and dark: variants
+  // toggled by a .dark class, which plain Tailwind doesn't have. Unless the page sets its own tailwind.config, give
+  // the Play CDN those tokens (read from the page's CSS variables, with sensible defaults) and class-based dark mode.
+  function twShim(c) {
+    var hsl = /--(primary|background|foreground|border)\s*:\s*\d+(\.\d+)?(deg)?\s+\d+(\.\d+)?%/.test(c);
+    function v(n, fb) { return hsl ? 'hsl(var(--' + n + '))' : 'var(--' + n + ', ' + fb + ')'; }
+    var colors = {
+      border: v('border', '#e2e8f0'), input: v('input', 'var(--border, #e2e8f0)'), ring: v('ring', 'var(--primary, #6366f1)'),
+      background: v('background', 'var(--bg, #ffffff)'), foreground: v('foreground', 'var(--text, #0f172a)'),
+      primary: { DEFAULT: v('primary', '#4f46e5'), foreground: v('primary-foreground', '#ffffff'), hover: 'var(--primary-hover, var(--primary, #4338ca))' },
+      secondary: { DEFAULT: v('secondary', '#f1f5f9'), foreground: v('secondary-foreground', '#0f172a') },
+      muted: { DEFAULT: hsl ? 'hsl(var(--muted))' : 'var(--muted-bg, #f1f5f9)', foreground: v('muted-foreground', 'var(--muted, #64748b)') },
+      accent: { DEFAULT: v('accent', '#f1f5f9'), foreground: v('accent-foreground', '#0f172a') },
+      destructive: { DEFAULT: v('destructive', '#ef4444'), foreground: v('destructive-foreground', '#ffffff') },
+      card: { DEFAULT: v('card', '#ffffff'), foreground: v('card-foreground', 'var(--text, #0f172a)') },
+      popover: { DEFAULT: v('popover', 'var(--card, #ffffff)'), foreground: v('popover-foreground', 'var(--text, #0f172a)') }
+    };
+    var cfg = '<script>try{window.tailwind&&(tailwind.config={darkMode:"class",theme:{extend:{colors:' + JSON.stringify(colors) +
+      ',borderRadius:{lg:"var(--radius, 0.5rem)",md:"calc(var(--radius, 0.5rem) - 2px)",sm:"calc(var(--radius, 0.5rem) - 4px)"}}}})}catch(e){}<\/script>';
+    return c.replace(/<script\b[^>]*src=["']https:\/\/cdn\.tailwindcss\.com[^"']*["'][^>]*>\s*<\/script>/i, function (m) { return m + cfg; });
+  }
   function build(a) {
     var c = String(a.content || '');
     if (a.type === 'html') {
-      c = fixTailwind(c);
+      c = twShim(fixTailwind(c));
       if (!/<html[\s>]/i.test(c) && !/<body[\s>]/i.test(c)) return page('', c);
       return /<head[^>]*>/i.test(c) ? c.replace(/<head[^>]*>/i, function (m) { return m + reporter; }) : reporter + c;
     }

@@ -372,3 +372,37 @@ kbd{font:11px var(--mono);color:var(--faint);border:1px solid var(--line-2);bord
 .sugg button:hover{background:var(--surface-2)}
 .sugg button:nth-child(2){animation-delay:.06s}.sugg button:nth-child(3){animation-delay:.12s}
 @keyframes suggIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+/* Intelligent UI widgets (```ui blocks) */
+.iui{margin:10px 0;padding:16px;border:1px solid var(--line-2);border-radius:18px;background:var(--surface);display:flex;flex-direction:column;gap:12px;max-width:640px}
+.iui-title{font:600 15px var(--font-body);color:var(--text)}
+.iui-wait{color:var(--muted);font-size:13.5px}
+.iui-in{display:grid;grid-template-columns:1fr auto;gap:4px 10px;font-size:13px;color:var(--muted)}
+.iui-in b{color:var(--text);font-size:14px}
+.iui-in input{grid-column:1/-1;width:100%;accent-color:var(--agent)}
+.iui-out{background:var(--surface-2);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.iui-out>div{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;color:var(--muted)}
+.iui-out>div b{color:var(--text);font-size:15px}
+.iui-out>div.big{flex-direction:column;gap:0}.iui-out>div.big b{color:var(--agent);font:600 26px var(--font-display)}
+.iui-chart{display:grid;grid-template-columns:auto 1fr;gap:6px}.iui-chart svg{width:100%;height:150px;display:block}
+.iui-ax{display:flex;flex-direction:column;justify-content:space-between;height:150px;font-size:10.5px;color:var(--faint);text-align:right}
+.iui-xl{display:flex}.iui-xl span{flex:1;text-align:center;font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.iui-leg{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--muted)}.iui-leg i,.iui-pie i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.iui-pie{display:flex;align-items:center;gap:18px}.iui-pie ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px}.iui-pie em{font-style:normal;color:var(--muted);margin-left:8px}
+.iui-cmp{display:flex;gap:10px;overflow-x:auto;padding-bottom:2px}
+.iui-cmp>div{flex:0 0 220px;background:var(--surface-2);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:6px}
+.iui-cmp em{font-style:normal;font-size:11.5px;font-weight:600}.iui-cmp ul{margin:0;padding-left:16px;font-size:13px;display:flex;flex-direction:column;gap:3px}
+.iui-cmp li.pro::marker{content:'+ ';color:var(--ok)}.iui-cmp li.con::marker{content:'– ';color:var(--err)}
+.iui-verdict{margin:0;padding:12px;border-radius:12px;background:var(--surface-2);font-size:13.5px;border-left:3px solid var(--agent)}
+.iui-prog{color:var(--muted);font-size:12px}.iui-bar{height:4px;border-radius:2px;background:var(--surface-3)}.iui-bar i{display:block;height:100%;border-radius:2px;background:var(--ok);transition:width .2s}
+.iui-chk{display:flex;align-items:center;gap:12px;font-size:14.5px;padding:6px 0;cursor:pointer}.iui-chk input{width:18px;height:18px;accent-color:var(--ok)}.iui-chk input:checked+span{color:var(--faint);text-decoration:line-through}
+.iui-steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:12px}.iui-steps b{font-size:14.5px}.iui-steps em{font-style:normal;font-size:11.5px;color:var(--muted);background:var(--surface-2);border-radius:6px;padding:1px 7px;margin-left:8px;font-weight:500}.iui-steps p{margin:2px 0 0;color:var(--muted);font-size:13.5px}
+.iui-q{display:flex;flex-direction:column;gap:6px}.iui-q button{display:flex;gap:10px;text-align:left;padding:10px 12px;border-radius:12px;background:var(--surface-2);border:1px solid transparent;font-size:14px;color:var(--text)}
+.iui-q button span{color:var(--muted);font-weight:600;width:14px}.iui-q button:not(:disabled):hover{border-color:var(--line-2)}
+.iui-q button.right{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,transparent)}.iui-q button.wrong{border-color:var(--err);background:color-mix(in srgb,var(--err) 12%,transparent)}.iui-q button.dim{color:var(--faint)}
+.iui-q p{margin:0;color:var(--muted);font-size:13px}.iui-score{color:var(--agent)}.iui-score:empty{display:none}
+.iui-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}.iui-stats>div{background:var(--surface-2);border-radius:14px;padding:12px;display:flex;flex-direction:column}
+.iui-stats span{font-size:12px;color:var(--muted)}.iui-stats b{font-size:20px}.iui-stats small{font-size:11.5px;color:var(--faint)}
+.iui-prompt{font-size:14.5px}.iui-choices{display:flex;flex-wrap:wrap;gap:8px}
+.iui-choices button{padding:9px 14px;border-radius:14px;background:var(--surface-2);border:1px solid var(--line-2);font-size:13.5px;color:var(--text)}.iui-choices button:hover:not(:disabled){border-color:var(--agent)}
+.iui-choices button.on{background:var(--agent);border-color:var(--agent);color:#fff}.iui-choices button:disabled:not(.on){opacity:.55}

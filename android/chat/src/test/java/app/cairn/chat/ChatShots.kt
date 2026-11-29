@@ -67,4 +67,20 @@ class ChatShots {
         Chat.messages += a
         shot { ChatScreen() }
     }
+
+    private fun uiAnswer(q: String, text: String, spec: String) {
+        Chat.messages += Msg("u1", "user", q)
+        Chat.messages += Msg("a1", "assistant", text + "\n\n```ui\n" + spec + "\n```")
+        shot { ChatScreen() }
+    }
+    @Test fun uiCalculator() = uiAnswer("20 lakh ka home loan 8.5% pe 20 saal ka EMI?", "Your EMI is about ₹17,356 a month. Move the sliders to try other numbers.",
+        """{"type":"calculator","title":"Home loan EMI","inputs":[{"id":"p","label":"Loan amount","min":100000,"max":10000000,"step":50000,"value":2000000,"prefix":"₹"},{"id":"r","label":"Interest rate","min":5,"max":15,"step":0.1,"value":8.5,"suffix":"%"},{"id":"n","label":"Tenure","min":1,"max":30,"step":1,"value":20,"suffix":"yrs"}],"outputs":[{"label":"Monthly EMI","expr":"p*(r/1200)*(1+r/1200)^(n*12)/((1+r/1200)^(n*12)-1)","prefix":"₹","big":true},{"label":"Total interest","expr":"p*(r/1200)*(1+r/1200)^(n*12)/((1+r/1200)^(n*12)-1)*n*12-p","prefix":"₹"}]}""")
+    @Test fun uiChart() = uiAnswer("India GDP growth last 5 years", "Growth bounced back strongly after 2020.",
+        """{"type":"chart","kind":"bar","title":"India GDP growth","labels":["FY21","FY22","FY23","FY24","FY25"],"series":[{"name":"Real GDP %","values":[-5.8,9.7,7.0,8.2,6.5]}],"unit":"%"}""")
+    @Test fun uiCompare() = uiAnswer("iPhone 17 vs Galaxy S25?", "Both are great; here is the quick view.",
+        """{"type":"compare","items":[{"name":"iPhone 17","tag":"Best video","points":["A19 chip","6.3 inch 120Hz"],"pros":["Long updates"],"cons":["Slow charging"]},{"name":"Galaxy S25","tag":"Best value","points":["Snapdragon 8 Elite","6.2 inch"],"pros":["Galaxy AI"],"cons":["Small battery"]}],"verdict":"Pick iPhone for video, Galaxy for value."}""")
+    @Test fun uiQuiz() = uiAnswer("Quiz me on planets", "Three quick ones.",
+        """{"type":"quiz","title":"Planet quiz","questions":[{"q":"Largest planet?","options":["Earth","Jupiter","Mars"],"answer":1,"explain":"Jupiter is 11x Earth's width."},{"q":"Red planet?","options":["Mars","Venus"],"answer":0}]}""")
+    @Test fun uiChecklist() = uiAnswer("Goa trip packing list", "Here's a light packing list.",
+        """{"type":"checklist","title":"Goa packing","items":["Sunscreen","Swimwear","Charger","ID card"]}""" + "\n```\n\n```ui\n" + """{"type":"choices","prompt":"Want more?","options":["Add a 3-day plan","Budget tips"]}""")
 }

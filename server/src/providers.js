@@ -46,7 +46,10 @@ const retriable = (status) => [400, 401, 402, 403, 404, 408, 409, 413, 422, 429]
 
 /** Rough token count of a request (≈4 chars per token), used to skip providers whose free tier can't take it. */
 export function estimateTokens(messages, tools) {
-  return Math.ceil((JSON.stringify(messages || []).length + JSON.stringify(tools || []).length) / 4);
+  // Images travel as base64 data URLs; vision models bill them as ~1-2k tokens, not as their character count (which used
+  // to make every photo look like 200k tokens and skip the fast provider).
+  const json = JSON.stringify(messages || []).replace(/data:image\/[a-z+]+;base64,[A-Za-z0-9+/=]+/g, () => 'x'.repeat(6000));
+  return Math.ceil((json.length + JSON.stringify(tools || []).length) / 4);
 }
 // Groq's free tier caps a single request at ~8k tokens per minute for gpt-oss-120b (6k for 20b). Bigger agent steps
 // would only bounce with 413/429 and waste 2-3 s, so they go straight to NVIDIA NIM instead.
@@ -68,7 +71,9 @@ export class AllProvidersFailed extends Error {
  */
 export async function chat(opts, cfg) {
   const tier = opts.tier || 'smart';
-  const order = providerOrder(cfg, tier, opts.preferred);
+  let order = providerOrder(cfg, tier, opts.preferred);
+  // A retry after a provider stalled mid-stream goes to a different provider when there is one.
+  if (opts.skip?.length && order.some(p => !opts.skip.includes(p))) order = order.filter(p => !opts.skip.includes(p));
   if (!order.length) throw Object.assign(new Error(tier === 'vision' ? 'Image understanding is not available on this server yet.' : 'AI is not configured on this server.'), { status: 503 });
   const size = estimateTokens(opts.messages, opts.tools);
   const attempts = [];
@@ -106,11 +111,23 @@ async function callProvider(p, opts, cfg) {
   if (PROVIDERS[p].noJson) delete body.response_format;
   const headers = { 'Content-Type': 'application/json' };
   if (keyFor(p, cfg)) headers.Authorization = `Bearer ${keyFor(p, cfg)}`;
-  const r = await fetch(`${PROVIDERS[p].base}${PROVIDERS[p].path || '/chat/completions'}`, {
-    method: 'POST', headers, body: JSON.stringify(body),
-    signal: opts.signal || AbortSignal.timeout(opts.stream ? 60_000 : 75_000),
-  });
+  // A provider that never answers must not hold the user forever: give up on it (and try the next one) when the reply
+  // doesn't start in time. Streams only need their headers in time; the engine watches for stalls mid-stream.
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(Object.assign(new Error(`${PROVIDERS[p].label} timed out`), { name: 'TimeoutError' })), opts.timeoutMs || (opts.stream ? 25_000 : 45_000));
+  const onAbort = () => ac.abort(opts.signal.reason);
+  if (opts.signal) { if (opts.signal.aborted) onAbort(); else opts.signal.addEventListener('abort', onAbort, { once: true }); }
+  let r;
+  try {
+    r = await fetch(`${PROVIDERS[p].base}${PROVIDERS[p].path || '/chat/completions'}`, { method: 'POST', headers, body: JSON.stringify(body), signal: ac.signal });
+  } catch (e) {
+    clearTimeout(timer);
+    if (opts.signal?.aborted) throw e;
+    throw Object.assign(new Error(`${PROVIDERS[p].label}: ${e.name === 'TimeoutError' || ac.signal.aborted ? 'timed out' : e.message}`), { status: 504 });
+  }
+  if (opts.stream) clearTimeout(timer);
   if (!r.ok) {
+    clearTimeout(timer);
     const text = await r.text().catch(() => '');
     const err = Object.assign(new Error(`${PROVIDERS[p].label} ${r.status}: ${text.slice(0, 300)}`), { status: r.status });
     // Groq free tier: on 429 back off 1.5 s and retry once on the small instant model (higher limits).
@@ -121,7 +138,8 @@ async function callProvider(p, opts, cfg) {
     throw err;
   }
   if (opts.stream) { r._provider = p; return r; }
-  const j = await r.json();
+  let j;
+  try { j = await r.json(); } catch (e) { throw Object.assign(new Error(`${PROVIDERS[p].label}: ${ac.signal.aborted ? 'timed out' : 'bad reply'}`), { status: 504 }); } finally { clearTimeout(timer); }
   const m = j?.choices?.[0]?.message;
   const empty = !m || ((!m.content || m.content === 'null') && !(m.tool_calls?.length));
   if (empty) throw Object.assign(new Error(`${PROVIDERS[p].label}: empty reply`), { status: 502 });

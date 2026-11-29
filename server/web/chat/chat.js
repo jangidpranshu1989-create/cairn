@@ -276,6 +276,7 @@
       }).join('');
       const body = state.text.replace(/<think>[\s\S]*?(<\/think>|$)/g, '');
       q('md').innerHTML = body ? md(body, { sources: src, streaming: state.streaming }) : (state.streaming && !steps.some(s => s.state === 'run') ? '<div class="thinking"><i></i><i></i><i></i></div>' : '');
+      if (window.CairnUI) CairnUI.hydrate(q('md'), state.streaming);
       q('md').classList.toggle('cursor', state.streaming && !!body);
       q('err').innerHTML = meta.error ? `<div class="err-box">${esc(meta.error)}<button data-act="retry">Try again</button></div>` : '';
       q('m-actions').innerHTML = state.streaming || !el.dataset.id ? '' : `<button data-act="copy" aria-label="Copy" title="Copy">${ICON.copy}</button><button data-act="regen" aria-label="Regenerate" title="Regenerate">${ICON.redo}</button><button data-act="speak" aria-label="Read aloud" title="Read aloud">${ICON.speak}</button>${meta.stopped ? '<small style="color:var(--faint);font-size:12px;align-self:center;margin-left:6px">Stopped</small>' : ''}`;
@@ -406,6 +407,7 @@
   scrollEl.addEventListener('scroll', () => { pinned = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight < 80; });
   const toBottom = () => { if (pinned) scrollEl.scrollTop = scrollEl.scrollHeight; };
 
+  if (window.CairnUI) CairnUI.send = (t) => send(t);
   async function send(text, opts = {}) {
     document.querySelectorAll('.m.bot .sugg').forEach(x => { x.innerHTML = ''; x.style.display = 'none'; });
     if (S.streaming) return;

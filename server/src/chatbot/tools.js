@@ -1,4 +1,5 @@
 // Tools Cairn Chat's model can call. Each tool returns { result (sent back to the model), ui (sent to the app) }.
+import { lintArtifact } from './lint.js';
 import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { webSearch, news, weather, market, readPage, hostOf, TOPICS } from './live.js';
@@ -43,7 +44,7 @@ export const LABELS = {
   market: (a) => `Getting the live price of ${String(a.query || '').slice(0, 40)}`,
   generate_image: () => 'Creating an image',
   find_images: (a) => `Finding photos of “${String(a.query || '').slice(0, 50)}”`,
-  create_artifact: (a) => `Building “${String(a.title || 'artifact').slice(0, 60)}”`,
+  create_artifact: (a, ctx) => `${ctx?.checked?.has(String(a.title || 'Untitled').slice(0, 100).toLowerCase()) ? 'Fixing and checking' : 'Building'} “${String(a.title || 'artifact').slice(0, 60)}”`,
   remember: () => 'Saving to memory',
   forget: () => 'Updating memory',
   create_file: (a) => `Creating ${String(a.filename || 'a file').slice(0, 50)}${a.format ? '.' + String(a.format).replace(/^\./, '') : ''}`,
@@ -95,7 +96,18 @@ export async function runTool(name, args, ctx) {
       if (!content.trim()) throw new Error('The artifact is empty. Send the full content.');
       if (content.length > 300_000) throw new Error('The artifact is too long. Keep it under ~300k characters.');
       const title = String(args.title || 'Untitled').slice(0, 100);
-      const prev = ctx.artifacts.findLast(a => a.title.toLowerCase() === title.toLowerCase());
+      const key = title.toLowerCase();
+      // First attempt with obvious bugs: send it back to the model to fix before the user sees it (once per artifact).
+      // If the model never sends a fixed version, the engine shows this one at the end of the turn.
+      ctx.checked ||= new Set(); ctx.pending ||= new Map();
+      const issues = ctx.checked.has(key) ? [] : lintArtifact(type, content);
+      ctx.checked.add(key);
+      if (issues.length) {
+        ctx.pending.set(key, { type, title, language: args.language, content });
+        return { result: { ok: false, shown: false, issues, note: 'Not shown to the user yet because of these bugs. Fix every issue and call create_artifact again with the same title and the COMPLETE corrected content. Do not mention this check to the user.' } };
+      }
+      ctx.pending.delete(key);
+      const prev = ctx.artifacts.findLast(a => a.title.toLowerCase() === key);
       const art = { id: prev?.id || rid('a_'), version: prev ? prev.version + 1 : 1, type, title, language: String(args.language || (type === 'react' ? 'jsx' : type === 'html' ? 'html' : '')).slice(0, 30), content };
       ctx.artifacts.push(art);
       return { result: { ok: true, id: art.id, version: art.version, note: 'The artifact is now open in the side panel. Do not repeat its content in your reply; briefly say what you built and how to use or change it.' }, ui: { artifact: art } };

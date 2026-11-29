@@ -60,11 +60,12 @@ const pr = await j('/api/chatbot/prefs', { method: 'PUT', headers: A, body: { la
 assert.equal(pr.d.prefs.language, 'hinglish'); assert.equal(pr.d.prefs.bogus, undefined);
 assert.equal((await j('/api/chatbot/prefs', { method: 'PUT', headers: A, body: { language: 'klingon' } })).d.prefs.language, 'auto');
 
-// Uploads: text files are read, unknown binaries refused, images stored behind an unguessable id.
+// Uploads: text files are read, any other file is accepted and described, images stored behind an unguessable id.
 const up = async (name, type, data, H = A) => { const fd = new FormData(); fd.append('file', new Blob([data], { type }), name); const r = await fetch(B + '/api/chatbot/upload', { method: 'POST', headers: H, body: fd }); return { s: r.status, d: await r.json() }; };
 const tx = await up('notes.md', 'text/markdown', '# Notes\nhello');
 assert.equal(tx.s, 200); assert.equal(tx.d.kind, 'text'); assert.match(tx.d.text, /hello/);
-assert.equal((await up('a.exe', 'application/octet-stream', 'MZ')).s, 415);
+const bin = await up('a.exe', 'application/octet-stream', 'MZ');
+assert.equal(bin.s, 200); assert.equal(bin.d.kind, 'text'); assert.ok(bin.d.note || bin.d.text);
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const im = await up('dot.png', 'image/png', png);
 assert.equal(im.s, 200); assert.match(im.d.id, /^b_/);

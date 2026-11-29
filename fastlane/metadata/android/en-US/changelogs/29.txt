@@ -1,0 +1,4 @@
+Cairn 3.9.1
+- Sign in to Cairn Chat with your fingerprint, no password.
+- If the browser is not signed in, Cairn Account sign-in opens first.
+- Clearer messages when Cairn Cloud is offline or busy.

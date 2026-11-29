@@ -16,6 +16,13 @@ import java.util.concurrent.TimeUnit
 
 class ApiException(val code: Int, msg: String) : Exception(msg)
 
+/** Friendly text for errors that come from the hosting layer (not Cairn's own JSON errors). */
+fun serverDown(code: Int): String? = when (code) {
+    429 -> "Cairn Cloud is getting too many requests right now (429). Wait a minute and try again."
+    502, 503, 504 -> "Cairn Cloud is offline right now ($code). The server may be paused or waking up. Try again in a minute."
+    else -> null
+}
+
 /** Cairn Cloud's chat API (/api/chatbot). The same account and chats as Cairn Chat on the web and in the browser. */
 object Api {
     private val JSON = "application/json; charset=utf-8".toMediaType()
@@ -37,7 +44,7 @@ object Api {
         val s = it.body?.string().orEmpty()
         if (!it.isSuccessful) {
             val msg = runCatching { JSONObject(s).optString("error") }.getOrNull()?.ifBlank { null }
-            throw ApiException(it.code, msg ?: if (it.code == 502 || it.code == 503) "Cairn Cloud is waking up or busy. Try again in a moment." else "Server error ${it.code}")
+            throw ApiException(it.code, msg ?: serverDown(it.code) ?: "Server error ${it.code}")
         }
         s
     }
@@ -105,7 +112,7 @@ object Api {
         val j = runCatching { JSONObject(s.first) }.getOrDefault(JSONObject())
         if (s.second !in 200..299) {
             if (j.optBoolean("captcha") && s.second == 400) throw ApiException(400, "Too many attempts. Sign in with the Cairn browser, or wait a few minutes and try again.")
-            throw ApiException(s.second, j.optString("error").ifBlank { "Couldn't sign in (${s.second})" })
+            throw ApiException(s.second, j.optString("error").ifBlank { serverDown(s.second) ?: "Couldn't sign in (${s.second})" })
         }
         adopt(j)
     }

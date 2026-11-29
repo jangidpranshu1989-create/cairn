@@ -111,7 +111,7 @@
             android:name=".ui.ChatSignInActivity"
             android:exported="true"
             android:excludeFromRecents="true"
-            android:noHistory="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode"
             android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
                 <action android:name="app.cairn.browser.action.CHAT_SIGN_IN" />

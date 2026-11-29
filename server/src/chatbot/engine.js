@@ -173,7 +173,11 @@ export async function runTurn(req, res, input) {
   // The new user message: page context, attached files, then the text; images as vision parts.
   let userText = input.text;
   if (input.page) userText = `[Web page from the user's browser]\nTitle: ${input.page.title || ''}\nURL: ${input.page.url || ''}${input.page.selection ? `\nSelected text: ${input.page.selection}` : ''}\nPage text:\n${String(input.page.text || '').slice(0, 24000)}\n[End of page]\n\n${userText}`;
-  for (const f of input.attachments.filter(a => a.kind === 'text')) userText += `\n\n[Attached file: ${f.name}]\n${String(f.text).slice(0, 40000)}\n[End of file]`;
+  for (const f of input.attachments.filter(a => a.kind === 'text')) {
+    if (f.fileKind === 'voice') { if (f.text && f.text !== userText) userText += `\n\n[The user sent a voice message. Transcript: ${String(f.text).slice(0, 8000)}]`; continue; }
+    const body = String(f.text || '').slice(0, 40000);
+    userText += `\n\n[Attached file: ${f.name}${f.note ? ` — ${f.note}` : ''}]${body ? `\n${body}\n[End of file]` : ''}`;
+  }
   const images = input.attachments.filter(a => a.kind === 'image');
   const userMsg = images.length
     ? { role: 'user', content: [{ type: 'text', text: userText }, ...images.map(im => ({ type: 'image_url', image_url: { url: `data:${im.mime};base64,${im.data.toString('base64')}` } }))] }

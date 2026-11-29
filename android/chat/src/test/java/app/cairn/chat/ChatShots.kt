@@ -17,7 +17,7 @@ class ChatShots {
     @Before fun setup() {
         val f = Store::class.java.getDeclaredField("sp"); f.isAccessible = true; f.set(Store, MemPrefs())
         val m = Store::class.java.getDeclaredMethod("setMode", Mode::class.java); m.isAccessible = true; m.invoke(Store, Mode.GUEST)
-        Chat.messages.clear(); Chat.live.clear(); Voice.open = false
+        Chat.messages.clear(); Chat.live.clear(); Voice.open = false; Ui.attachments.clear(); Ui.uploads.clear(); Recorder.active = false; Recorder.bars.clear()
     }
 
     private fun shot(dark: Boolean = true, c: @Composable () -> Unit) {
@@ -48,4 +48,13 @@ class ChatShots {
     @Test fun voiceListening() { Voice.mode = OrbMode.Listening; Voice.level = .6f; Voice.heard = "Aaj Kota mein mausam kaisa hai"; shot { VoiceScreen() } }
     @Test fun voiceSpeaking() { Voice.mode = OrbMode.Speaking; Voice.heard = "Aaj Kota mein mausam kaisa hai"; Voice.reply = "आज कोटा में धूप खिली है, करीब 27 डिग्री। शाम को हल्की ठंडक रहेगी, तो एक हल्की जैकेट रख लेना।"; shot { VoiceScreen() } }
     @Test fun voiceThinking() { Voice.mode = OrbMode.Thinking; Voice.heard = "Tell me a fun fact"; shot { VoiceScreen() } }
+
+    @Test fun streaming() { Chat.messages += Msg("u2", "user", "Ek short motivational line de"); Chat.messages += Msg(null, "assistant", "Har din thoda aage badho, bas ruko mat. Chhote steps hi").also { it.streaming = true }; shot { ChatScreen() } }
+    @Test fun attachments() {
+        Chat.messages += Msg("u1", "user", "Is deck ka summary de").also { it.attachments += Attach("file", "Q3 Strategy.pptx", "x", fileKind = "presentation", size = 4_200_000); it.attachments += Attach("file", "voice.m4a", "y", fileKind = "voice", duration = 12) }
+        Ui.attachments += Attach("file", "report_final.pdf", "z", fileKind = "pdf", size = 1_300_000)
+        Ui.uploads += Upload("dataset.zip", "archive").also { it.progress = .42f }
+        shot { ChatScreen() }
+    }
+    @Test fun recording() { Chat.messages += Msg("u1", "user", "hi"); Recorder.active = true; Recorder.seconds = 7; repeat(40) { Recorder.bars += (0.2f + 0.8f * kotlin.math.abs(kotlin.math.sin(it * .6f))) }; shot { ChatScreen() } }
 }

@@ -153,8 +153,40 @@ object Api {
 
     suspend fun upload(name: String, mime: String, bytes: ByteArray): JSONObject = withContext(Dispatchers.IO) {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("file", name, bytes.toRequestBody(mime.toMediaType())).build()
-        authed { url(ep("/chatbot/upload")).post(body) }.obj()
+        authed(uploadHttp) { url(ep("/chatbot/upload")).post(body) }.obj()
     }
+    private val uploadHttp: OkHttpClient by lazy { http.newBuilder().writeTimeout(10, TimeUnit.MINUTES).readTimeout(5, TimeUnit.MINUTES).build() }
+
+    /** Streams a file (up to 100 MB) from [open] without loading it into memory; [progress] gets 0..1. */
+    suspend fun uploadStream(name: String, mime: String, length: Long, open: () -> java.io.InputStream, extra: Map<String, String> = emptyMap(), progress: (Float) -> Unit = {}): JSONObject = withContext(Dispatchers.IO) {
+        val part = object : okhttp3.RequestBody() {
+            override fun contentType() = mime.toMediaType()
+            override fun contentLength() = length
+            override fun writeTo(sink: okio.BufferedSink) {
+                open().use { ins ->
+                    val buf = ByteArray(64 * 1024); var sent = 0L; var n: Int
+                    while (ins.read(buf).also { n = it } != -1) {
+                        sink.write(buf, 0, n); sent += n
+                        if (length > 0) progress((sent.toFloat() / length).coerceIn(0f, 1f))
+                    }
+                }
+            }
+        }
+        val b = MultipartBody.Builder().setType(MultipartBody.FORM)
+        extra.forEach { (k, v) -> b.addFormDataPart(k, v) }
+        b.addFormDataPart("file", name, part)
+        val body = b.build()
+        authed(uploadHttp) { url(ep("/chatbot/upload")).post(body) }.obj()
+    }
+
+    /** Cairn Live: one spoken turn to text (server Whisper). Returns "" for silence. */
+    fun stt(wav: ByteArray, language: String?): String {
+        val b = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("audio", "turn.wav", wav.toRequestBody("audio/wav".toMediaType()))
+        language?.let { b.addFormDataPart("language", it) }
+        val body = b.build()
+        return authed { url(ep("/chatbot/stt")).post(body) }.obj().optString("text").trim()
+    }
+
     suspend fun context(url: String, title: String, text: String, selection: String): String = withContext(Dispatchers.IO) {
         val b = JSONObject().put("url", url).put("title", title.take(300)).put("text", text.take(60_000)).put("selection", selection.take(8000))
         authed { url(ep("/chatbot/context")).post(b.toString().toRequestBody(JSON)) }.obj().getString("id")

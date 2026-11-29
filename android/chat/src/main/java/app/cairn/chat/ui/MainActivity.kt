@@ -26,12 +26,19 @@ import java.util.Locale
 
 /** Something handed to Cairn Chat from outside: the Cairn browser's page, a share, or selected text. */
 data class Incoming(val url: String? = null, val title: String = "", val text: String = "", val selection: String = "", val prompt: String? = null,
-                    val draft: String? = null, val image: Uri? = null)
+                    val draft: String? = null, val files: List<Uri> = emptyList())
+
+/** A file on its way up, with live progress for the chip. */
+class Upload(val name: String, val kind: String) { var progress by mutableFloatStateOf(0f) }
 
 object Ui {
     var draft by mutableStateOf("")
     val attachments = mutableStateListOf<Attach>()
-    var uploading by mutableIntStateOf(0)
+    val uploads = mutableStateListOf<Upload>()
+    val uploading get() = uploads.size
+    /** Bumped to move the keyboard focus into the composer (widget "Ask Cairn"). */
+    var focusComposer by mutableIntStateOf(0)
+    var attachSheet by mutableStateOf(false)
     var editing by mutableStateOf<String?>(null)
     var settings by mutableStateOf(false)
     var incoming by mutableStateOf<Incoming?>(null)
@@ -63,8 +70,12 @@ class MainActivity : ComponentActivity() {
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) Voice.start(this) else toast("Cairn Live needs the microphone. Allow it in Settings > Apps > Cairn Chat.")
     }
-    private val pickImage = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { u -> if (u != null) attach(u) }
-    private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) attach(u) }
+    private val pickImages = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(6)) { us -> us.forEach { attach(it) } }
+    private val pickFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { us -> us.take(6).forEach { attach(it) } }
+    private var cameraUri: Uri? = null
+    private val camera = registerForActivityResult(ActivityResultContracts.TakePicture()) { ok -> val u = cameraUri; if (ok && u != null) attach(u) }
+    private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) openCamera() else toast("Allow the camera to take a photo") }
+    private val recordPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) Recorder.start(this) else toast("Allow the microphone to send a voice message") }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -82,6 +93,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
 
+    override fun onStop() { super.onStop(); if (Recorder.active) Recorder.cancel() }
+
     private fun handle(i: Intent?) {
         i ?: return
         when (i.action) {
@@ -89,12 +102,21 @@ class MainActivity : ComponentActivity() {
                 url = i.getStringExtra("url")?.takeIf { it.startsWith("http") }, title = i.getStringExtra("title").orEmpty(),
                 text = i.getStringExtra("text").orEmpty().take(60_000), selection = i.getStringExtra("selection").orEmpty().take(8000),
                 prompt = i.getStringExtra("prompt")?.take(2000)?.ifBlank { null })
-            Intent.ACTION_SEND -> {
-                val img = if (i.type?.startsWith("image/") == true) (if (android.os.Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else @Suppress("DEPRECATION") i.getParcelableExtra(Intent.EXTRA_STREAM)) else null
+            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
+                val files: List<Uri> = if (i.action == Intent.ACTION_SEND_MULTIPLE) {
+                    (if (android.os.Build.VERSION.SDK_INT >= 33) i.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java) else @Suppress("DEPRECATION") i.getParcelableArrayListExtra(Intent.EXTRA_STREAM)).orEmpty()
+                } else listOfNotNull(if (android.os.Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else @Suppress("DEPRECATION") i.getParcelableExtra(Intent.EXTRA_STREAM))
                 val t = i.getStringExtra(Intent.EXTRA_TEXT).orEmpty().take(20_000)
                 val subj = i.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty()
-                Ui.incoming = Incoming(draft = listOf(subj, t).filter { it.isNotBlank() }.distinct().joinToString("\n").ifBlank { null }, image = img)
+                Ui.incoming = Incoming(draft = listOf(subj, t).filter { it.isNotBlank() }.distinct().joinToString("\n").ifBlank { null }, files = files.take(10))
             }
+            // Home-screen widget shortcuts
+            ACTION_LIVE -> window.decorView.post { startLive() }
+            ACTION_CAMERA -> window.decorView.post { takePhoto() }
+            ACTION_PHOTO -> window.decorView.post { pickPhoto() }
+            ACTION_FILE -> window.decorView.post { pickDocument() }
+            ACTION_TYPE -> { if (Chat.messages.isNotEmpty()) Chat.newChat(); Ui.focusComposer++ }
+            ACTION_VOICE_NOTE -> window.decorView.post { recordVoice() }
             Intent.ACTION_PROCESS_TEXT -> i.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()?.take(8000)?.let { Ui.incoming = Incoming(draft = "\"$it\"\n\n") }
         }
         setIntent(Intent())
@@ -120,32 +142,127 @@ class MainActivity : ComponentActivity() {
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) Voice.start(this)
         else micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
     }
-    fun pickPhoto() = pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-    fun pickDocument() = runCatching { pickFile.launch(arrayOf("application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "text/*", "application/json", "application/xml", "image/*", "application/octet-stream")) }
+    fun pickPhoto() = runCatching { pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }.onFailure { toast("No photo picker on this phone") }
+    fun pickDocument() = runCatching { pickFiles.launch(arrayOf("*/*")) }.onFailure { toast("No file picker on this phone") }
+    fun takePhoto() {
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) openCamera()
+        else cameraPermission.launch(android.Manifest.permission.CAMERA)
+    }
+    private fun openCamera() {
+        val dir = java.io.File(cacheDir, "camera").apply { mkdirs(); listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 86_400_000 }?.forEach { it.delete() } }
+        val f = java.io.File(dir, "Photo-${System.currentTimeMillis()}.jpg")
+        val u = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.files", f)
+        cameraUri = u
+        runCatching { camera.launch(u) }.onFailure { toast("No camera app found") }
+    }
+    /** Voice message: record in the composer, then send it (or turn it into text). */
+    fun recordVoice() {
+        if (Store.mode == Mode.NONE) { toast("Sign in or continue as a guest first"); return }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) Recorder.start(this)
+        else recordPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+    }
 
-    /** Reads a picked or shared file and uploads it; images become vision attachments, documents become text. */
+    /**
+     * Attaches any file up to 100 MB. Photos are resized on the phone (2048 px, JPEG) so they upload in a second;
+     * everything else streams to Cairn Cloud with live progress, where it is read, transcribed or described.
+     */
     fun attach(u: Uri) {
         if (Store.mode == Mode.NONE) { toast("Sign in or continue as a guest first"); return }
-        Ui.uploading++
+        if (Ui.attachments.size + Ui.uploads.size >= 10) { toast("Up to 10 attachments per message"); return }
         lifecycleScope.launch {
+            val (name0, size) = withContext(Dispatchers.IO) {
+                runCatching { contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) (c.getString(0) ?: "file") to (if (c.isNull(1)) -1L else c.getLong(1)) else null
+                } }.getOrNull() ?: ((u.lastPathSegment?.substringAfterLast('/') ?: "file") to -1L)
+            }
+            var name = name0
+            val mime = contentResolver.getType(u) ?: guessMime(name)
+            if (size > MAX_FILE) { toast("$name is over 100 MB"); return@launch }
+            val up = Upload(name, if (mime.startsWith("image/")) "image" else fileKindOf(name, mime)); Ui.uploads += up
             try {
-                val (name, size) = withContext(Dispatchers.IO) {
-                    contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
-                        if (c.moveToFirst()) (c.getString(0) ?: "file") to (if (c.isNull(1)) -1L else c.getLong(1)) else null
-                    } ?: ("file" to -1L)
-                }
-                if (size > 8 * 1024 * 1024) { toast("Files can be up to 8 MB"); return@launch }
-                val mime = contentResolver.getType(u) ?: "application/octet-stream"
-                val bytes = withContext(Dispatchers.IO) { contentResolver.openInputStream(u)?.use { s -> s.readBytes() } } ?: error("Couldn't open the file")
-                if (bytes.size > 8 * 1024 * 1024) { toast("Files can be up to 8 MB"); return@launch }
-                val j = Api.upload(name, mime, bytes)
-                Ui.attachments += if (j.optString("kind") == "image") Attach("image", j.optString("name", name), id = j.optString("id"), mime = j.optString("mime"), local = u)
-                    else Attach("text", j.optString("name", name), text = j.optString("text"))
+                val j = if (mime.startsWith("image/") && !mime.contains("gif") && !mime.contains("svg")) {
+                    val jpeg = withContext(Dispatchers.Default) { shrinkImage(u) }
+                    if (jpeg != null) { name = name.substringBeforeLast('.') + ".jpg"; up.progress = .3f; Api.upload(name, "image/jpeg", jpeg).also { up.progress = 1f } }
+                    else Api.uploadStream(name, mime, size, { contentResolver.openInputStream(u) ?: error("Couldn't open the file") }) { up.progress = it }
+                } else Api.uploadStream(name, mime, size, { contentResolver.openInputStream(u) ?: error("Couldn't open the file") }) { up.progress = it }
+                Ui.attachments += attachFrom(j, name, size, u)
             } catch (e: Exception) { toast(e.message ?: "Couldn't attach the file") }
-            finally { Ui.uploading-- }
+            finally { Ui.uploads.remove(up) }
         }
     }
+
+    private fun shrinkImage(u: Uri): ByteArray? = runCatching {
+        val bmp = if (android.os.Build.VERSION.SDK_INT >= 28) android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(contentResolver, u)) { d, info, _ ->
+            val big = maxOf(info.size.width, info.size.height)
+            if (big > 2048) { val k = 2048f / big; d.setTargetSize((info.size.width * k).toInt().coerceAtLeast(1), (info.size.height * k).toInt().coerceAtLeast(1)) }
+            d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+        } else {
+            val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(u)?.use { android.graphics.BitmapFactory.decodeStream(it, null, o) }
+            var sample = 1; while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= 2048) sample *= 2
+            contentResolver.openInputStream(u)?.use { android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) }
+        } ?: return null
+        java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 86, it) }.toByteArray()
+    }.getOrNull()
+
+    /** Sends a finished voice message, or (asText) drops its transcript into the composer. */
+    fun sendVoiceNote(f: java.io.File, seconds: Int, asText: Boolean) {
+        val up = Upload("Voice message", "voice"); Ui.uploads += up
+        lifecycleScope.launch {
+            try {
+                val j = Api.uploadStream("Voice message.m4a", "audio/mp4", f.length(), { f.inputStream() }, mapOf("voice" to "1", "duration" to "$seconds")) { up.progress = it }
+                val said = j.optString("text").trim()
+                if (said.isBlank()) { toast("Couldn't hear anything in that recording"); return@launch }
+                if (asText) { Ui.draft = (Ui.draft.trimEnd() + " " + said).trim(); Ui.focusComposer++ }
+                else {
+                    val a = Attach("text", "Voice message", text = said, fileKind = "voice", size = f.length(), duration = seconds)
+                    val extra = Ui.attachments.toList(); Ui.attachments.clear()
+                    Chat.send(said, extra + a)
+                }
+            } catch (e: Exception) { toast(e.message ?: "Couldn't send the voice message") }
+            finally { Ui.uploads.remove(up); f.delete() }
+        }
+    }
+
+    companion object {
+        const val MAX_FILE = 100L * 1024 * 1024
+        const val ACTION_LIVE = "app.cairn.chat.action.LIVE"
+        const val ACTION_CAMERA = "app.cairn.chat.action.CAMERA"
+        const val ACTION_PHOTO = "app.cairn.chat.action.PHOTO"
+        const val ACTION_FILE = "app.cairn.chat.action.FILE"
+        const val ACTION_TYPE = "app.cairn.chat.action.TYPE"
+        const val ACTION_VOICE_NOTE = "app.cairn.chat.action.VOICE_NOTE"
+    }
+}
+
+fun attachFrom(j: org.json.JSONObject, name: String, size: Long, local: Uri?): Attach =
+    if (j.optString("kind") == "image") Attach("image", j.optString("name", name), id = j.optString("id"), mime = j.optString("mime"), local = local, size = j.optLong("size", size))
+    else Attach("text", j.optString("name", name), text = j.optString("text"), fileKind = j.optString("fileKind", "file"), size = j.optLong("size", size),
+        note = j.optString("note").ifBlank { null }, duration = j.optInt("duration"))
+
+fun guessMime(name: String): String = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+
+fun fileKindOf(name: String, mime: String): String {
+    val ext = name.substringAfterLast('.', "").lowercase()
+    return when {
+        mime.startsWith("image/") -> "image"
+        mime.startsWith("audio/") -> "audio"
+        mime.startsWith("video/") -> "video"
+        ext == "pdf" -> "pdf"
+        ext in setOf("xlsx", "xls", "csv", "tsv", "ods") -> "sheet"
+        ext in setOf("pptx", "ppt", "key", "odp") -> "slides"
+        ext in setOf("docx", "doc", "odt", "rtf") -> "doc"
+        ext in setOf("zip", "rar", "7z", "tar", "gz", "apk", "jar") -> "archive"
+        mime.startsWith("text/") || ext in setOf("json", "xml", "js", "ts", "py", "kt", "java", "c", "cpp", "go", "rs", "md", "html", "css", "sql", "sh", "yaml", "yml") -> "code"
+        else -> "file"
+    }
+}
+
+fun humanSize(n: Long): String = when {
+    n < 0 -> ""
+    n < 1024 -> "$n B"
+    n < 1024 * 1024 -> "${n / 1024} KB"
+    else -> String.format(Locale.US, "%.1f MB", n / 1048576.0)
 }
 
 @Composable
@@ -164,7 +281,7 @@ fun App() {
         Ui.incoming = null
         Chat.newChat(); Ui.editing = null
         if (inc.url != null) Chat.shareContext(inc.url, inc.title, inc.text, inc.selection)
-        inc.image?.let { Ui.act.attach(it) }
+        inc.files.forEach { Ui.act.attach(it) }
         when {
             inc.prompt != null -> Chat.send(inc.prompt)
             inc.draft != null -> Ui.draft = inc.draft

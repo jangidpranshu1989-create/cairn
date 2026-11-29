@@ -23,13 +23,13 @@ import kotlin.math.sin
 
 enum class OrbMode { Idle, Listening, Thinking, Speaking, Muted }
 
-/** Colour moods: cool when listening, violet swirl while thinking, warm sandstone when Cairn speaks. */
+/** Colour moods: aqua when listening, violet swirl while thinking, warm coral when Cairn speaks, the full aurora at rest. */
 private fun moodColors(m: OrbMode): List<Color> = when (m) {
     OrbMode.Listening -> listOf(Color(0xFF0B1E3F), Color(0xFF2F7BFF), Color(0xFF39D5FF), Color(0xFF8C7CFF), Color(0xFFB8F1FF))
     OrbMode.Thinking -> listOf(Color(0xFF1A0F33), Color(0xFF7A4DFF), Color(0xFFD06BFF), Color(0xFF3F7BFF), Color(0xFFFFC7F2))
-    OrbMode.Speaking -> listOf(Color(0xFF2A1708), Color(0xFFE29A4B), Color(0xFFFFD39A), Color(0xFFFF7A6B), Color(0xFFFFF1DA))
+    OrbMode.Speaking -> listOf(Color(0xFF2B1236), Color(0xFFFF8A6B), Color(0xFFFFC08A), Color(0xFF9B7BFF), Color(0xFFFFF0E6))
     OrbMode.Muted -> listOf(Color(0xFF17171A), Color(0xFF4A4A52), Color(0xFF6E6E78), Color(0xFF3A3A42), Color(0xFFBDBDC6))
-    OrbMode.Idle -> listOf(Color(0xFF3A2614), Color(0xFFD49A5C), Color(0xFFF6DDB4), Color(0xFF8A7CFF), Color(0xFFFFF6E8))
+    OrbMode.Idle -> listOf(Color(0xFF1C1745), Color(0xFF8B7BFF), Color(0xFF45D4E8), Color(0xFFFF9E7D), Color(0xFFF1EDFF))
 }
 
 /**

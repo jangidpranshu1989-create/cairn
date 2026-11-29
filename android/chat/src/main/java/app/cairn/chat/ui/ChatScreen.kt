@@ -26,6 +26,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -200,9 +205,9 @@ private fun Home() {
         Column(Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Orb(Modifier.size(92.dp).clip(CircleShape).clickable { Ui.act.startLive() }, mode = OrbMode.Idle, halo = false)
             Spacer(Modifier.height(20.dp))
-            Text(if (name.isNotBlank()) "$hello, $name" else hello, color = C.text, style = MaterialTheme.typography.headlineMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Text(if (name.isNotBlank()) "$hello, $name" else hello, style = MaterialTheme.typography.headlineMedium.copy(brush = C.auroraH), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             Text("What's on your mind today?", color = C.muted, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp))
-            Row(Modifier.padding(top = 16.dp).clip(RoundedCornerShape(50)).background(C.surface).border(1.dp, C.line, RoundedCornerShape(50)).clickable { Ui.act.startLive() }
+            Row(Modifier.padding(top = 16.dp).clip(RoundedCornerShape(50)).background(C.surface).border(1.dp, C.aurora, RoundedCornerShape(50)).clickable { Ui.act.startLive() }
                 .padding(start = 12.dp, end = 16.dp, top = 9.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Ic.AudioLines, null, Modifier.size(16.dp), tint = C.agent); Spacer(Modifier.width(8.dp))
                 Text("Talk with Cairn Live", color = C.text, style = MaterialTheme.typography.labelMedium)
@@ -217,11 +222,12 @@ private fun Home() {
             Idea(Ic.Lightbulb, "Explain simply", "Any topic, like a friend", "Explain black holes to me like a friend would"),
         )
         Column(Modifier.padding(horizontal = 16.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            ideas.chunked(2).forEach { row ->
+            val tints = listOf(C.g3, C.g2, C.g1, C.err, C.ok, C.warn)
+            ideas.chunked(2).forEachIndexed { ri, row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEach { it2 ->
+                    row.forEachIndexed { ci, it2 -> val tint = tints[(ri * 2 + ci) % tints.size]
                         Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(C.surface).border(1.dp, C.line, RoundedCornerShape(18.dp)).clickable { Chat.send(it2.prompt) }.padding(14.dp)) {
-                            Box(Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(C.agentSoft), contentAlignment = Alignment.Center) { Icon(it2.icon, null, Modifier.size(16.dp), tint = C.agent) }
+                            Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(tint.copy(alpha = .15f)), contentAlignment = Alignment.Center) { Icon(it2.icon, null, Modifier.size(16.dp), tint = tint) }
                             Spacer(Modifier.height(12.dp))
                             Text(it2.title, color = C.text, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(it2.sub, color = C.faint, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
@@ -295,10 +301,124 @@ private fun Conversation(list: androidx.compose.foundation.lazy.LazyListState) {
 }
 
 // ---------------------------------------------------------------- Composer
+/** Icon and tint for a file chip. */
+fun kindIcon(kind: String): Pair<androidx.compose.ui.graphics.vector.ImageVector, androidx.compose.ui.graphics.Color> = when (kind) {
+    "image" -> Ic.Image to C.g2
+    "voice" -> Ic.AudioLines to C.g1
+    "audio" -> Ic.Music to C.g3
+    "video" -> Ic.Video to C.g3
+    "pdf" -> Ic.PictureAsPdf to C.err
+    "sheet" -> Ic.Sheet to C.ok
+    "slides" -> Ic.Presentation to C.warn
+    "archive" -> Ic.Archive to C.muted
+    "code" -> Ic.Code to C.g2
+    "doc" -> Ic.FileText to C.g1
+    else -> Ic.FileText to C.muted
+}
+
+fun kindLabel(kind: String, name: String): String = when (kind) {
+    "voice" -> "Voice message"; "audio" -> "Audio"; "video" -> "Video"; "pdf" -> "PDF"; "sheet" -> "Spreadsheet"; "slides" -> "Slides"
+    "archive" -> "Archive"; "code" -> name.substringAfterLast('.', "Text").uppercase(); "doc" -> "Document"; "image" -> "Photo"
+    else -> name.substringAfterLast('.', "File").uppercase().take(6)
+}
+
+fun mmss(s: Int) = "%d:%02d".format(s / 60, s % 60)
+
+@Composable
+private fun FileChip(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: androidx.compose.ui.graphics.Color, title: String, sub: String, progress: Float? = null) {
+    Row(Modifier.height(60.dp).widthIn(min = 150.dp, max = 230.dp).clip(RoundedCornerShape(16.dp)).background(C.surface2).border(1.dp, C.line, RoundedCornerShape(16.dp))
+        .padding(start = 8.dp, end = 26.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = .16f)), contentAlignment = Alignment.Center) {
+            if (progress != null) CircularProgressIndicator(progress = { progress.coerceAtLeast(.04f) }, modifier = Modifier.size(26.dp), color = tint, trackColor = tint.copy(alpha = .18f), strokeWidth = 2.5.dp)
+            Icon(icon, null, Modifier.size(if (progress != null) 13.dp else 19.dp), tint = tint)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f, fill = false)) {
+            Text(title, color = C.text, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, color = C.faint, style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AttachSheet(onDismiss: () -> Unit) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    fun go(f: () -> Unit) { scope.launch { state.hide() }.invokeOnCompletion { onDismiss(); f() } }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = C.surface, scrimColor = C.scrim,
+        dragHandle = { Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(36.dp, 4.dp).clip(CircleShape).background(C.line2)) }) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+            Text("Add to your message", color = C.text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 4.dp, bottom = 14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf(Triple(Ic.Camera, "Camera", C.g2) to { Ui.act.takePhoto(); Unit }, Triple(Ic.Images, "Photos", C.g1) to { Ui.act.pickPhoto(); Unit },
+                    Triple(Ic.Paperclip, "Files", C.g3) to { Ui.act.pickDocument(); Unit }, Triple(Ic.Mic, "Voice", C.ok) to { Ui.act.recordVoice(); Unit }).forEach { (t, f) ->
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(C.surface2).clickable { go(f) }.padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.size(44.dp).clip(CircleShape).background(t.third.copy(alpha = .16f)), contentAlignment = Alignment.Center) { Icon(t.first, null, Modifier.size(21.dp), tint = t.third) }
+                        Spacer(Modifier.height(8.dp))
+                        Text(t.second, color = C.text, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.surface2).clickable { go { Ui.act.startLive() } }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Orb(Modifier.size(40.dp), mode = OrbMode.Idle, halo = false)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Talk with Cairn Live", color = C.text, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                    Text("Hands-free voice chat. Just talk, interrupt anytime.", color = C.faint, style = MaterialTheme.typography.bodySmall)
+                }
+                Icon(Ic.ChevronRight, null, Modifier.size(18.dp), tint = C.faint)
+            }
+            Text("Any file up to 100 MB: photos, PDFs, Word, Excel, slides, code, ZIPs, audio and video.", color = C.faint, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 14.dp, start = 4.dp, end = 4.dp))
+        }
+    }
+}
+
+/** Live recording bar: cancel, timer with a pulsing dot, a scrolling waveform, "to text", and send. */
+@Composable
+private fun RecordingBar() {
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val pulse = rememberInfiniteTransition(label = "rec").animateFloat(.35f, 1f, infiniteRepeatable(tween(650), RepeatMode.Reverse), label = "p").value
+    Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp).clip(CircleShape).clickable { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); Recorder.cancel() }, contentAlignment = Alignment.Center) {
+            Icon(Ic.Trash, "Discard", Modifier.size(19.dp), tint = C.err)
+        }
+        Box(Modifier.size(8.dp).clip(CircleShape).background(C.err.copy(alpha = pulse)))
+        Spacer(Modifier.width(8.dp))
+        Text(mmss(Recorder.seconds), color = C.text, style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
+        Spacer(Modifier.width(12.dp))
+        val bars = Recorder.bars.toList()
+        val brush = C.auroraH
+        androidx.compose.foundation.Canvas(Modifier.weight(1f).height(30.dp)) {
+            val n = 40; val gap = size.width / n; val w = gap * 0.5f
+            for (k in 0 until n) {
+                val v = bars.getOrNull(bars.size - n + k) ?: 0f
+                val h = (size.height * (0.12f + 0.88f * v)).coerceAtLeast(w)
+                drawRoundRect(brush, topLeft = androidx.compose.ui.geometry.Offset(k * gap + (gap - w) / 2, (size.height - h) / 2), size = androidx.compose.ui.geometry.Size(w, h),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(w / 2), alpha = if (v == 0f) 0.35f else 1f)
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.size(40.dp).clip(CircleShape).background(C.surface2).clickable { Recorder.finish(Ui.act, asText = true) }, contentAlignment = Alignment.Center) {
+            Icon(Ic.Type, "Turn into text", Modifier.size(18.dp), tint = C.text)
+        }
+        Spacer(Modifier.width(6.dp))
+        Box(Modifier.size(42.dp).clip(CircleShape).background(C.aurora).clickable { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); Recorder.finish(Ui.act, asText = false) }, contentAlignment = Alignment.Center) {
+            Icon(Ic.ArrowUpward, "Send voice message", Modifier.size(19.dp), tint = androidx.compose.ui.graphics.Color.White)
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Composer() {
-    var plus by remember { mutableStateOf(false) }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(Ui.focusComposer) { if (Ui.focusComposer > 0) { kotlinx.coroutines.delay(150); runCatching { focus.requestFocus() }; keyboard?.show() } }
+    if (Ui.attachSheet) AttachSheet { Ui.attachSheet = false }
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp)) {
         Chat.pendingContext?.let { (_, p) ->
             Row(Modifier.padding(bottom = 8.dp).clip(RoundedCornerShape(14.dp)).background(C.agentSoft).padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -317,59 +437,64 @@ private fun Composer() {
                 Text("Cancel", color = C.muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { Ui.editing = null; Ui.draft = "" }.padding(horizontal = 8.dp, vertical = 4.dp))
             }
         }
-        if (Ui.attachments.isNotEmpty() || Ui.uploading > 0) Row(Modifier.padding(bottom = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Ui.attachments.forEach { a ->
-                Box {
-                    if (a.kind == "image" && a.id != null) NetImage(Api.abs("blob/${a.id}"), Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)).background(C.surface2))
-                    else Row(Modifier.height(64.dp).widthIn(max = 210.dp).clip(RoundedCornerShape(14.dp)).background(C.surface2).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(C.agentSoft), contentAlignment = Alignment.Center) { Icon(Ic.FileText, null, Modifier.size(17.dp), tint = C.agent) }
-                        Spacer(Modifier.width(10.dp))
-                        Text(a.name, color = C.text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                    Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(20.dp).clip(CircleShape).background(C.scrim).clickable { Ui.attachments.remove(a) }, contentAlignment = Alignment.Center) {
-                        Icon(Ic.Close, "Remove", Modifier.size(12.dp), tint = androidx.compose.ui.graphics.Color.White)
+        AnimatedVisibility(Ui.attachments.isNotEmpty() || Ui.uploads.isNotEmpty()) {
+            Row(Modifier.padding(bottom = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Ui.attachments.forEach { a ->
+                    Box {
+                        if (a.kind == "image" && a.id != null) NetImage(Api.abs("blob/${a.id}"), Modifier.size(60.dp).clip(RoundedCornerShape(16.dp)).background(C.surface2))
+                        else { val (ic, tint) = kindIcon(a.fileKind)
+                            FileChip(ic, tint, a.name, listOf(kindLabel(a.fileKind, a.name), if (a.duration > 0) mmss(a.duration) else humanSize(a.size)).filter { it.isNotBlank() }.joinToString(" · ")) }
+                        Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(20.dp).clip(CircleShape).background(C.scrim).clickable { Ui.attachments.remove(a) }, contentAlignment = Alignment.Center) {
+                            Icon(Ic.Close, "Remove", Modifier.size(12.dp), tint = androidx.compose.ui.graphics.Color.White)
+                        }
                     }
                 }
+                Ui.uploads.forEach { u -> val (ic, tint) = kindIcon(u.kind)
+                    FileChip(ic, tint, u.name, if (u.progress in 0.01f..0.99f) "Uploading ${(u.progress * 100).toInt()}%" else if (u.kind == "voice" || u.kind == "audio" || u.kind == "video") "Listening…" else "Reading…", u.progress) }
             }
-            repeat(Ui.uploading) { Box(Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)).background(C.surface2), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), color = C.agent, strokeWidth = 2.dp) } }
         }
         val shape = RoundedCornerShape(28.dp)
-        Row(Modifier.fillMaxWidth().shadow(if (C.dark) 0.dp else 10.dp, shape, ambientColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = .08f), spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = .08f))
-            .clip(shape).background(C.surface).border(1.dp, C.line2, shape).padding(6.dp), verticalAlignment = Alignment.Bottom) {
-            Box {
-                Box(Modifier.size(40.dp).clip(CircleShape).clickable { plus = true }, contentAlignment = Alignment.Center) { Icon(Ic.Plus, "Attach", Modifier.size(21.dp), tint = C.muted) }
-                DropdownMenu(plus, { plus = false }, containerColor = C.surface2, shape = RoundedCornerShape(16.dp)) {
-                    DropdownMenuItem(text = { Text("Photo", color = C.text) }, leadingIcon = { Icon(Ic.Image, null, Modifier.size(18.dp), tint = C.muted) }, onClick = { plus = false; Ui.act.pickPhoto() })
-                    DropdownMenuItem(text = { Text("File", color = C.text) }, leadingIcon = { Icon(Ic.Paperclip, null, Modifier.size(18.dp), tint = C.muted) }, onClick = { plus = false; Ui.act.pickDocument() })
-                    DropdownMenuItem(text = { Text("Talk with Cairn Live", color = C.text) }, leadingIcon = { Icon(Ic.AudioLines, null, Modifier.size(18.dp), tint = C.muted) }, onClick = { plus = false; Ui.act.startLive() })
-                }
+        val focused = remember { mutableStateOf(false) }
+        val border by androidx.compose.animation.animateColorAsState(if (focused.value) C.agent.copy(alpha = .55f) else C.line2, label = "b")
+        Row(Modifier.fillMaxWidth().shadow(if (C.dark) 0.dp else 12.dp, shape, ambientColor = C.g1.copy(alpha = .10f), spotColor = C.g1.copy(alpha = .12f))
+            .clip(shape).background(C.surface).border(1.dp, border, shape).padding(6.dp).animateContentSize(), verticalAlignment = Alignment.Bottom) {
+            if (Recorder.active) RecordingBar() else {
+            Box(Modifier.size(40.dp).clip(CircleShape).background(C.surface2).clickable { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); Ui.attachSheet = true }, contentAlignment = Alignment.Center) {
+                Icon(Ic.Plus, "Add photos, files or voice", Modifier.size(21.dp), tint = C.text)
             }
-            Box(Modifier.weight(1f).heightIn(min = 40.dp, max = 168.dp).padding(start = 4.dp, end = 4.dp), contentAlignment = Alignment.CenterStart) {
-                if (Ui.draft.isEmpty()) Text("Message Cairn", color = C.faint, style = MaterialTheme.typography.bodyLarge)
-                BasicTextField(Ui.draft, { Ui.draft = it }, textStyle = MaterialTheme.typography.bodyLarge.copy(color = C.text), cursorBrush = SolidColor(C.agent),
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).verticalScroll(rememberScrollState()))
+            Box(Modifier.weight(1f).heightIn(min = 40.dp, max = 168.dp).padding(start = 10.dp, end = 4.dp), contentAlignment = Alignment.CenterStart) {
+                if (Ui.draft.isEmpty()) Text("Ask Cairn anything", color = C.faint, style = MaterialTheme.typography.bodyLarge)
+                BasicTextField(Ui.draft, { Ui.draft = it }, textStyle = MaterialTheme.typography.bodyLarge.copy(color = C.text), cursorBrush = C.aurora,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).focusRequester(focus).onFocusChanged { focused.value = it.isFocused }.verticalScroll(rememberScrollState()))
             }
             val canSend = (Ui.draft.isNotBlank() || Ui.attachments.isNotEmpty()) && Ui.uploading == 0
-            if (!canSend && !Chat.busy) Box(Modifier.size(40.dp).clip(CircleShape).clickable { Ui.act.startVoice() }, contentAlignment = Alignment.Center) { Icon(Ic.Mic, "Dictate", Modifier.size(20.dp), tint = C.muted) }
+            if (!canSend && !Chat.busy) Box(Modifier.size(40.dp).clip(CircleShape).combinedClickable(onClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); Ui.act.recordVoice() },
+                onLongClick = { Ui.act.startVoice() }), contentAlignment = Alignment.Center) { Icon(Ic.Mic, "Voice message (hold to dictate)", Modifier.size(20.dp), tint = C.muted) }
             Spacer(Modifier.width(4.dp))
             val state = when { Chat.busy -> 2; canSend -> 1; else -> 0 }
-            Box(Modifier.size(40.dp).clip(CircleShape).background(C.accent).clickable {
-                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                when (state) {
-                    2 -> Chat.stop()
-                    1 -> { val t = Ui.draft.trim(); val att = Ui.attachments.toList(); val edit = Ui.editing
-                        Ui.draft = ""; Ui.attachments.clear(); Ui.editing = null
-                        Chat.send(t, att, editFrom = edit) }
-                    else -> Ui.act.startLive()
-                }
-            }, contentAlignment = Alignment.Center) {
+            val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            val pressed by press.collectIsPressedAsState()
+            val sc by animateFloatAsState(if (pressed) .9f else 1f, spring(.5f, 600f), label = "s")
+            Box(Modifier.size(40.dp).graphicsLayer { scaleX = sc; scaleY = sc }.clip(CircleShape)
+                .then(if (state == 2) Modifier.background(C.surface3) else Modifier.background(C.aurora))
+                .clickable(press, null) {
+                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                    when (state) {
+                        2 -> Chat.stop()
+                        1 -> { val t = Ui.draft.trim(); val att = Ui.attachments.toList(); val edit = Ui.editing
+                            Ui.draft = ""; Ui.attachments.clear(); Ui.editing = null
+                            Chat.send(t, att, editFrom = edit) }
+                        else -> Ui.act.startLive()
+                    }
+                }, contentAlignment = Alignment.Center) {
                 androidx.compose.animation.AnimatedContent(state, label = "send", transitionSpec = { (androidx.compose.animation.fadeIn(tween(150)) + androidx.compose.animation.scaleIn(initialScale = .7f)) togetherWith androidx.compose.animation.fadeOut(tween(100)) }) { st ->
                     when (st) {
-                        2 -> Icon(Ic.Square, "Stop", Modifier.size(16.dp), tint = C.accentInk)
-                        1 -> Icon(Ic.ArrowUpward, "Send", Modifier.size(19.dp), tint = C.accentInk)
-                        else -> Icon(Ic.AudioLines, "Cairn Live", Modifier.size(19.dp), tint = C.accentInk)
+                        2 -> Icon(Ic.Square, "Stop", Modifier.size(15.dp), tint = C.text)
+                        1 -> Icon(Ic.ArrowUpward, "Send", Modifier.size(19.dp), tint = androidx.compose.ui.graphics.Color.White)
+                        else -> Icon(Ic.AudioLines, "Cairn Live", Modifier.size(19.dp), tint = androidx.compose.ui.graphics.Color.White)
                     }
                 }
+            }
             }
         }
         AnimatedVisibility(Chat.messages.isNotEmpty()) {

@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">Cairn Chat</string>
     <string name="process_text">Ask Cairn Chat</string>
+    <string name="widget_desc">Ask Cairn, start Cairn Live, or send a photo, file or voice message</string>
 </resources>

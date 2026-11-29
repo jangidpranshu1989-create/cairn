@@ -21,7 +21,7 @@ android {
         targetSdk = 35
         versionCode = 2
         versionName = "1.0.1"
-        buildConfigField("String", "DEFAULT_SERVER", "\"${(project.findProperty("cairnServer") as String?) ?: "https://cairn-cloud.onrender.com"}\"")
+        buildConfigField("String", "DEFAULT_SERVER", "\"${(project.findProperty("cairnServer") as String?) ?: "https://cairn-cloud-zzhe.onrender.com"}\"")
     }
 
     // The dashboard UI is the same static page the server hosts at /admin, bundled so it opens instantly.

@@ -37,4 +37,4 @@ Read these before any task:
 - Download page: https://jangidpranshu1989-create.github.io/cairn/download.html
 - Repo: https://github.com/jangidpranshu1989-create/cairn
 - Demo videos: https://github.com/jangidpranshu1989-create/cairn/releases/download/v3.0.0/Cairn-Demo-Shopping.mp4 and .../Cairn-Demo-Home.mp4
-- Analytics dashboard (owner only): https://cairn-cloud.onrender.com/admin/
+- Analytics dashboard (owner only): https://cairn-cloud-zzhe.onrender.com/admin/

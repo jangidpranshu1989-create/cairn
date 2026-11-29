@@ -3,7 +3,7 @@ import { config } from './config.js';
 // Strict CORS + hardening headers. The API is Bearer-token only, so we never send
 // Access-Control-Allow-Credentials, and unknown origins get no CORS headers at all.
 const PAGES = 'https://jangidpranshu1989-create.github.io';
-const DEFAULT_PUBLIC = 'https://cairn-cloud.onrender.com';
+const DEFAULT_PUBLIC = 'https://cairn-cloud-zzhe.onrender.com';
 const originOf = (u) => { try { return new URL(u).origin; } catch { return null; } };
 
 export const allowedOrigins = new Set([

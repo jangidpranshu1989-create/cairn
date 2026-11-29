@@ -12,9 +12,12 @@ import org.json.JSONObject
 object ServerConfig {
     private const val URL = "https://raw.githubusercontent.com/jangidpranshu1989-create/cairn/main/server.json"
 
-    /** Installs that still point at the retired pplx.app preview host move to the live server right away, offline. */
+    /** Retired hosts: the pplx.app preview and the suspended cairn-cloud.onrender.com. */
+    private val RETIRED = Regex("""pplx\.app|//cairn-cloud\.onrender\.com(/|$)""")
+
+    /** Installs that still point at a retired host move to the live server right away, offline. */
     fun migrate() {
-        if (Prefs.server.contains("pplx.app") || Prefs.server.isBlank()) {
+        if (RETIRED.containsMatchIn(Prefs.server) || Prefs.server.isBlank()) {
             Prefs.server = BuildConfig.DEFAULT_SERVER
             Prefs.anonAiToken = ""
         }

@@ -70,7 +70,7 @@ const DEFAULT_SETTINGS = {
   usageStats: true,              // anonymous counts only (telemetry.js)
   dohMode: 'off',
   dohUrl: '',
-  serverUrl: process.env.CAIRN_SERVER || (app.isPackaged ? 'https://cairn-cloud.onrender.com' : 'http://localhost:8787'),
+  serverUrl: process.env.CAIRN_SERVER || (app.isPackaged ? 'https://cairn-cloud-zzhe.onrender.com' : 'http://localhost:8787'),
   panelWidth: 420,
   restoreTabs: [],
 };

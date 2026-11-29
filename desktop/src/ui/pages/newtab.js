@@ -60,3 +60,5 @@
   tick(); setInterval(tick, 15000);
   q.focus();
 })();
+// Cairn Chat: the full chat app (live web, artifacts, images, files) opens in a new tab.
+document.getElementById('chatLink')?.addEventListener('click', (e) => { e.preventDefault(); window.cairn?.invoke('chat:open'); });

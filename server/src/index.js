@@ -20,6 +20,7 @@ import { oidcRouter, oauthApi } from './oidc.js';
 import { safetyRouter, startSafety } from './safety.js';
 import { statsRouter } from './stats.js';
 import { ingestRouter } from './analytics.js';
+import { chatbotRouter } from './chatbot/index.js';
 import { readFileSync } from 'node:fs';
 
 const VERSION = (() => { try { return JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version; } catch { return '0.0.0'; } })();
@@ -50,6 +51,7 @@ app.use('/api/transfers', transfersRouter);
 app.use('/api/ai', aiRouter);
 // Aliases so any OpenAI-style client path reaches the same AI proxy instead of a 404.
 app.use(['/api/v1/ai', '/api/chat', '/v1', '/api/v1'], (req, _res, next) => { if (req.method === 'POST' && /^\/(chat(\/completions)?|completions)?\/?$/.test(req.path)) req.url = '/chat'; next(); }, aiRouter);
+app.use('/api/chatbot', chatbotRouter);
 app.use('/api/sync/v2', syncRouter);
 app.use('/api/oauth', oauthApi);
 app.use('/api/safety', safetyRouter);
@@ -98,6 +100,18 @@ app.get(['/account', '/account.html'], (req, res) => res.redirect(302, 'accounts
 app.get('/', (req, res) => res.redirect(302, 'accounts/' + qs(req)));
 // The SDK is embedded by third-party sites, so it must be loadable cross-origin (helmet defaults CORP to same-origin).
 app.use('/sdk', (_req, res, next) => { res.set('Cross-Origin-Resource-Policy', 'cross-origin'); next(); });
+// Cairn Chat: the app may use the microphone (voice input). Artifacts run in /chat/sandbox, a separate
+// opaque-origin frame (sandbox without allow-same-origin) that is allowed to load scripts from a few CDNs.
+const SANDBOX_CSP = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://cdn.tailwindcss.com https://esm.sh; " +
+  "style-src 'unsafe-inline' https:; img-src https: data: blob:; font-src https: data:; media-src https: data: blob:; connect-src https:; frame-ancestors 'self'; form-action 'none'; base-uri 'none'; " +
+  // Opaque origin even if someone opens it directly: it can never read Cairn's localStorage tokens.
+  'sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads allow-pointer-lock';
+app.use('/chat', (req, res, next) => {
+  res.set('Permissions-Policy', 'camera=(), microphone=(self), geolocation=(), payment=()');
+  if (/^\/sandbox(\.html)?$/.test(req.path)) { res.set({ 'Content-Security-Policy': SANDBOX_CSP, 'X-Frame-Options': 'SAMEORIGIN', 'Cache-Control': 'no-cache' }); res.removeHeader('Cross-Origin-Opener-Policy'); }
+  else res.set('Content-Security-Policy', res.get('Content-Security-Policy').replace("img-src 'self' data: https:", "img-src 'self' data: blob: https:").replace("connect-src 'self'", "connect-src 'self' https://image.pollinations.ai"));
+  next();
+});
 app.use(express.static(path.join(__dirname, '..', 'web'), { extensions: ['html'] }));
 app.use((req, res) => {
   if (req.method === 'GET' && !req.path.startsWith('/api/') && req.accepts(['html', 'json']) === 'html')

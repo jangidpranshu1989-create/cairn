@@ -1,0 +1,223 @@
+// Cairn Chat API: /api/chatbot/*
+import express from 'express';
+import crypto from 'node:crypto';
+import multer from 'multer';
+import rateLimit from 'express-rate-limit';
+import { db, now, audit } from '../db.js';
+import { config } from '../config.js';
+import { requireAuth, issueTokens, publicUser } from '../auth.js';
+import { aiAuth, quota } from '../ai.js';
+import * as store from './store.js';
+import { runTurn } from './engine.js';
+import { render, pdfText } from './files.js';
+import { readPage, trending, hostOf } from './live.js';
+
+export const chatbotRouter = express.Router();
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 1 } });
+const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+
+// Who is chatting: a Cairn Account (with name) or an anonymous guest device token.
+function who(req) {
+  if (req.user.anon) return { id: req.user.id, anon: true, name: '' };
+  const u = db.prepare('SELECT name FROM users WHERE id=?').get(req.user.id);
+  return { id: req.user.id, anon: false, name: String(u?.name || '').trim().split(/\s+/)[0] || '' };
+}
+const ownThread = (req, res) => {
+  const t = store.getThread(req.user.id, req.params.id);
+  if (!t) { res.status(404).json({ error: 'Chat not found' }); return null; }
+  return t;
+};
+const pubMeta = (meta) => ({ ...meta, files: (meta.files || []).map(({ spec, ...f }) => f) });
+
+chatbotRouter.get('/status', (_req, res) => res.json({
+  ok: true,
+  ai: !!(config.groqKey || config.nvidiaKey || config.geminiKey || config.openrouterKey || config.freeFallback),
+  images: config.pollinationsKey || config.nvidiaKey || config.geminiKey ? 'server' : 'browser',
+  voice: !!config.groqKey,
+}));
+
+// Live "what's happening" cards for the home screen (public, cached for 10 minutes).
+chatbotRouter.get('/live', async (req, res) => {
+  try { res.set('Cache-Control', 'public, max-age=300'); res.json({ items: await trending(['IN', 'US', 'GB', 'HI'].includes(req.query.region) ? req.query.region : 'IN') }); }
+  catch { res.json({ items: [] }); }
+});
+
+// ---------- Conversations ----------
+chatbotRouter.get('/threads', aiAuth, (req, res) => res.json({ threads: store.listThreads(req.user.id, String(req.query.q || '').slice(0, 100)) }));
+chatbotRouter.post('/threads', aiAuth, (req, res) => res.json({ thread: store.createThread(req.user.id) }));
+chatbotRouter.get('/threads/:id', aiAuth, (req, res) => {
+  const t = ownThread(req, res); if (!t) return;
+  res.json({ thread: { id: t.id, title: t.title, pinned: !!t.pinned, updatedAt: t.updated_at }, messages: store.messages(t.id).map(m => ({ ...m, meta: pubMeta(m.meta) })) });
+});
+chatbotRouter.patch('/threads/:id', aiAuth, (req, res) => {
+  const t = ownThread(req, res); if (!t) return;
+  store.updateThread(req.user.id, t.id, { title: req.body?.title, pinned: req.body?.pinned });
+  res.json({ ok: true });
+});
+chatbotRouter.delete('/threads/:id', aiAuth, (req, res) => res.json({ ok: store.deleteThread(req.user.id, req.params.id) }));
+chatbotRouter.delete('/threads', aiAuth, (req, res) => res.json({ ok: true, deleted: store.deleteAllThreads(req.user.id) }));
+
+// ---------- Sending a message (streams Server-Sent Events) ----------
+const pages = new Map(); // contextId -> { userId, url, title, text, selection, t }
+setInterval(() => { for (const [k, v] of pages) if (v.t < Date.now() - 30 * 60_000) pages.delete(k); }, 60_000).unref();
+
+chatbotRouter.post('/threads/:id/messages', aiAuth, quota, async (req, res) => {
+  const t = ownThread(req, res); if (!t) return;
+  const b = req.body || {};
+  const user = who(req);
+  let text = String(b.text || '').slice(0, 60_000);
+  let attachments = []; let page = null; let userMessageId = null;
+
+  if (b.regenerate) {
+    // Re-answer the last user message: drop the old answer (and anything after it), keep the question.
+    const list = store.messages(t.id);
+    const idx = list.findIndex(m => m.id === b.regenerate);
+    const q = idx > 0 ? list.slice(0, idx).reverse().find(m => m.role === 'user') : null;
+    if (!q) return res.status(400).json({ error: 'Nothing to regenerate' });
+    store.truncateFrom(t.id, b.regenerate);
+    userMessageId = q.id; text = q.content; attachments = q.meta.attachments || []; page = q.meta.page || null;
+  } else {
+    if (b.editFrom) { if (!store.getMessage(req.user.id, b.editFrom)) return res.status(404).json({ error: 'Message not found' }); store.truncateFrom(t.id, b.editFrom); }
+    for (const a of (Array.isArray(b.attachments) ? b.attachments : []).slice(0, 6)) {
+      if (a?.kind === 'image' && typeof a.id === 'string') {
+        const blob = store.getBlob(a.id);
+        if (blob && blob.user_id === req.user.id && blob.kind === 'upload') { store.claimBlob(req.user.id, a.id, t.id); attachments.push({ kind: 'image', id: a.id, name: blob.name, mime: blob.mime }); }
+      } else if (a?.kind === 'text') attachments.push({ kind: 'text', name: String(a.name || 'file').slice(0, 120), text: String(a.text || '').slice(0, 80_000) });
+    }
+    if (b.contextId) {
+      const p = pages.get(String(b.contextId));
+      if (p && p.userId === req.user.id) page = { url: p.url, title: p.title, text: p.text, selection: p.selection };
+    } else if (b.page?.url) {
+      try { const p = await readPage(String(b.page.url), 24_000); page = { url: p.url, title: p.title || hostOf(p.url), text: p.text }; }
+      catch (e) { return res.status(400).json({ error: `Couldn't open that link: ${String(e.message).slice(0, 120)}` }); }
+    }
+    if (!text.trim() && !attachments.length) return res.status(400).json({ error: 'Type a message' });
+    if (!text.trim()) text = attachments.some(a => a.kind === 'image') ? 'What is in this image?' : 'Please look at this file.';
+    userMessageId = store.addMessage(t.id, req.user.id, 'user', text, { attachments: attachments.map(a => (a.kind === 'image' ? a : { ...a })), page: page ? { ...page, text: String(page.text || '').slice(0, 40_000) } : undefined });
+  }
+  // Images go to the vision model as data; only the current message's images are sent.
+  const full = attachments.map(a => (a.kind === 'image' ? { ...a, data: store.getBlob(a.id)?.data } : a)).filter(a => a.kind !== 'image' || a.data);
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+  res.write(`data: ${JSON.stringify({ t: 'start', threadId: t.id, userMessageId })}\n\n`);
+  const c = b.client || {};
+  await runTurn(req, res, {
+    user, thread: { id: t.id, title: t.title }, text, attachments: full, page, prefs: store.prefs(req.user.id),
+    client: { tz: String(c.tz || '').slice(0, 60), country: /^[A-Z]{2}$/.test(c.country) ? c.country : 'IN', inCairn: !!c.inCairn },
+  });
+});
+
+// ---------- Uploads ----------
+const TEXTY = /\.(txt|md|markdown|csv|tsv|json|xml|html?|css|js|jsx|ts|tsx|py|java|kt|c|cc|cpp|h|cs|go|rs|rb|php|swift|sql|yaml|yml|toml|ini|log|sh|bat|ps1|r|m|tex|srt|vtt)$/i;
+chatbotRouter.post('/upload', aiAuth, rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false }), upload.single('file'), async (req, res) => {
+  const f = req.file; if (!f) return res.status(400).json({ error: 'No file' });
+  const name = String(f.originalname || 'file').slice(0, 120);
+  try {
+    if (/^image\/(png|jpe?g|webp|gif)$/.test(f.mimetype)) {
+      if (f.size > 6 * 1024 * 1024) return res.status(413).json({ error: 'Images can be up to 6 MB' });
+      const id = store.putBlob(req.user.id, null, 'upload', f.mimetype, name, f.buffer);
+      return res.json({ kind: 'image', id, name, mime: f.mimetype, src: `blob/${id}` });
+    }
+    let text = '';
+    if (f.mimetype === 'application/pdf' || /\.pdf$/i.test(name)) text = await pdfText(f.buffer);
+    else if (/\.xlsx$/i.test(name)) {
+      const { default: ExcelJS } = await import('exceljs');
+      const wb = new ExcelJS.Workbook(); await wb.xlsx.load(f.buffer);
+      wb.eachSheet(ws => { text += `# Sheet: ${ws.name}\n`; ws.eachRow({ includeEmpty: false }, (row) => { if (text.length < 120_000) text += row.values.slice(1).map(v => (v && typeof v === 'object' ? (v.result ?? v.text ?? v.richText?.map(x => x.text).join('') ?? '') : v ?? '')).join(', ') + '\n'; }); });
+    } else if (/\.docx$/i.test(name)) text = await docxText(f.buffer);
+    else if (TEXTY.test(name) || /^text\//.test(f.mimetype) || /json|xml/.test(f.mimetype)) text = f.buffer.toString('utf8');
+    else return res.status(415).json({ error: 'Cairn can read images, PDFs, Word, Excel, text and code files' });
+    text = text.replace(/\u0000/g, '').trim();
+    if (!text) return res.status(422).json({ error: "This file doesn't have any readable text" });
+    res.json({ kind: 'text', name, size: f.size, text: text.slice(0, 80_000), truncated: text.length > 80_000 });
+  } catch (e) { console.warn('[chat] upload failed:', String(e.message).slice(0, 160)); res.status(422).json({ error: "Couldn't read this file" }); }
+});
+async function docxText(buf) {
+  // Word files are zip archives; the text lives in word/document.xml.
+  const { default: JSZip } = await import('jszip');
+  const zip = await JSZip.loadAsync(buf);
+  const xml = await zip.file('word/document.xml')?.async('string');
+  if (!xml) return '';
+  return xml.replace(/<w:tab\/>/g, '\t').replace(/<\/w:p>/g, '\n').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+}
+
+// Generated and uploaded images. The id is a 128-bit random capability, so <img> tags work without auth headers.
+chatbotRouter.get('/blob/:id', (req, res) => {
+  const b = /^b_[A-Za-z0-9_-]{20,}$/.test(req.params.id) ? store.getBlob(req.params.id) : null;
+  if (!b) return res.status(404).json({ error: 'Not found' });
+  res.set({ 'Content-Type': b.mime, 'Cache-Control': 'private, max-age=31536000, immutable', 'Content-Disposition': `inline; filename="${encodeURIComponent(b.name || 'image')}"`, 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'Cross-Origin-Resource-Policy': 'same-origin' });
+  res.send(b.data);
+});
+
+// Files are rendered on download from the spec stored with the message (message id + file id are both random).
+chatbotRouter.get('/file/:mid/:fid', async (req, res) => {
+  const m = /^m_[A-Za-z0-9_-]{20,}$/.test(req.params.mid) ? db.prepare('SELECT meta FROM chat_messages WHERE id=?').get(req.params.mid) : null;
+  let meta = {}; try { meta = JSON.parse(m?.meta || '{}'); } catch {}
+  const f = (meta.files || []).find(x => x.id === req.params.fid);
+  if (!f) return res.status(404).json({ error: 'File not found' });
+  try {
+    const out = await render(f.spec);
+    const inline = req.query.view === '1' && ['pdf'].includes(f.format);
+    res.set({ 'Content-Type': out.mime, 'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${out.name.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '')}"; filename*=UTF-8''${encodeURIComponent(out.name)}`, 'Cache-Control': 'private, max-age=3600', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:" });
+    res.send(out.buffer);
+  } catch (e) { console.warn('[chat] render failed:', String(e.message).slice(0, 200)); res.status(500).json({ error: "Couldn't build this file" }); }
+});
+
+// ---------- Browser integration ----------
+// The Cairn browser hands the page you're on to Cairn Chat: it posts the page here and opens the chat with the id.
+chatbotRouter.post('/context', aiAuth, rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false }), (req, res) => {
+  const b = req.body || {};
+  const url = String(b.url || '').slice(0, 2000);
+  if (url && !/^https?:\/\//i.test(url)) return res.status(400).json({ error: 'Only web pages can be shared' });
+  const id = 'ctx_' + crypto.randomBytes(16).toString('base64url');
+  pages.set(id, { userId: req.user.id, url, title: String(b.title || '').slice(0, 300), text: String(b.text || '').slice(0, 60_000), selection: String(b.selection || '').slice(0, 8000), t: Date.now() });
+  res.json({ id, expiresIn: 1800 });
+});
+
+chatbotRouter.get('/context/:id', aiAuth, (req, res) => {
+  const p = pages.get(req.params.id);
+  if (!p || p.userId !== req.user.id) return res.status(404).json({ error: 'This page is no longer available. Ask again from the browser.' });
+  res.json({ url: p.url, title: p.title, hasSelection: !!p.selection });
+});
+
+// One-time sign-in link so the browser can open Cairn Chat already signed in (same idea as the passkey setup link):
+// the code travels in the URL fragment, works once, expires in 2 minutes and keeps the original sign-in time.
+chatbotRouter.post('/link', requireAuth, (req, res) => {
+  const code = crypto.randomBytes(24).toString('base64url');
+  const authAt = db.prepare('SELECT auth_at FROM sessions WHERE id=?').get(req.user.sid)?.auth_at || 0;
+  db.prepare('INSERT OR REPLACE INTO challenges (key, value, expires_at) VALUES (?,?,?)').run(`chat:${code}`, `${req.user.id}|${authAt}`, now() + 2 * 60_000);
+  const q = new URLSearchParams();
+  if (typeof req.body?.contextId === 'string' && /^ctx_[A-Za-z0-9_-]{10,40}$/.test(req.body.contextId)) q.set('ctx', req.body.contextId);
+  if (typeof req.body?.prompt === 'string' && req.body.prompt.trim()) q.set('q', req.body.prompt.slice(0, 500));
+  q.set('from', ['desktop', 'android'].includes(req.body?.from) ? req.body.from : 'app');
+  res.json({ url: `${config.publicUrl.replace(/\/$/, '')}/chat/?${q}#code=${code}`, expiresIn: 120 });
+});
+chatbotRouter.post('/link/redeem', rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false }), (req, res) => {
+  const code = String(req.body?.code || '');
+  const row = code.length >= 20 && code.length <= 64 ? db.prepare('SELECT value, expires_at FROM challenges WHERE key=?').get(`chat:${code}`) : null;
+  if (row) db.prepare('DELETE FROM challenges WHERE key=?').run(`chat:${code}`);
+  if (!row || row.expires_at < now()) return res.status(400).json({ error: 'This link has expired. Open Cairn Chat again from the browser.' });
+  const [userId, at] = String(row.value).split('|');
+  const u = db.prepare('SELECT * FROM users WHERE id=?').get(userId);
+  if (!u) return res.status(404).json({ error: 'Account not found' });
+  audit(u.id, 'chat_link');
+  res.json({ user: publicUser(u), ...issueTokens(u.id, { userAgent: req.get('user-agent'), ip: req.ip, authAt: Number(at) || 0 }) });
+});
+
+// Guest chats move into your account when you sign in.
+chatbotRouter.post('/claim', requireAuth, (req, res) => {
+  const [aid, secret] = String(req.body?.guest || '').split('.');
+  const d = aid?.startsWith('anon_') ? db.prepare('SELECT token_hash FROM anon_devices WHERE id=?').get(aid) : null;
+  if (!d || !secret || d.token_hash !== sha256(secret)) return res.status(400).json({ error: 'Invalid guest token' });
+  let moved = 0;
+  for (const tbl of ['chat_threads', 'chat_messages', 'chat_blobs']) moved += db.prepare(`UPDATE ${tbl} SET user_id=? WHERE user_id=?`).run(req.user.id, aid).changes;
+  res.json({ ok: true, moved });
+});
+
+// ---------- Settings and memory ----------
+chatbotRouter.get('/prefs', aiAuth, (req, res) => res.json({ prefs: store.prefs(req.user.id), memory: req.user.anon ? [] : store.memories(req.user.id) }));
+chatbotRouter.put('/prefs', aiAuth, (req, res) => res.json({ prefs: store.setPrefs(req.user.id, req.body || {}) }));
+chatbotRouter.delete('/memory/:id', aiAuth, (req, res) => res.json({ ok: !!store.forget(req.user.id, req.params.id === 'all' ? '*' : req.params.id) }));

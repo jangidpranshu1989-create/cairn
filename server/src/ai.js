@@ -13,7 +13,7 @@ export const aiRouter = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
 
 // Signed-in users OR anonymous built-in devices ("Bearer anon_<id>.<secret>") may use the AI proxy.
-function aiAuth(req, res, next) {
+export function aiAuth(req, res, next) {
   const h = req.headers.authorization || '';
   if (h.startsWith('Bearer anon_')) {
     const [aid, secret] = h.slice(7).split('.');
@@ -35,7 +35,7 @@ aiRouter.post('/device', anonLimiter, (req, res) => {
   res.json({ token: `${aid}.${secret}`, dailyLimit: config.dailyAiRequestsAnon });
 });
 
-function quota(req, res, next) {
+export function quota(req, res, next) {
   const day = new Date().toISOString().slice(0, 10);
   const u = req.user.anon ? null : db.prepare('SELECT plan FROM users WHERE id=?').get(req.user.id);
   const row = db.prepare('SELECT ai_requests FROM usage WHERE user_id=? AND day=?').get(req.user.id, day);

@@ -203,6 +203,7 @@ class Tabs extends EventEmitter {
       { label: 'Open link in new tab', click: () => this.create(p.linkURL, { active: false, openerIndex: this.order.indexOf(tab.id) }) },
       { label: 'Copy link address', click: () => clipboard.writeText(p.linkURL) },
       { label: 'Ask Cairn about this link', click: () => this.emit('ask', `Open and summarize this link: ${p.linkURL}`) },
+      { label: 'Open link in Cairn Chat', click: () => this.emit('chat', { prompt: `Open and summarize this link: ${p.linkURL}` }) },
       { type: 'separator' });
     if (p.mediaType === 'image') items.push(
       { label: 'Open image in new tab', click: () => this.create(p.srcURL) },
@@ -212,6 +213,7 @@ class Tabs extends EventEmitter {
     if (p.selectionText) items.push(
       { label: 'Copy', role: 'copy' },
       { label: `Ask Cairn: "${p.selectionText.slice(0, 24)}${p.selectionText.length > 24 ? '…' : ''}"`, click: () => this.emit('ask', `Explain this:\n"${p.selectionText.slice(0, 2000)}"`) },
+      { label: 'Ask Cairn Chat about this', click: () => this.emit('chat', { withPage: true, selection: p.selectionText.slice(0, 8000), prompt: `Explain this part of the page:\n"${p.selectionText.slice(0, 1500)}"` }) },
       { label: 'Translate selection', click: () => this.emit('ask', `Translate this into English (or into my reply language if I have set one):\n"${p.selectionText.slice(0, 2000)}"`) },
       { label: 'Read selection aloud', click: () => this.emit('speak', p.selectionText) },
       { label: `Search for "${p.selectionText.slice(0, 20)}"`, click: () => this.create(resolveInput(p.selectionText)) },
@@ -223,6 +225,7 @@ class Tabs extends EventEmitter {
       { label: 'Reload', click: () => wc.reload() },
       { type: 'separator' },
       { label: 'Summarize this page', click: () => this.emit('tool', 'summary') },
+      { label: 'Ask Cairn Chat about this page', click: () => this.emit('chat', { withPage: true }) },
       { label: 'Make a mind map', click: () => this.emit('tool', 'mindmap') },
       { label: 'Read page aloud', click: () => this.emit('tool', 'read') },
       { label: 'Save page as PDF', click: () => this.emit('tool', 'pdf') },

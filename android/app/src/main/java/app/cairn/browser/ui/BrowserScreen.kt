@@ -66,6 +66,7 @@ import app.cairn.browser.browser.Browser
 import app.cairn.browser.browser.Downloads
 import app.cairn.browser.browser.NTP
 import app.cairn.browser.browser.Tab
+import app.cairn.browser.data.Api
 import app.cairn.browser.data.BrowserDb
 import app.cairn.browser.data.Prefs
 import app.cairn.browser.data.Search
@@ -108,6 +109,30 @@ fun trackPrice(tab: Tab) {
         Haptics.confirm()
         act.toast(if (price != null) "Tracking · Cairn will tell you when it drops below ${pw.money(price, p.optString("currency"))}" else "Tracking this page for price changes")
     } }
+}
+
+/** Opens Cairn Chat (the full chat app on Cairn Cloud) in a new tab. Signed in: the page is shared and the chat opens
+ *  signed in through a one-time link. Guest: the chat opens with the page link in the first question. */
+fun openCairnChat(withPage: Boolean = false, prompt: String? = null) {
+    val tab = Browser.current
+    val onPage = withPage && tab != null && !tab.isNtp && tab.url.startsWith("http")
+    val base = Prefs.server.trimEnd('/')
+    if (withPage && !onPage) { act.toast("Open a web page first"); return }
+    uiScope.launch {
+        val url = runCatching {
+            if (!Prefs.isSignedIn) {
+                val q = prompt ?: if (onPage) "Summarise this page and tell me the key points: ${tab!!.url}" else null
+                "$base/chat/?from=android" + (q?.let { "&q=" + android.net.Uri.encode(it.take(500)) } ?: "")
+            } else {
+                val ctxId = if (onPage) {
+                    val a = tab!!.web?.let { w -> runCatching { app.cairn.browser.agent.PageTools.article(w) }.getOrNull() }
+                    Api.chatContext(tab.url, a?.title?.ifBlank { null } ?: tab.title, a?.text.orEmpty())
+                } else null
+                Api.chatLink(ctxId, prompt)
+            }
+        }.getOrElse { act.toast("Cairn Chat isn't reachable right now"); "$base/chat/?from=android" }
+        Browser.newTab(url)
+    }
 }
 
 /** Root of the whole UI. */
@@ -751,6 +776,8 @@ fun MainMenu() {
             MenuRow(Ic.Add, "New tab") { close(); Browser.newTab(); Ui.omnibox = true }
             MenuRow(Ic.VisibilityOff, "New private tab") { close(); Browser.newTab(NTP, incognito = true) }
             MenuRow(Ic.QuestionAnswer, "Chats with Cairn") { close(); Ui.chats = true; Ui.assistant = true }
+            MenuRow(Ic.AutoAwesome, "Cairn Chat", tint = C.agent) { close(); openCairnChat() }
+            if (page) MenuRow(Ic.AutoAwesome, "Ask Cairn Chat about this page", tint = C.agent) { close(); openCairnChat(withPage = true) }
             MenuRow(Ic.History, "History") { Ui.go("history") }
             MenuRow(Ic.Download, "Downloads") { Ui.go("downloads") }
             MenuRow(Ic.CloudOff, "Offline pages") { Ui.go("offline") }

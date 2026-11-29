@@ -180,6 +180,20 @@ object Api {
         JSONObject(authed { url(ep("/passkeys/setup-link")).post(b.toString().toRequestBody(JSON)) }.json()).getString("url")
     }
 
+    /** Cairn Chat: share the page you're on (held on the server for 30 minutes, only for you). Returns its id. */
+    suspend fun chatContext(url: String, title: String, text: String, selection: String = ""): String = withContext(Dispatchers.IO) {
+        val b = JSONObject().put("url", url).put("title", title.take(300)).put("text", text.take(60_000)).put("selection", selection.take(8000))
+        JSONObject(authed { url(ep("/chatbot/context")).post(b.toString().toRequestBody(JSON)) }.json()).getString("id")
+    }
+
+    /** One-time link that opens Cairn Chat signed in, optionally with a shared page and a first question. */
+    suspend fun chatLink(contextId: String? = null, prompt: String? = null): String = withContext(Dispatchers.IO) {
+        val b = JSONObject().put("from", "android")
+        if (contextId != null) b.put("contextId", contextId)
+        if (!prompt.isNullOrBlank()) b.put("prompt", prompt.take(500))
+        JSONObject(authed { url(ep("/chatbot/link")).post(b.toString().toRequestBody(JSON)) }.json()).getString("url")
+    }
+
     /** Turns an account session into a device session (same flow as scanning the desktop QR code). */
     private fun adopt(at: String) {
         val start = JSONObject(exec(Request.Builder().url(ep("/devices/pair/start")).header("Authorization", "Bearer $at")

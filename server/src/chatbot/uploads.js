@@ -92,11 +92,11 @@ export async function speechToText(blob, filename, { language, prompt } = {}) {
   return cleanTranscript(r);
 }
 
-const JUNK = /^(thank(s| you)( so much)?( for watching)?|you|bye|okay|subtitles? by.*|please subscribe.*|\.|…|धन्यवाद|शुक्रिया|amara\.org.*)[.!]?$/i;
+const JUNK = /^(thank(s| you)( so much)?( for watching)?|you|bye|okay|subtitles? by.*|please subscribe.*|\.|…|धन्यवाद|शुक्रिया|amara\.org.*|(in )?(english|hindi|hinglish)( or (hindi|hinglish))*|casual conversation.*)[.!]?$/i;
 export function cleanTranscript(r) {
   if (typeof r === 'string') return JUNK.test(r.trim()) ? '' : r.trim();
   const segs = Array.isArray(r?.segments) ? r.segments : null;
-  let text = segs ? segs.filter(s => !(s.no_speech_prob > 0.6 && s.avg_logprob < -0.7) && !(s.compression_ratio > 2.6)).map(s => s.text).join('').trim() : String(r?.text || '').trim();
+  let text = segs ? segs.filter(s => !(s.no_speech_prob > 0.85) && !(s.no_speech_prob > 0.6 && s.avg_logprob < -0.7) && !(s.compression_ratio > 2.6)).map(s => s.text).join('').trim() : String(r?.text || '').trim();
   if (JUNK.test(text)) text = '';
   return text;
 }

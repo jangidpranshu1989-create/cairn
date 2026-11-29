@@ -7,6 +7,23 @@ import * as store from './store.js';
 
 const MAX_STEPS = 7;
 
+const HINGLISH = /\b(kya|kaise|kaisa|kaisi|hai|hain|hoon|mujhe|mera|meri|mere|tum|tu|aap|bata|batao|dikha|dikhao|kar|karo|kr|krna|karna|bana|banao|nahi|nhi|haan|kuch|kyu|kyun|kab|kaha|kahan|wala|wali|acha|accha|achha|achhi|bhai|yaar|samjha|samjhao|chahiye|sakta|sakte|raha|rahi|rha|rhi|aur|bhi|toh|matlab|lekin|abhi|sab|ki|ka|ke|ko|se|mein|par|pe)\b/gi;
+/** What the user's text looks like: 'devanagari', 'hinglish' (Hindi in Latin letters) or ''. */
+export function detectScript(text) {
+  const t = String(text || '');
+  if (/[\u0900-\u097F]/.test(t)) return 'devanagari';
+  const hits = (t.match(HINGLISH) || []).length;
+  const words = (t.match(/[a-z]+/gi) || []).length;
+  return hits >= 2 || (words && hits / words >= 0.25 && hits >= 1) ? 'hinglish' : '';
+}
+function turnLangHint(pref, text, voice) {
+  if (pref && pref !== 'auto') return '';
+  const sc = detectScript(text);
+  if (sc === 'hinglish' && !voice) return '\n\nTHIS TURN: the user wrote Hinglish in Latin letters. Reply in natural Hinglish using Latin letters only. Do not use Devanagari.';
+  if (sc === 'devanagari' && !voice) return '\n\nTHIS TURN: the user wrote in Devanagari. Reply in Hindi using Devanagari.';
+  return '';
+}
+
 function langRule(pref) {
   if (pref === 'english') return 'Always reply in English.';
   if (pref === 'hindi') return 'Always reply in Hindi (Devanagari script).';
@@ -150,7 +167,7 @@ export async function runTurn(req, res, input) {
   const mem = prefs.memory !== false && !user.anon ? store.memories(user.id) : [];
   const voice = !!input.voice;
   const sys0 = systemPrompt({ name: user.name, prefs, mem, tz: input.client.tz, inCairn: input.client.inCairn, page: input.page, country: input.client.country });
-  const sys = voice ? sys0 + VOICE_RULES : sys0;
+  const sys = (voice ? sys0 + VOICE_RULES : sys0) + turnLangHint(prefs.language, input.text, voice);
   const history = historyMessages(store.messages(thread.id).slice(0, -1));
 
   // The new user message: page context, attached files, then the text; images as vision parts.
@@ -253,7 +270,7 @@ VOICE MODE (overrides formatting rules above): you are talking out loud in a liv
 - Keep the conversation flowing: sometimes end with a short natural question.`;
 
 async function makeSuggestions(q, a, prefs) {
-  const lang = prefs.language === 'english' ? 'English' : prefs.language === 'hindi' ? 'Hindi (Devanagari)' : prefs.language === 'hinglish' ? 'Hinglish' : 'the same language and script as the user message';
+  const lang = prefs.language === 'english' ? 'English' : prefs.language === 'hindi' ? 'Hindi (Devanagari)' : prefs.language === 'hinglish' ? 'Hinglish' : ({ hinglish: 'Hinglish written in Latin letters (no Devanagari)', devanagari: 'Hindi in Devanagari' }[detectScript(q)] || 'the same language and script as the user message');
   const out = await Promise.race([
     chat({ messages: [{ role: 'system', content: `Suggest 3 short follow-up messages the USER might send next, written as the user, in ${lang}. Each 2-7 words, specific to this chat, different from each other. Output only a JSON array of 3 strings.` },
       { role: 'user', content: `User: ${String(q).slice(0, 500)}\nAssistant: ${String(a).slice(0, 900)}` }], tier: 'fast', maxTokens: 80, temperature: 0.6, _single: true }, config),

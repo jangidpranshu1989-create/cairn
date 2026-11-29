@@ -1,5 +1,6 @@
 // Cairn Chat engine: one turn = stream the model's answer, run the tools it asks for, feed results back, repeat.
 // Events go to the app as Server-Sent Events so text, sources, artifacts, files and images appear live.
+import { fixCalcText } from './uifix.js';
 import { config } from '../config.js';
 import { chat } from '../providers.js';
 import { TOOL_DEFS, LABELS, runTool } from './tools.js';
@@ -380,6 +381,12 @@ export async function runTurn(req, res, input) {
       send({ t: 'artifact', artifact: lifted.art });
       send({ t: 'replace', text: answer });
     }
+  }
+
+  // A calculator came with a hand-computed (often wrong) figure in the text: correct it from the formula.
+  if (!voice && !stopped && answer.includes('```ui')) {
+    const fixed = fixCalcText(answer);
+    if (fixed !== answer) { answer = fixed; send({ t: 'replace', text: answer }); }
   }
 
   // Remember important things the user said, automatically (runs alongside the follow-ups; never blocks long).

@@ -1,0 +1,57 @@
+// Models often do the maths in their head and write a wrong figure next to a correct ```ui calculator.
+// fixCalcText() runs each calculator's formulas with its default inputs and corrects money amounts in the prose
+// that match neither an input nor an output.
+
+export function evalExpr(src, vars) {
+  const s = String(src || '').replace(/\*\*/g, '^').replace(/×/g, '*').replace(/÷/g, '/'); let i = 0;
+  const ws = () => { while (i < s.length && /\s/.test(s[i])) i++; };
+  const eat = (c) => { ws(); if (s[i] === c) { i++; return true; } return false; };
+  const FN = { min: Math.min, max: Math.max, floor: Math.floor, ceil: Math.ceil, abs: Math.abs, sqrt: Math.sqrt, pow: Math.pow, log: Math.log10, log10: Math.log10, ln: Math.log, exp: Math.exp,
+    round: (a, d) => d ? Math.round(a * 10 ** d) / 10 ** d : Math.round(a) };
+  const expr = () => { let v = term(); for (;;) { if (eat('+')) v += term(); else if (eat('-')) v -= term(); else return v; } };
+  const term = () => { let v = unary(); for (;;) { if (eat('*')) v *= unary(); else if (eat('/')) v /= unary(); else if (eat('%')) v %= unary(); else return v; } };
+  const unary = () => eat('-') ? -unary() : eat('+') ? unary() : power();
+  const power = () => { const b = atom(); return eat('^') ? b ** unary() : b; };
+  function atom() {
+    ws();
+    if (eat('(')) { const v = expr(); if (!eat(')')) throw Error('Missing )'); return v; }
+    const m = /^(\d*\.?\d+(?:[eE][-+]?\d+)?)/.exec(s.slice(i)); if (m) { i += m[1].length; return parseFloat(m[1]); }
+    const n = /^[A-Za-z_]\w*/.exec(s.slice(i)); if (!n) throw Error('Bad expression'); i += n[0].length;
+    if (eat('(')) { const args = []; if (!eat(')')) { do args.push(expr()); while (eat(',')); if (!eat(')')) throw Error('Missing )'); }
+      const f = FN[n[0].toLowerCase()]; if (!f) throw Error('Unknown ' + n[0]); return f(...args); }
+    if (/^pi$/i.test(n[0])) return Math.PI; if (/^e$/i.test(n[0])) return Math.E;
+    if (Object.hasOwn(vars, n[0])) return vars[n[0]]; throw Error('Unknown ' + n[0]);
+  }
+  const v = expr(); ws(); if (i < s.length) throw Error('Unexpected ' + s[i]); return v;
+}
+
+const MONEY = /(₹|Rs\.?|INR)\s?(\d[\d,]*(?:\.\d+)?)(?:\s?(lakh|lakhs|lac|crore|crores|cr|k)\b)?/gi;
+const MULT = { lakh: 1e5, lakhs: 1e5, lac: 1e5, crore: 1e7, crores: 1e7, cr: 1e7, k: 1e3 };
+const near = (a, b) => Math.abs(a - b) <= Math.max(1, Math.abs(b) * 0.03);
+
+export function fixCalcText(answer) {
+  const text = String(answer || '');
+  const blocks = [...text.matchAll(/(^|\n)[ \t]*(?:#{1,6}[ \t]*)?```ui[^\n]*\n([\s\S]*?)\n[ \t]*```/g)];
+  if (!blocks.length) return text;
+  const known = [], money = [];
+  for (const b of blocks) {
+    let spec; try { spec = JSON.parse(b[2]); } catch { continue; }
+    if (!spec || String(spec.type).toLowerCase() !== 'calculator') continue;
+    const vars = {};
+    for (const x of spec.inputs || []) if (x && x.id) { vars[x.id] = +x.value || +x.min || 0; known.push(vars[x.id]); }
+    for (const o of spec.outputs || []) {
+      let v; try { v = evalExpr(o.expr, vars); } catch { continue; }
+      if (!isFinite(v)) continue;
+      known.push(v);
+      if (/₹|rs|inr/i.test(o.prefix || '')) money.push({ v, big: !!o.big });
+    }
+  }
+  if (!money.length) return text;
+  const main = (money.find(m => m.big) || money[0]).v;
+  const fmt = '₹' + Math.round(main).toLocaleString('en-IN');
+  // Only touch prose, never the code/ui blocks themselves.
+  return text.split(/(```[\s\S]*?```)/g).map((part, k) => k % 2 ? part : part.replace(MONEY, (m, _c, num, unit) => {
+    const v = parseFloat(num.replace(/,/g, '')) * (unit ? MULT[unit.toLowerCase()] : 1);
+    return known.some(x => near(v, x)) ? m : fmt;
+  })).join('');
+}

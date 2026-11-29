@@ -8,7 +8,7 @@ import org.junit.Test
 /** Pairing links may only point the phone at an https server (plain http only for local development). */
 class PairingServerTest {
     @Test fun acceptsHttpsOrigins() {
-        assertEquals("https://cairn-cloud.onrender.com", Api.normalizeServer("https://cairn-cloud.onrender.com/"))
+        assertEquals("https://cairn-cloud-zzhe.onrender.com", Api.normalizeServer("https://cairn-cloud-zzhe.onrender.com/"))
         assertEquals("https://my.server:8443", Api.normalizeServer(" https://My.Server:8443 "))
         assertEquals("http://10.0.2.2:8787", Api.normalizeServer("http://10.0.2.2:8787"))
         assertEquals("http://localhost:8787", Api.normalizeServer("http://localhost:8787"))

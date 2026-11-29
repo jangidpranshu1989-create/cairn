@@ -5,7 +5,7 @@
 set -euo pipefail
 days="${1:-7}"
 : "${CAIRN_ADMIN_KEY:?set CAIRN_ADMIN_KEY first (export CAIRN_ADMIN_KEY=...)}"
-api="${CAIRN_API:-https://cairn-cloud.onrender.com}"
+api="${CAIRN_API:-https://cairn-cloud-zzhe.onrender.com}"
 json="$(curl -fsS --max-time 60 -H "Authorization: Bearer $CAIRN_ADMIN_KEY" "$api/api/admin/analytics?days=$days")" || {
   echo "API call failed (server may be waking up on Render free tier, retry in 30 s)"; exit 1; }
 if [ "${2:-}" = "--raw" ]; then echo "$json"; exit 0; fi

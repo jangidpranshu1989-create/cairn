@@ -42,7 +42,7 @@ Agent drafts, links, tracking, replies, reports aur planning sab automate karta 
 
 - Har link `scripts/link.sh <source> <campaign>` se banta hai (jaise `scripts/link.sh reddit indiatech`). Dashboard me "UTM" section me dikhega kaunsa post kitne log laaya.
 - Post karne ke baad: `scripts/log.sh reddit IndiaTech "title" <post-url> indiatech`
-- Dashboard: https://cairn-cloud.onrender.com/admin/ aur Cairn Analytics app.
+- Dashboard: https://cairn-cloud-zzhe.onrender.com/admin/ aur Cairn Analytics app.
 
 ## Files
 

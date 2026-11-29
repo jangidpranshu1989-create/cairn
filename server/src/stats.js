@@ -14,7 +14,7 @@ statsRouter.use(rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, 
 // The owner's dashboard key: ADMIN_TOKEN or ADMIN_TOKEN_SHA256 (env). The official Cairn Cloud server also accepts the
 // owner's key whose SHA-256 is below, but ONLY on its own hostname: a fork or self-hosted copy of this code never
 // trusts the Cairn owner's key, so its stats stay private to whoever runs it (set ADMIN_TOKEN there).
-const OFFICIAL_HOSTS = new Set(['cairn-cloud.onrender.com']);
+const OFFICIAL_HOSTS = new Set(['cairn-cloud-zzhe.onrender.com', 'cairn-cloud.onrender.com']);
 const OWNER_HASH = 'c5ca4cade272cb918879edcc129fdd3a92a9551563a79e5baf221238a63be8cf';
 const hostOf = (u) => { try { return new URL(u).hostname; } catch { return ''; } };
 const official = OFFICIAL_HOSTS.has(hostOf(config.publicUrl)) || OFFICIAL_HOSTS.has(process.env.RENDER_EXTERNAL_HOSTNAME || '');

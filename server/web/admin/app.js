@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const $ = (s) => document.querySelector(s);
-  const DEFAULT_API = 'https://cairn-cloud.onrender.com';
+  const DEFAULT_API = 'https://cairn-cloud-zzhe.onrender.com';
   const sameOrigin = /onrender\.com$|^localhost$|^127\.0\.0\.1$/.test(location.hostname) && location.protocol.startsWith('http');
   const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} } };
   const host = window.CairnHost; // present inside the Cairn Analytics Android app

@@ -45,7 +45,14 @@ enum class Mode { NONE, GUEST, ACCOUNT }
 
 object Store {
     private lateinit var sp: SharedPreferences
-    fun init(c: Context) { sp = c.getSharedPreferences("cairn_chat", Context.MODE_PRIVATE); mode = compute(); theme = sp.getString("theme", "system") ?: "system" }
+    fun init(c: Context) {
+        sp = c.getSharedPreferences("cairn_chat", Context.MODE_PRIVATE)
+        // The old server host (cairn-cloud.onrender.com) is suspended: forget it and its sessions so the app uses the live server.
+        val saved = sp.getString("server", null)
+        if (saved != null && Regex("""pplx\.app|//cairn-cloud\.onrender\.com(/|$)""").containsMatchIn(saved)) {
+            sp.edit().remove("server").remove("at").remove("rt").remove("guest").remove("user").apply()
+        }
+        mode = compute(); theme = sp.getString("theme", "system") ?: "system" }
 
     private fun secret(k: String): String? = Sealed.open(sp.getString(k, null))
     private fun putSecret(k: String, v: String?) = sp.edit().apply { if (v == null) remove(k) else putString(k, Sealed.seal(v)) }.apply()

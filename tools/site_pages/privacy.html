@@ -67,7 +67,7 @@ desc: How Cairn handles your data: browsing data stays on your device, AI reques
         <li>Paired phones (device name and platform).</li>
         <li>Payment approval requests: a title, the merchant and amount the agent showed you, and your decision. Requests expire after 3 minutes.</li>
         <li>Files you send to your phone, held until the phone downloads them or for 24 hours at most (max 100 MB each).</li>
-        <li>Sync data, only if you turn on sync (rolling out). Passwords are encrypted on your device before upload, so we cannot read them.</li>
+        <li>Sync data, only if you turn on sync. Everything is encrypted on your device before upload (AES-256-GCM) with a key protected by your account password. For the strongest protection, set a custom sync passphrase in Settings &gt; Sync: it never leaves your devices, so not even someone with access to our server or your account password can read your synced data.</li>
         <li>A security log of sign-ins, password changes and account deletion.</li>
       </ul>
       <p>We use this data only to provide the service — signing you in, delivering approvals and files, and preventing abuse. We send email only for account security (verification and password reset) unless you join a waitlist.</p>

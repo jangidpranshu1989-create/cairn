@@ -71,7 +71,8 @@ async function setupSession() {
   ses.setPermissionRequestHandler(async (wc, permission, cb, details) => {
     const always = ['clipboard-sanitized-write', 'fullscreen', 'pointerLock', 'window-management'];
     if (always.includes(permission)) return cb(true);
-    if (wc.getURL().startsWith('cairn://')) return cb(true);
+    // Cairn's own pages (e.g. voice input on the new tab page), but only when the request itself comes from a cairn:// page.
+    if (wc.getURL().startsWith('cairn://') && String(details.requestingUrl || '').startsWith('cairn://')) return cb(true);
     const origin = (() => { try { return new URL(details.requestingUrl).host; } catch { return 'This site'; } })();
     const labels = { media: details.mediaTypes?.includes('video') ? 'use your camera' : 'use your microphone', geolocation: 'know your location', notifications: 'show notifications', 'clipboard-read': 'read your clipboard', midi: 'use MIDI devices', openExternal: 'open an external app' };
     const site = (() => { try { return new URL(details.requestingUrl).origin; } catch { return ''; } })();
@@ -475,8 +476,11 @@ function registerIpc() {
 
   // passwords — page side (origin taken from the sending frame, never from the page)
   const frameOrigin = (e) => { try { return new URL(e.senderFrame.url).origin; } catch { return ''; } };
-  handle('pw:query', (e) => store.get().settings.data.autofillPasswords ? passwords.query(frameOrigin(e)) : []);
-  handle('pw:fill', (e, id) => passwords.fill(frameOrigin(e), id));
+  // Saved logins are only offered to secure pages (https, or http://localhost for developers), checked here in the main
+  // process too, so a plain-http copy of a site on a hostile network never receives the password.
+  const secureOrigin = (o) => /^https:\/\//.test(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o);
+  handle('pw:query', (e) => store.get().settings.data.autofillPasswords && secureOrigin(frameOrigin(e)) ? passwords.query(frameOrigin(e)) : []);
+  handle('pw:fill', (e, id) => secureOrigin(frameOrigin(e)) ? passwords.fill(frameOrigin(e), id) : null);
   handle('pw:generate', () => passwords.generate());
   handle('pw:offer', (e, username, password) => {
     const origin = frameOrigin(e);
@@ -539,7 +543,10 @@ function registerIpc() {
     if (!afOn() || !/^https:/.test(origin) || !autofill.KINDS.includes(kind) || !data || typeof data !== 'object') return;
     try { if (!autofill.isNew(kind, data)) return; const c = autofill.clean(kind, data); if (kind === 'cards' && !autofill.luhn(c.number)) return; if (kind === 'addresses' && !c.line1) return;
       const id = Math.random().toString(36).slice(2); pending.af.set(id, { kind, data: c });
-      send('pw:prompt', { id, text: kind === 'cards' ? `Save card <b>${autofill.label(kind, c).replace(/[<>&]/g, '')}</b> to Cairn? It's encrypted and the CVC is never saved.` : `Save this address (<b>${String(c.line1).replace(/[<>&"]/g, '').slice(0, 60)}</b>) for faster checkout?`, kind });
+      // Plain text parts (the bar renders them with textContent), so nothing from the page is ever parsed as HTML.
+      send('pw:prompt', { id, kind, text: true, parts: kind === 'cards'
+        ? ['Save card ', autofill.label(kind, c), " to Cairn? It's encrypted and the CVC is never saved."]
+        : ['Save this address (', String(c.line1).slice(0, 60), ') for faster checkout?'] });
     } catch {}
   });
   // payment cards & addresses — management (internal pages only)
@@ -684,11 +691,24 @@ function buildMenu() {
 // ---------- Boot ----------
 app.on('second-instance', (_e, argv) => {
   const deep = argv.find(a => a.startsWith('cairn://'));
-  if (deep?.startsWith('cairn://auth-callback') && cloud.handleAuthCallback(deep)) send('toast', { text: 'Signed in to Cairn' });
-  else if (deep) tabs?.create(deep);
+  const page = externalPage(deep);
+  if (page) tabs?.create(page);
   if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
 });
-app.on('open-url', (e, url) => { e.preventDefault(); if (url.startsWith('cairn://auth-callback') && cloud?.handleAuthCallback(url)) send('toast', { text: 'Signed in to Cairn' }); });
+app.on('open-url', (e, url) => { e.preventDefault(); const page = externalPage(url); if (page) tabs?.create(page); });
+/**
+ * cairn:// links coming from outside Cairn (another browser, an app) only open a plain internal page. They can never
+ * sign Cairn in: a website could otherwise send cairn://auth-callback with ITS OWN account tokens and make this browser
+ * sync your passwords into the attacker's account. Sign-in hand-offs are accepted only inside a Cairn tab showing the
+ * Cairn Account page (see the 'auth-callback' tab event).
+ */
+function externalPage(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'cairn:') return null;
+    return ['newtab', 'settings', 'history', 'bookmarks', 'downloads', 'passwords', 'autofill', 'account', 'about'].includes(u.host) ? `cairn://${u.host}` : null;
+  } catch { return null; }
+}
 
 app.userAgentFallback = chromeUA();
 // Built-in Secure DNS (DNS-over-HTTPS) for every page Cairn loads.

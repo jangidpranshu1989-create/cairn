@@ -94,7 +94,9 @@ class Tabs extends EventEmitter {
     wc.setWindowOpenHandler(({ url, disposition }) => {
       // Per-site pop-up setting (Site settings): a blocked site can't open new windows.
       try { const o = new URL(wc.getURL()).origin; if (store.get().settings.data.sitePermissions?.[o]?.popups === false) { this.emit('popup-blocked', tab); return { action: 'deny' }; } } catch {}
-      if (/^https?:|^cairn:/.test(url)) this.create(url, { active: disposition !== 'background-tab', openerIndex: this.order.indexOf(tab.id) });
+      // Web pages may open web pages; only Cairn's own pages may open cairn:// pages (settings, passwords, ...).
+      const fromInternal = (wc.getURL() || '').startsWith('cairn:');
+      if (/^https?:/.test(url) || (fromInternal && /^cairn:/.test(url))) this.create(url, { active: disposition !== 'background-tab', openerIndex: this.order.indexOf(tab.id) });
       return { action: 'deny' };
     });
     // "Continue with Cairn": a signed-in user gets a native one-tap prompt instead of the web consent page.
@@ -104,6 +106,8 @@ class Tabs extends EventEmitter {
     };
     wc.on('will-navigate', (e, url) => {
       if (url.startsWith('cairn://auth-callback')) { e.preventDefault(); this.emit('auth-callback', url, tab); return; }
+      // A web page can't navigate itself into Cairn's internal pages (passwords, settings, ...).
+      if (url.startsWith('cairn:') && !(wc.getURL() || '').startsWith('cairn:')) { e.preventDefault(); return; }
       oneTap(e, url);
     });
     wc.on('will-redirect', (e, url, _inPlace, isMainFrame) => {

@@ -275,7 +275,10 @@
   let pwPrompt = null;
   S.on('pw:prompt', (p) => {
     pwPrompt = p;
-    $('#pwText').innerHTML = p.text ? p.text : `${p.update ? 'Update' : 'Save'} password for <b>${esc(p.username || 'this account')}</b> on ${esc(host(p.origin))}?`;
+    // Built from text nodes only: usernames, card labels and addresses come from web pages and must never become HTML.
+    const parts = p.parts || [`${p.update ? 'Update' : 'Save'} password for `, p.username || 'this account', ` on ${host(p.origin)}?`];
+    const box = $('#pwText'); box.textContent = '';
+    parts.forEach((t, i) => { const n = i === 1 ? document.createElement('b') : document.createTextNode(''); n.textContent = String(t ?? ''); box.appendChild(n); });
     $('#pwBar [data-pw=never]').style.display = p.text ? 'none' : '';
     $('#pwBar').classList.add('show');
   });
@@ -470,6 +473,7 @@
       <div style="font-weight:700">${esc(ev.title)}</div>
       ${d.amount ? `<div class="amt">${esc(d.amount)}</div>` : ''}
       <div style="color:var(--muted);font-size:12.5px">${esc([d.item, d.merchant].filter(Boolean).join(' · '))}</div>
+      ${d.note ? `<div style="font-size:12px;color:var(--err);margin-top:6px;font-weight:600">${esc(d.note)}</div>` : ''}
       ${ev.phone ? `<div class="phone"><span class="pring">${icon('phone')}</span><div><b>Check your phone</b><br><span style="color:var(--muted)">Approve with fingerprint, face or PIN in the Cairn app.</span></div></div>`
         : ev.reason === 'unreachable'
           ? `<div style="font-size:12px;color:var(--err);margin-top:8px;font-weight:600">Your phone couldn't be reached, so this approval is NOT protected by your fingerprint. Only approve if you are sitting at this computer and started this task yourself.</div>`

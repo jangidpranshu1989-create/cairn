@@ -85,7 +85,9 @@ passkeyRouter.post('/login/verify', async (req, res) => {
 // The code travels in the URL fragment (never sent to any server or logged), works once and expires in 3 minutes.
 passkeyRouter.post('/setup-link', requireAuth, (req, res) => {
   const code = crypto.randomBytes(24).toString('base64url');
-  db.prepare('INSERT OR REPLACE INTO challenges (key, value, expires_at) VALUES (?,?,?)').run(`setup:${code}`, req.user.id, now() + 3 * 60_000);
+  // The new web session keeps the app session's sign-in time, so the link can't turn an access token into a "fresh" sign-in.
+  const authAt = db.prepare('SELECT auth_at FROM sessions WHERE id=?').get(req.user.sid)?.auth_at || 0;
+  db.prepare('INSERT OR REPLACE INTO challenges (key, value, expires_at) VALUES (?,?,?)').run(`setup:${code}`, `${req.user.id}|${authAt}`, now() + 3 * 60_000);
   const from = ['desktop', 'android'].includes(req.body?.from) ? req.body.from : 'app';
   const view = req.body?.view === 'security' ? '&view=security' : '';
   res.json({ url: `${config.publicUrl.replace(/\/$/, '')}/accounts/?passkey=setup&from=${from}${view}#code=${code}`, expiresIn: 180 });
@@ -93,12 +95,13 @@ passkeyRouter.post('/setup-link', requireAuth, (req, res) => {
 
 passkeyRouter.post('/setup-link/redeem', (req, res) => {
   const code = String(req.body?.code || '');
-  const userId = code.length >= 20 && code.length <= 64 ? takeChallenge(`setup:${code}`) : null;
-  if (!userId) return res.status(400).json({ error: 'This setup link has expired. Open passkey setup again from Cairn.' });
+  const raw = code.length >= 20 && code.length <= 64 ? takeChallenge(`setup:${code}`) : null;
+  const [userId, at] = String(raw || '').split('|');
+  if (!raw || !userId) return res.status(400).json({ error: 'This setup link has expired. Open passkey setup again from Cairn.' });
   const u = db.prepare('SELECT * FROM users WHERE id=?').get(userId);
   if (!u) return res.status(404).json({ error: 'Account not found' });
   audit(u.id, 'passkey_setup_link');
-  res.json({ user: publicUser(u), ...issueTokens(u.id, { userAgent: req.get('user-agent'), ip: req.ip }) });
+  res.json({ user: publicUser(u), ...issueTokens(u.id, { userAgent: req.get('user-agent'), ip: req.ip, authAt: Number(at) || 0 }) });
 });
 
 passkeyRouter.delete('/:id', requireAuth, (req, res) => {

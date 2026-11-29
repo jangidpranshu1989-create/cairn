@@ -32,12 +32,9 @@ function persistedSecret(name, file) {
   fs.writeFileSync(f, v, { mode: 0o600 }); return v;
 }
 
-function required(name, fallback) {
-  const v = process.env[name];
-  if (v) return v;
-  if (isProd && fallback === undefined) throw new Error(`Missing required env var ${name}`);
-  return fallback;
-}
+// Production should set JWT_SECRET (render.yaml generates one). Without it a secret is generated and kept in DATA_DIR,
+// which is lost on hosts with a temporary disk unless Supabase storage is set, signing everyone out on restart.
+if (isProd && !process.env.JWT_SECRET) console.warn('[config] JWT_SECRET is not set: using a generated secret kept in DATA_DIR. Set JWT_SECRET so sessions survive restarts.');
 
 export const config = {
   isProd,
@@ -85,9 +82,10 @@ export const config = {
   // Limits
   maxTransferBytes: Number(process.env.MAX_TRANSFER_MB || 100) * 1024 * 1024,
   transferTtlHours: Number(process.env.TRANSFER_TTL_HOURS || 24),
-  // Payment approvals from phones without a hardware-backed approval key (paired before 3.4) fall back to a client flag.
-  // Set REQUIRE_APPROVAL_KEY=1 once everyone runs 3.4+ to refuse them (the phone is asked to pair again).
-  requireApprovalKey: process.env.REQUIRE_APPROVAL_KEY === '1',
+  // Payment approvals need the phone's hardware-backed approval key (Cairn 3.4+), so a stolen session token alone can
+  // never approve a payment. Phones paired before 3.4 are asked to pair again. REQUIRE_APPROVAL_KEY=0 restores the old
+  // client-flag fallback for them (not recommended).
+  requireApprovalKey: process.env.REQUIRE_APPROVAL_KEY !== '0',
   approvalTtlSec: Number(process.env.APPROVAL_TTL_SEC || 180),
   dailyAiRequestsFree: Number(process.env.DAILY_AI_FREE || 300),
   dailyAiRequestsAnon: Number(process.env.DAILY_AI_ANON || 150),

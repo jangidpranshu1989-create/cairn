@@ -63,13 +63,14 @@ approvalsRouter.post('/:id/decision', requireAuth, (req, res) => {
   if (!a) return res.status(404).json({ error: 'not found' });
   if (a.status !== 'pending' || a.expires_at < now()) return res.status(409).json({ error: 'This request is no longer pending' });
   // Payment approvals must come from a paired phone after biometric/device-credential verification
-  const phone = req.user.deviceId && db.prepare("SELECT approval_key FROM devices WHERE id=? AND user_id=? AND kind='android'").get(req.user.deviceId, req.user.id);
+  const phone = req.user.deviceId && db.prepare("SELECT approval_key, approval_legacy FROM devices WHERE id=? AND user_id=? AND kind='android'").get(req.user.deviceId, req.user.id);
   if (p.data.approve && (a.kind === 'payment' || a.kind === 'purchase')) {
     if (!phone) return res.status(403).json({ error: 'Payment approval must be confirmed on your paired phone with fingerprint/face/PIN' });
     // Phones with a Keystore key prove the fingerprint/screen lock cryptographically: the key only signs after the
-    // user authenticates, so a stolen session token alone can't approve a payment. Older phones fall back to the flag.
+    // user authenticates, so a stolen session token alone can't approve a payment. Only phones that declared at pairing
+    // that they have no hardware key support (Android 10 and older) fall back to the screen-lock flag.
     if (phone.approval_key) { if (!verifyApproval(phone.approval_key, a.id, p.data.signature)) return res.status(403).json({ error: 'Approval signature missing or invalid. Approve again with your fingerprint.' }); }
-    else if (config.requireApprovalKey) return res.status(403).json({ error: 'Update Cairn on your phone and pair it again to approve payments with your fingerprint.', code: 'repair_needed' });
+    else if (config.requireApprovalKey && !phone.approval_legacy) return res.status(403).json({ error: 'Update Cairn on your phone and pair it again to approve payments with your fingerprint.', code: 'repair_needed' });
     else if (!p.data.verified) return res.status(403).json({ error: 'Payment approval must be confirmed on your paired phone with fingerprint/face/PIN' });
   }
   const status = p.data.approve ? 'approved' : 'denied';

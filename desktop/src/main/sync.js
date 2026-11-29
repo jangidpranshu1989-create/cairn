@@ -105,7 +105,7 @@ async function removePassphrase(password) {
 async function resetSync(password) {
   const email = st().email || cloud?.publicSession?.()?.user?.email; if (!email) throw new Error('Sign in first');
   const vaultKey = crypto.randomBytes(32);
-  await req('/key', 'PUT', { wrappedKey: seal(kdf(password, email), b64u(vaultKey)), salt: 'cairn-vault:email', kdf: 'pbkdf2-sha256-310000', kcv: kcvOf(vaultKey), replace: true });
+  await req('/key', 'PUT', { wrappedKey: seal(kdf(password, email), b64u(vaultKey)), salt: 'cairn-vault:email', kdf: 'pbkdf2-sha256-310000', kcv: kcvOf(vaultKey), replace: true, password });
   Object.assign(st(), { key: b64u(vaultKey), rev: 0, items: {}, needPassphrase: false, passphrase: false }); v().flush();
   soon(0); return status();
 }

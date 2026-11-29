@@ -13,12 +13,12 @@
 <meta property="og:description" content="What's new in Cairn for desktop and Cairn for Android.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://jangidpranshu1989-create.github.io/cairn/changelog.html">
-<meta property="og:image" content="https://jangidpranshu1989-create.github.io/cairn/assets/og.png?v=3.6.1">
-<meta property="og:image:secure_url" content="https://jangidpranshu1989-create.github.io/cairn/assets/og.png?v=3.6.1">
+<meta property="og:image" content="https://jangidpranshu1989-create.github.io/cairn/assets/og.png?v=3.7.0">
+<meta property="og:image:secure_url" content="https://jangidpranshu1989-create.github.io/cairn/assets/og.png?v=3.7.0">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Cairn 3.6.1: the AI browser that finds, compares and checks out for you">
+<meta property="og:image:alt" content="Cairn 3.7.0: the AI browser that finds, compares and checks out for you">
 <meta property="og:video" content="https://jangidpranshu1989-create.github.io/cairn/assets/media/cairn-demo-shopping-web.mp4">
 <meta property="og:video:type" content="video/mp4">
 <meta property="og:video:width" content="540">
@@ -26,13 +26,13 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Changelog — Cairn">
 <meta name="twitter:description" content="What's new in Cairn for desktop and Cairn for Android.">
-<meta name="twitter:image" content="https://jangidpranshu1989-create.github.io/cairn/assets/og.png?v=3.6.1">
-<meta name="twitter:image:alt" content="Cairn 3.6.1: the AI browser that finds, compares and checks out for you">
+<meta name="twitter:image" content="https://jangidpranshu1989-create.github.io/cairn/assets/og.png?v=3.7.0">
+<meta name="twitter:image:alt" content="Cairn 3.7.0: the AI browser that finds, compares and checks out for you">
 <link rel="canonical" href="https://jangidpranshu1989-create.github.io/cairn/changelog.html">
 <link rel="icon" href="favicon.ico" sizes="48x48">
-<link rel="icon" href="assets/favicon.svg?v=3.6.1" type="image/svg+xml">
-<link rel="icon" href="assets/favicon-32.png?v=3.6.1" type="image/png" sizes="32x32">
-<link rel="apple-touch-icon" href="assets/apple-touch-icon.png?v=3.6.1" sizes="180x180">
+<link rel="icon" href="assets/favicon.svg?v=3.7.0" type="image/svg+xml">
+<link rel="icon" href="assets/favicon-32.png?v=3.7.0" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png?v=3.7.0" sizes="180x180">
 <link rel="manifest" href="site.webmanifest">
 <link rel="preload" href="fonts/InterDisplay-Bold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/Inter-Regular.woff2" as="font" type="font/woff2" crossorigin>
@@ -61,6 +61,17 @@
 
 <section class="sec" style="padding-top:16px">
   <div class="wrap log">
+  <article><h2>v3.7.0 <span>Nov 2026</span></h2><ul>
+  <li>Websites can no longer open or navigate to Cairn's internal pages (settings, passwords, account), and links from outside the app can't sign Cairn in to a different account.</li>
+  <li>Camera, microphone and other permissions are granted automatically only to Cairn's own pages, never to a website embedded in them.</li>
+  <li>Saved passwords are offered and filled only on secure (https) pages, and card and address autofill skips hidden or off-screen fields that a page could use to collect your data.</li>
+  <li>Passkeys can no longer be created for a whole public suffix such as github.io or co.in, on desktop and Android.</li>
+  <li>Payment approvals show the total read from the checkout page and the real site, with a warning when the agent's figure or shop name doesn't match.</li>
+  <li>Phones must sign payment approvals with a hardware-backed key. Android 10 and older phones remain supported and are marked once at pairing; phones paired without a key are asked to pair again.</li>
+  <li>Cairn Cloud asks you to sign in again before changing a passkey-only account's password, deleting the account or resetting sync, and a passkey setup link can't be used to skip that.</li>
+  <li>Stricter limits on pairing codes and AI requests, quotas refunded when a request fails, and no internal error details shown to apps.</li>
+  <li>Password reset emails are never written to server logs, and the server handles broken connections and large uploads without stalling.</li>
+  </ul></article>
   <article><h2>v3.6.1 <span>Nov 2026</span></h2><ul>
   <li>Circle to ask answers your question: asking about a selection (for example "which engine is this?" on a Wikipedia article) is now a normal conversation with web search, and never restarts or continues an earlier task in the same chat. Only "buy this" or "add this to cart" style requests start the browser agent.</li>
   <li>Every new task starts fresh: earlier finished or stopped tasks in a chat no longer leak into a new request.</li>
@@ -393,7 +404,7 @@
     <div><h4>Company</h4><ul><li><a href="about.html">About</a></li><li><a href="contact.html">Contact</a></li><li><a href="security.html">Security</a></li></ul></div>
     <div><h4>Legal</h4><ul><li><a href="privacy.html">Privacy policy</a></li><li><a href="terms.html">Terms of service</a></li><li><a href="security.html#disclosure">Responsible disclosure</a></li></ul></div>
   </div>
-  <div class="base"><span>© <span data-year>2026</span> Cairn. All rights reserved.</span><span>v3.6.1 · Built with Groq &amp; NVIDIA NIM</span></div>
+  <div class="base"><span>© <span data-year>2026</span> Cairn. All rights reserved.</span><span>v3.7.0 · Built with Groq &amp; NVIDIA NIM</span></div>
 </div></footer>
 <script src="assets/site.js" defer></script>
 </body>

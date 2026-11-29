@@ -173,7 +173,8 @@ oauthApi.post('/approve', requireAuth, (req, res) => {
 });
 
 // ---------- Token endpoint ----------
-function clientAuth(req) {
+// Async bcrypt so checking a client secret never blocks the event loop for other users.
+async function clientAuth(req) {
   let cid = req.body.client_id, secret = req.body.client_secret;
   const h = req.headers.authorization || '';
   if (h.startsWith('Basic ')) {
@@ -182,7 +183,7 @@ function clientAuth(req) {
   }
   const c = getClient(cid);
   if (!c) return null;
-  if (c.type === 'confidential') { if (!secret || !c.secret_hash || !bcrypt.compareSync(String(secret), c.secret_hash)) return null; }
+  if (c.type === 'confidential') { if (!secret || !c.secret_hash || !(await bcrypt.compare(String(secret), c.secret_hash))) return null; }
   return c;
 }
 const tErr = (res, code, error, desc) => res.status(code).set('Cache-Control', 'no-store').json({ error, error_description: desc });
@@ -208,9 +209,9 @@ function mintTokens(client, user, scope, authTime, nonce, refresh) {
 }
 
 oidcRouter.options('/oauth/token', openCors);
-oidcRouter.post('/oauth/token', openCors, tokenLimiter, express.urlencoded({ extended: false }), express.json(), (req, res) => {
+oidcRouter.post('/oauth/token', openCors, tokenLimiter, express.urlencoded({ extended: false }), express.json(), async (req, res) => {
   req.body ||= {};
-  const client = clientAuth(req);
+  const client = await clientAuth(req);
   if (!client) return tErr(res, 401, 'invalid_client', 'Client authentication failed');
   const g = req.body.grant_type;
   if (g === 'authorization_code') {
@@ -272,9 +273,9 @@ oidcRouter.get('/oauth/userinfo', openCors, userinfo);
 oidcRouter.post('/oauth/userinfo', openCors, express.urlencoded({ extended: false }), userinfo);
 
 oidcRouter.options('/oauth/revoke', openCors);
-oidcRouter.post('/oauth/revoke', openCors, express.urlencoded({ extended: false }), express.json(), (req, res) => {
+oidcRouter.post('/oauth/revoke', openCors, express.urlencoded({ extended: false }), express.json(), async (req, res) => {
   req.body ||= {};
-  const client = clientAuth(req);
+  const client = await clientAuth(req);
   if (!client) return tErr(res, 401, 'invalid_client', 'Client authentication failed');
   const [rid] = String(req.body.token || '').split('.');
   if (rid?.startsWith('rt_')) db.prepare('UPDATE oauth_refresh SET revoked=1 WHERE id=? AND client_id=?').run(rid, client.id);

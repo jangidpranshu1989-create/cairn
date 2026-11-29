@@ -8,6 +8,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { promisify } from 'node:util';
+
+// Async gzip runs on the libuv thread pool, so compressing a snapshot never blocks requests on the main thread.
+const gzip = promisify(zlib.gzip);
 import { config } from './config.js';
 
 const enabled = () => !!(config.supabaseUrl && config.supabaseKey);
@@ -68,7 +72,7 @@ export function startSnapshots(db) {
       // Online backup API: a consistent copy that includes pages still in the WAL (serialize() can miss them).
       const tmp = path.join(config.dataDir, '.snapshot.db');
       await db.backup(tmp);
-      const gz = zlib.gzipSync(fs.readFileSync(tmp), { level: 6 });
+      const gz = await gzip(await fs.promises.readFile(tmp), { level: 6 });
       fs.rmSync(tmp, { force: true });
       await upload(OBJ, gz);
       saved = now;

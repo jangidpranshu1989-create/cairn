@@ -94,6 +94,8 @@ object Api {
         val body = JSONObject().put("code", code).put("name", "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}".take(80))
         if (!secret.isNullOrBlank()) body.put("secret", secret)
         ApprovalKey.publicKey()?.let { body.put("approvalKey", it) }
+        // Android 10 and older can't hold a per-use Keystore approval key: say so once, at pairing.
+        if (!ApprovalKey.supported) body.put("legacy", true)
         val r = exec(Request.Builder().url("$base/api/devices/pair/complete").post(body.toString().toRequestBody(JSON)).build())
         val j = JSONObject(r.json())
         if (base != Prefs.server) Prefs.serverAuto = false
@@ -185,6 +187,7 @@ object Api {
         val pairBody = JSONObject().put("code", start.getString("code")).put("name", "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}".take(80))
         runCatching { android.net.Uri.parse(start.optString("payload")).getQueryParameter("s") }.getOrNull()?.let { pairBody.put("secret", it) }
         ApprovalKey.publicKey()?.let { pairBody.put("approvalKey", it) }
+        if (!ApprovalKey.supported) pairBody.put("legacy", true)
         val d = JSONObject(exec(Request.Builder().url(ep("/devices/pair/complete")).post(pairBody.toString().toRequestBody(JSON)).build()).json())
         runCatching { exec(Request.Builder().url(ep("/auth/logout")).header("Authorization", "Bearer $at").post("{}".toRequestBody(JSON)).build()).close() }
         Prefs.deviceId = d.getString("deviceId"); Prefs.userJson = d.getJSONObject("user").toString()

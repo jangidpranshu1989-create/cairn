@@ -5,14 +5,20 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { db } from './db.js';
+import { config } from './config.js';
 import { overview } from './analytics.js';
 
 export const statsRouter = Router();
 statsRouter.use(rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false }));
 
-// The owner's dashboard key. ADMIN_TOKEN (env) works if set; otherwise the key whose SHA-256 is below.
-// Only the hash is public, and the key is 256 random bits, so it can't be guessed from it.
-const BUILTIN_HASH = process.env.ADMIN_TOKEN_SHA256 || 'c5ca4cade272cb918879edcc129fdd3a92a9551563a79e5baf221238a63be8cf';
+// The owner's dashboard key: ADMIN_TOKEN or ADMIN_TOKEN_SHA256 (env). The official Cairn Cloud server also accepts the
+// owner's key whose SHA-256 is below, but ONLY on its own hostname: a fork or self-hosted copy of this code never
+// trusts the Cairn owner's key, so its stats stay private to whoever runs it (set ADMIN_TOKEN there).
+const OFFICIAL_HOSTS = new Set(['cairn-cloud.onrender.com']);
+const OWNER_HASH = 'c5ca4cade272cb918879edcc129fdd3a92a9551563a79e5baf221238a63be8cf';
+const hostOf = (u) => { try { return new URL(u).hostname; } catch { return ''; } };
+const official = OFFICIAL_HOSTS.has(hostOf(config.publicUrl)) || OFFICIAL_HOSTS.has(process.env.RENDER_EXTERNAL_HOSTNAME || '');
+const BUILTIN_HASH = (process.env.ADMIN_TOKEN_SHA256 || (official ? OWNER_HASH : '')).toLowerCase();
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 export function authorized(req) {
   const got = String(req.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();

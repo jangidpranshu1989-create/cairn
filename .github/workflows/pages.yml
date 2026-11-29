@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v6
       - run: python3 tools/build_site.py && touch website/.nojekyll
       # GitHub Pages serves the gh-pages branch: https://jangidpranshu1989-create.github.io/cairn
-      - uses: peaceiris/actions-gh-pages@v4
+      - uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4 (pinned to a commit)
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./website

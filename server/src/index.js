@@ -97,7 +97,7 @@ let _404;
 const page404 = () => (_404 ??= readFileSync(path.join(__dirname, '..', 'web', '404.html'), 'utf8')).replaceAll('{{BASE}}', config.publicUrl);
 const qs = (req) => { const i = req.originalUrl.indexOf('?'); return i < 0 ? '' : req.originalUrl.slice(i); };
 app.get(['/account', '/account.html'], (req, res) => res.redirect(302, 'accounts/' + qs(req)));
-app.get('/', (req, res) => res.redirect(302, 'accounts/' + qs(req)));
+app.get('/', (req, res) => res.redirect(302, (req.cairnPrefixed ? config.publicUrl + '/' : '') + 'accounts/' + qs(req)));
 // The SDK is embedded by third-party sites, so it must be loadable cross-origin (helmet defaults CORP to same-origin).
 app.use('/sdk', (_req, res, next) => { res.set('Cross-Origin-Resource-Policy', 'cross-origin'); next(); });
 // Cairn Chat: the app may use the microphone (voice input). Artifacts run in /chat/sandbox, a separate
@@ -137,6 +137,11 @@ app.use((err, req, res, _next) => {
 process.on('uncaughtException', (e) => console.error('[fatal] uncaught', e));
 process.on('unhandledRejection', (e) => console.error('[fatal] unhandled rejection', e));
 
-const server = http.createServer(app);
+// Hosts that forward a backend under a path prefix (e.g. pplx.app's /port/8787/...) may or may not strip it: drop it here
+// so routes, static files and the /ws upgrade match either way. PUBLIC_URL carries the prefix for absolute links.
+const PREFIX = /^\/port\/\d+(?=\/|\?|$)/;
+const unprefix = (req) => { if (PREFIX.test(req.url)) { const u = req.url.replace(PREFIX, ''); req.cairnPrefixed = true; req.url = u.startsWith('/') ? u : '/' + u; } };
+const server = http.createServer((req, res) => { unprefix(req); app(req, res); });
+server.prependListener('upgrade', (req) => unprefix(req));
 attachHub(server);
 server.listen(config.port, () => console.log(`Cairn server on :${config.port} · issuer ${config.publicUrl} · AI providers: groq=${!!config.groqKey} nvidia=${!!config.nvidiaKey}`));

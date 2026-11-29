@@ -7,16 +7,22 @@
 // runs in an opaque origin: artifact code can't read Cairn's storage, cookies or the parent page.
 (function () {
   var REACT = '18.3.1';
-  var reporter = '<script>(function(){function s(m){try{parent.postMessage({type:"cairn-art-error",message:String(m).slice(0,600)},"*")}catch(e){}}' +
+  var reporter = '<script>(function(){function s(m){m=String(m).slice(0,600);if(parent===window){console.log("CAIRN_ERR:"+m);return}try{parent.postMessage({type:"cairn-art-error",message:m},"*")}catch(e){}}' +
     'window.addEventListener("error",function(e){s(e.message+(e.lineno?" (line "+e.lineno+")":""))});' +
     'window.addEventListener("unhandledrejection",function(e){s(e.reason&&e.reason.message||e.reason)});' +
     'var ce=console.error;console.error=function(){s([].slice.call(arguments).join(" "));ce.apply(console,arguments)};' +
     'document.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a[href]");if(a&&/^https?:/.test(a.href)&&!a.target){e.preventDefault();window.open(a.href,"_blank","noopener")}});})()<\/script>';
   function esc(s) { return String(s).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
   function page(head, body) { return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' + reporter + head + '</head><body>' + body + '</body></html>'; }
+  // Tailwind v3+ ships no prebuilt CSS file, so a <link href=".../tailwindcss@3.../tailwind.min.css"> 404s and the page
+  // renders unstyled. Swap those links (any version except 1.x/2.x) for the Play CDN script, which supports every class.
+  function fixTailwind(c) {
+    return c.replace(/<link\b[^>]*href=["'][^"']*tailwindcss(?:@(?![12]\.)[^\/"']*)?\/[^"']*\.css[^"']*["'][^>]*>/gi, '<script src="https://cdn.tailwindcss.com"><\/script>');
+  }
   function build(a) {
     var c = String(a.content || '');
     if (a.type === 'html') {
+      c = fixTailwind(c);
       if (!/<html[\s>]/i.test(c) && !/<body[\s>]/i.test(c)) return page('', c);
       return /<head[^>]*>/i.test(c) ? c.replace(/<head[^>]*>/i, function (m) { return m + reporter; }) : reporter + c;
     }
@@ -40,10 +46,16 @@
     }
     return page('<style>body{margin:0;padding:16px;font:13px/1.5 ui-monospace,monospace;white-space:pre-wrap}</style>', esc(c));
   }
+  function render(a) { var html = build(a || {}); document.open(); document.write(html); document.close(); }
+  // The Android app loads this page itself, top-level in an isolated origin, with the artifact inlined: no network round-trip.
+  if (window.__CAIRN_ART) {
+    // Wait for this page to finish parsing: document.open() during the parse would append instead of replacing.
+    var art = window.__CAIRN_ART, go = function () { setTimeout(function () { render(art); }, 0); };
+    return document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', go) : go();
+  }
   window.addEventListener('message', function (e) {
     if (e.source !== parent || !e.data || e.data.type !== 'cairn-render') return;
-    var html = build(e.data.artifact || {});
-    document.open(); document.write(html); document.close();
+    render(e.data.artifact);
   });
   parent.postMessage({ type: 'cairn-sandbox-ready' }, '*');
 })();

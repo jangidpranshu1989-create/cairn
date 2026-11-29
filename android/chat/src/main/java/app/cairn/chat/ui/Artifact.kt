@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import app.cairn.chat.data.Api
 import app.cairn.chat.data.Art
 import app.cairn.chat.data.Chat
 import org.json.JSONObject
@@ -96,28 +95,27 @@ fun ArtifactViewer(start: Art, onDismiss: () -> Unit, onFix: (Art, String) -> Un
     }
 }
 
+/** Isolated origin for artifacts: never Cairn Cloud's, so artifact code can't read the app's or the server's storage. */
+private const val ART_ORIGIN = "https://artifact.cairn.invalid/"
+
 /**
- * Runs an artifact the same way the web app does: Cairn Cloud's sandbox page in an iframe with sandbox="allow-scripts"
- * (no same-origin), hosted by a tiny wrapper. There is no JavaScript bridge into the app; errors come back as console lines.
+ * Runs an artifact on-device: the bundled copy of Cairn Cloud's sandbox runner (server/web/chat/sandbox.html, copied into
+ * assets at build time) is loaded top-level in an isolated origin with the artifact inlined, so previews work instantly,
+ * offline and while the server is asleep. There is no JavaScript bridge into the app; errors come back as console lines.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun Sandbox(a: Art, onError: (String) -> Unit) {
     val ctx = LocalContext.current
-    val base = Api.base()
-    val payload = JSONObject().put("type", "cairn-render").put("artifact", JSONObject().put("type", a.type).put("title", a.title).put("content", a.content)).toString().replace("</", "<\\/")
-    val html = """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;height:100%;background:#fff}iframe{border:0;width:100%;height:100%;display:block}</style></head>
-<body><iframe id="f" sandbox="allow-scripts allow-popups allow-modals allow-forms allow-popups-to-escape-sandbox" src="$base/chat/sandbox.html"></iframe>
-<script>(function(){var f=document.getElementById('f'),sent=false,msg=$payload;
-addEventListener('message',function(e){if(e.source!==f.contentWindow||!e.data)return;
-if(e.data.type==='cairn-sandbox-ready'&&!sent){sent=true;f.contentWindow.postMessage(msg,'*')}
-if(e.data.type==='cairn-art-error')console.log('CAIRN_ERR:'+e.data.message)});})();</script></body></html>"""
+    val html = remember(a.id, a.version, a.content) { runnerPage(ctx, a) }
     AndroidView(factory = { c ->
         WebView(c).apply {
+            setBackgroundColor(android.graphics.Color.WHITE)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
+            settings.mediaPlaybackRequiresUserGesture = true
             settings.setSupportMultipleWindows(false)
             webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(m: ConsoleMessage): Boolean {
@@ -129,12 +127,27 @@ if(e.data.type==='cairn-art-error')console.log('CAIRN_ERR:'+e.data.message)});})
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
                     if (!req.isForMainFrame) return false
-                    openLink(ctx, req.url.toString()); return true
+                    val u = req.url.toString()
+                    if (u.startsWith(ART_ORIGIN)) return false // in-page anchors (#section) stay in the preview
+                    if (u.startsWith("http://") || u.startsWith("https://")) openLink(ctx, u)
+                    return true
                 }
             }
-            loadDataWithBaseURL("$base/chat/", html, "text/html", "utf-8", null)
+            loadDataWithBaseURL(ART_ORIGIN, html, "text/html", "utf-8", null)
         }
     }, modifier = Modifier.fillMaxSize(), onRelease = { it.destroy() })
+}
+
+private var runnerCache: String? = null
+
+/** The sandbox runner with `window.__CAIRN_ART` set before it runs, so it renders the artifact straight away. */
+private fun runnerPage(ctx: android.content.Context, a: Art): String {
+    val runner = runnerCache ?: ctx.assets.open("sandbox.html").bufferedReader().use { it.readText() }.also { runnerCache = it }
+    // Escape every '<' so nothing in the artifact (</script>, <!--) can break out of the inline script.
+    val json = JSONObject().put("type", a.type).put("title", a.title).put("content", a.content).toString().replace("<", "\\u003c")
+    val inject = "<script>window.__CAIRN_ART=$json;</script>"
+    val i = runner.indexOf("<script>")
+    return if (i >= 0) runner.substring(0, i) + inject + runner.substring(i) else inject + runner
 }
 
 /** Writes text to Downloads/Cairn through MediaStore (no storage permission needed on Android 10+). */

@@ -31,6 +31,7 @@
         <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="market" /></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <intent><action android:name="android.intent.action.SEND" /><data android:mimeType="*/*" /></intent>
+        <package android:name="app.cairn.chat" />
     </queries>
 
     <application
@@ -104,6 +105,19 @@
             android:showWhenLocked="true"
             android:turnScreenOn="true"
             android:taskAffinity="app.cairn.browser.approve" />
+
+        <!-- One-tap sign-in for the Cairn Chat app (same signing key only). -->
+        <activity
+            android:name=".ui.ChatSignInActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="app.cairn.browser.action.CHAT_SIGN_IN" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <activity
             android:name="com.journeyapps.barcodescanner.CaptureActivity"

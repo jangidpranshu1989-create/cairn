@@ -1,0 +1,191 @@
+package app.cairn.chat.data
+
+import android.os.Build
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+class ApiException(val code: Int, msg: String) : Exception(msg)
+
+/** Cairn Cloud's chat API (/api/chatbot). The same account and chats as Cairn Chat on the web and in the browser. */
+object Api {
+    private val JSON = "application/json; charset=utf-8".toMediaType()
+    private val UA = "CairnChat/1.0 (Android ${Build.VERSION.RELEASE})"
+    val http: OkHttpClient = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS)
+        .addInterceptor { it.proceed(it.request().newBuilder().header("User-Agent", UA).build()) }.build()
+    private val streamHttp: OkHttpClient = http.newBuilder().readTimeout(4, TimeUnit.MINUTES).build()
+
+    fun base() = Store.server.trimEnd('/')
+    fun ep(path: String) = base() + "/api" + path
+    /** Server-relative media paths ("blob/b_…") become absolute URLs. */
+    fun abs(src: String) = if (src.startsWith("http")) src else "${base()}/api/chatbot/${src.trimStart('/')}"
+    fun fileUrl(mid: String, fid: String) = "${base()}/api/chatbot/file/$mid/$fid"
+
+    private val refreshLock = Any()
+    private fun exec(r: Request, c: OkHttpClient = http): Response = c.newCall(r).execute()
+
+    private fun Response.text(): String = use {
+        val s = it.body?.string().orEmpty()
+        if (!it.isSuccessful) {
+            val msg = runCatching { JSONObject(s).optString("error") }.getOrNull()?.ifBlank { null }
+            throw ApiException(it.code, msg ?: if (it.code == 502 || it.code == 503) "Cairn Cloud is waking up or busy. Try again in a moment." else "Server error ${it.code}")
+        }
+        s
+    }
+    private fun Response.obj() = JSONObject(text())
+
+    fun normalizeServer(raw: String): String? {
+        val u = runCatching { java.net.URI(raw.trim().trimEnd('/')) }.getOrNull() ?: return null
+        val host = u.host?.lowercase() ?: return null
+        val scheme = u.scheme?.lowercase()
+        val dev = scheme == "http" && (host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2")
+        if (scheme != "https" && !dev) return null
+        if (u.userInfo != null || (u.path ?: "").trim('/').isNotEmpty() || u.query != null || u.fragment != null) return null
+        return "$scheme://$host" + if (u.port > 0) ":${u.port}" else ""
+    }
+
+    /** Rotating refresh tokens: one refresh at a time. */
+    private fun refresh(): Boolean = synchronized(refreshLock) {
+        val rt = Store.refreshToken ?: return false
+        exec(Request.Builder().url(ep("/auth/refresh")).post(JSONObject().put("refreshToken", rt).toString().toRequestBody(JSON)).build()).use {
+            if (it.code == 401) { Store.signOut(); return false }
+            if (!it.isSuccessful) throw ApiException(it.code, "Cairn Cloud isn't reachable right now")
+            val j = JSONObject(it.body!!.string())
+            Store.accessToken = j.getString("accessToken"); Store.refreshToken = j.getString("refreshToken")
+            return true
+        }
+    }
+
+    private fun bearer() = if (Store.signedIn) Store.accessToken.orEmpty() else Store.guestToken.orEmpty()
+
+    private fun authed(c: OkHttpClient = http, build: Request.Builder.() -> Unit): Response {
+        fun make() = Request.Builder().apply(build).header("Authorization", "Bearer ${bearer()}").build()
+        val r = exec(make(), c)
+        if (r.code != 401) return r
+        r.close()
+        if (Store.signedIn) {
+            if (!refresh()) throw ApiException(401, "You've been signed out. Sign in again to continue.")
+            return exec(make(), c)
+        }
+        // A guest token the server no longer knows: start a fresh guest session.
+        Store.guestToken = null; guest()
+        return exec(make(), c)
+    }
+
+    // ---------- Sessions ----------
+    private fun guest() {
+        val j = exec(Request.Builder().url(ep("/ai/device")).post(JSONObject().put("platform", "chat-android").toString().toRequestBody(JSON)).build()).obj()
+        Store.guestToken = j.getString("token")
+    }
+    suspend fun startGuest() = withContext(Dispatchers.IO) { if (Store.guestToken == null) guest() }
+
+    private fun adopt(j: JSONObject) {
+        Store.accessToken = j.getString("accessToken")
+        Store.userJson = j.optJSONObject("user")?.toString()
+        Store.refreshToken = j.getString("refreshToken")
+        // Chats started as a guest move into the account.
+        Store.guestToken?.let { g ->
+            runCatching { authed { url(ep("/chatbot/claim")).post(JSONObject().put("guest", g).toString().toRequestBody(JSON)) }.close() }
+            Store.guestToken = null
+        }
+    }
+
+    suspend fun login(email: String, password: String) = withContext(Dispatchers.IO) {
+        val r = exec(Request.Builder().url(ep("/auth/login")).post(JSONObject().put("email", email.trim()).put("password", password).toString().toRequestBody(JSON)).build())
+        val s = r.use { it.body?.string().orEmpty() to it.code }
+        val j = runCatching { JSONObject(s.first) }.getOrDefault(JSONObject())
+        if (s.second !in 200..299) {
+            if (j.optBoolean("captcha") && s.second == 400) throw ApiException(400, "Too many attempts. Sign in with the Cairn browser, or wait a few minutes and try again.")
+            throw ApiException(s.second, j.optString("error").ifBlank { "Couldn't sign in (${s.second})" })
+        }
+        adopt(j)
+    }
+
+    /** One-time code from the Cairn browser (or a Cairn Chat link): becomes this app's own session. */
+    suspend fun redeem(server: String, code: String) = withContext(Dispatchers.IO) {
+        val base = normalizeServer(server) ?: throw ApiException(400, "That server address isn't valid")
+        val j = exec(Request.Builder().url("$base/api/chatbot/link/redeem").post(JSONObject().put("code", code).toString().toRequestBody(JSON)).build()).obj()
+        if (base != base()) { Store.guestToken = null; Store.server = base }
+        adopt(j)
+    }
+
+    suspend fun me() = withContext(Dispatchers.IO) {
+        if (!Store.signedIn) return@withContext
+        val j = authed { url(ep("/auth/me")) }.obj()
+        Store.userJson = (j.optJSONObject("user") ?: j).toString()
+    }
+
+    suspend fun logout() = withContext(Dispatchers.IO) {
+        runCatching { authed { url(ep("/auth/logout")).post("{}".toRequestBody(JSON)) }.close() }
+        Store.signOut()
+    }
+
+    // ---------- Chat ----------
+    suspend fun status(): JSONObject = withContext(Dispatchers.IO) { exec(Request.Builder().url(ep("/chatbot/status")).build()).obj() }
+    suspend fun live(region: String): JSONArray = withContext(Dispatchers.IO) { exec(Request.Builder().url(ep("/chatbot/live?region=$region")).build()).obj().optJSONArray("items") ?: JSONArray() }
+    suspend fun threads(q: String = ""): JSONArray = withContext(Dispatchers.IO) {
+        authed { url(ep("/chatbot/threads" + if (q.isNotBlank()) "?q=" + java.net.URLEncoder.encode(q, "UTF-8") else "")) }.obj().optJSONArray("threads") ?: JSONArray()
+    }
+    suspend fun newThread(): JSONObject = withContext(Dispatchers.IO) { authed { url(ep("/chatbot/threads")).post("{}".toRequestBody(JSON)) }.obj().getJSONObject("thread") }
+    suspend fun thread(id: String): JSONObject = withContext(Dispatchers.IO) { authed { url(ep("/chatbot/threads/$id")) }.obj() }
+    suspend fun patchThread(id: String, title: String? = null, pinned: Boolean? = null) = withContext(Dispatchers.IO) {
+        val b = JSONObject(); title?.let { b.put("title", it) }; pinned?.let { b.put("pinned", it) }
+        authed { url(ep("/chatbot/threads/$id")).patch(b.toString().toRequestBody(JSON)) }.text(); Unit
+    }
+    suspend fun deleteThread(id: String) = withContext(Dispatchers.IO) { authed { url(ep("/chatbot/threads/$id")).delete() }.text(); Unit }
+    suspend fun deleteAll() = withContext(Dispatchers.IO) { authed { url(ep("/chatbot/threads")).delete() }.text(); Unit }
+
+    suspend fun upload(name: String, mime: String, bytes: ByteArray): JSONObject = withContext(Dispatchers.IO) {
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("file", name, bytes.toRequestBody(mime.toMediaType())).build()
+        authed { url(ep("/chatbot/upload")).post(body) }.obj()
+    }
+    suspend fun context(url: String, title: String, text: String, selection: String): String = withContext(Dispatchers.IO) {
+        val b = JSONObject().put("url", url).put("title", title.take(300)).put("text", text.take(60_000)).put("selection", selection.take(8000))
+        authed { url(ep("/chatbot/context")).post(b.toString().toRequestBody(JSON)) }.obj().getString("id")
+    }
+    suspend fun prefs(): JSONObject = withContext(Dispatchers.IO) { authed { url(ep("/chatbot/prefs")) }.obj() }
+    suspend fun savePrefs(p: JSONObject): JSONObject = withContext(Dispatchers.IO) { authed { url(ep("/chatbot/prefs")).put(p.toString().toRequestBody(JSON)) }.obj().getJSONObject("prefs") }
+    suspend fun forget(id: String) = withContext(Dispatchers.IO) { authed { url(ep("/chatbot/memory/$id")).delete() }.text(); Unit }
+
+    /** Sends a message and streams the answer. Blocks until the stream ends; [onCall] gets the call so it can be stopped. */
+    fun stream(threadId: String, body: JSONObject, onCall: (Call) -> Unit, onEvent: (JSONObject) -> Unit) {
+        val req = { Request.Builder().url(ep("/chatbot/threads/$threadId/messages")).header("Accept", "text/event-stream").post(body.toString().toRequestBody(JSON)) }
+        fun call(): Response {
+            val c = streamHttp.newCall(req().header("Authorization", "Bearer ${bearer()}").build()); onCall(c); return c.execute()
+        }
+        var r = call()
+        if (r.code == 401) {
+            r.close()
+            if (Store.signedIn) { if (!refresh()) throw ApiException(401, "You've been signed out. Sign in again to continue.") } else { Store.guestToken = null; guest() }
+            r = call()
+        }
+        if (!r.isSuccessful) { r.text(); return }
+        r.use { resp ->
+            val src = resp.body!!.source()
+            val data = StringBuilder()
+            while (true) {
+                val line = src.readUtf8Line() ?: break
+                if (line.startsWith("data:")) data.append(line.removePrefix("data:").trimStart())
+                else if (line.isEmpty() && data.isNotEmpty()) {
+                    runCatching { JSONObject(data.toString()) }.getOrNull()?.let(onEvent)
+                    data.clear()
+                }
+            }
+            if (data.isNotEmpty()) runCatching { JSONObject(data.toString()) }.getOrNull()?.let(onEvent)
+        }
+    }
+
+    /** Downloads bytes (images); external hosts get no Cairn credentials. */
+    fun bytes(url: String): ByteArray? = runCatching {
+        exec(Request.Builder().url(url).build()).use { if (it.isSuccessful) it.body?.bytes() else if (it.code == 402 || it.code == 429 || it.code == 503) throw ApiException(it.code, "limit") else null }
+    }.getOrElse { if (it is ApiException) throw it; null }
+}

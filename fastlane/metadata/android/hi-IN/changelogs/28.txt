@@ -1,0 +1,5 @@
+Cairn 3.9.0
+- नया: Cairn Chat, अलग Android ऐप जो ब्राउज़र के साथ जुड़ा रहता है।
+- ब्राउज़र से एक टैप में Cairn Chat में साइन-इन करें।
+- "Ask Cairn Chat about this page" पेज के साथ ऐप खोलता है।
+- Cairn Chat के लिंक Cairn में खुलते हैं।

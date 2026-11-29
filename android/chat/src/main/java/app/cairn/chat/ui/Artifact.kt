@@ -1,0 +1,155 @@
+package app.cairn.chat.ui
+
+import android.annotation.SuppressLint
+import android.webkit.ConsoleMessage
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import app.cairn.chat.data.Api
+import app.cairn.chat.data.Art
+import app.cairn.chat.data.Chat
+import org.json.JSONObject
+
+private val RUNNABLE = setOf("html", "react", "svg", "mermaid")
+
+fun artExt(a: Art) = when (a.type) {
+    "html" -> "html"; "react" -> "jsx"; "svg" -> "svg"; "mermaid" -> "mmd"; "markdown" -> "md"
+    else -> mapOf("python" to "py", "javascript" to "js", "typescript" to "ts", "kotlin" to "kt", "java" to "java", "sql" to "sql", "bash" to "sh", "c" to "c", "cpp" to "cpp", "go" to "go", "rust" to "rs").getOrElse(a.language.lowercase()) { "txt" }
+}
+
+/** Full-screen artifact viewer: live preview (sandboxed), code, versions, copy and share. */
+@Composable
+fun ArtifactViewer(start: Art, onDismiss: () -> Unit, onFix: (Art, String) -> Unit) {
+    val ctx = LocalContext.current
+    val versions = remember(start.id, Chat.messages.size) { Chat.versions(start.id).ifEmpty { listOf(start) } }
+    var cur by remember(start) { mutableStateOf(versions.firstOrNull { it.version == start.version } ?: start) }
+    var tab by remember(start) { mutableStateOf(if (cur.type in RUNNABLE || cur.type == "markdown") 0 else 1) }
+    var error by remember(cur) { mutableStateOf<String?>(null) }
+    var menu by remember { mutableStateOf(false) }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        BackHandler { onDismiss() }
+        Column(Modifier.fillMaxSize().background(C.bg).systemBarsPadding()) {
+            Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onDismiss) { Icon(Ic.Close, "Close", tint = C.text) }
+                Column(Modifier.weight(1f)) {
+                    Text(cur.title, color = C.text, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${cur.type.replaceFirstChar { it.uppercase() }}${if (versions.size > 1) " · v${cur.version} of ${versions.size}" else ""}", color = C.muted, fontSize = 12.sp)
+                }
+                if (versions.size > 1) {
+                    IconButton(onClick = { versions.getOrNull(versions.indexOf(cur) - 1)?.let { cur = it } }, enabled = versions.indexOf(cur) > 0) { Icon(Ic.ArrowBack, "Older version", tint = C.muted) }
+                }
+                IconButton(onClick = { copyText(ctx, cur.content) }) { Icon(Ic.Copy, "Copy", tint = C.muted) }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Ic.MoreVert, "More", tint = C.muted) }
+                    DropdownMenu(menu, { menu = false }, containerColor = C.surface2) {
+                        DropdownMenuItem(text = { Text("Share code", color = C.text) }, leadingIcon = { Icon(Ic.Share, null, tint = C.muted) }, onClick = { menu = false; shareText(ctx, cur.content, cur.title) })
+                        DropdownMenuItem(text = { Text("Save to Downloads", color = C.text) }, leadingIcon = { Icon(Ic.Download, null, tint = C.muted) }, onClick = { menu = false; saveText(ctx, "${cur.title}.${artExt(cur)}", cur.content) })
+                        if (versions.size > 1 && cur != versions.last()) DropdownMenuItem(text = { Text("Latest version", color = C.text) }, leadingIcon = { Icon(Ic.Refresh, null, tint = C.muted) }, onClick = { menu = false; cur = versions.last() })
+                    }
+                }
+            }
+            if (cur.type in RUNNABLE || cur.type == "markdown") Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(C.surface2).padding(3.dp)) {
+                listOf("Preview", "Code").forEachIndexed { i, t ->
+                    Box(Modifier.clip(RoundedCornerShape(9.dp)).background(if (tab == i) C.surface else androidx.compose.ui.graphics.Color.Transparent).clickable { tab = i }.padding(horizontal = 18.dp, vertical = 7.dp)) {
+                        Text(t, color = if (tab == i) C.text else C.muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
+            error?.let { e ->
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.err.copy(alpha = .12f)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Ic.WarningAmber, null, Modifier.size(16.dp), tint = C.err); Spacer(Modifier.width(8.dp))
+                    Text(e, color = C.text, fontSize = 12.5.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { onFix(cur, e) }) { Text("Ask Cairn to fix", color = C.agent, fontSize = 13.sp) }
+                }
+            }
+            Box(Modifier.fillMaxSize().padding(top = 6.dp)) {
+                when {
+                    tab == 1 || cur.type == "code" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) { CodeBlock(if (cur.type == "code") cur.language else artExt(cur), cur.content) }
+                    cur.type == "markdown" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { Markdown(cur.content, emptyList(), { openLink(ctx, it) }) }
+                    else -> key(cur.id, cur.version) { Sandbox(cur) { error = it } }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Runs an artifact the same way the web app does: Cairn Cloud's sandbox page in an iframe with sandbox="allow-scripts"
+ * (no same-origin), hosted by a tiny wrapper. There is no JavaScript bridge into the app; errors come back as console lines.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun Sandbox(a: Art, onError: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val base = Api.base()
+    val payload = JSONObject().put("type", "cairn-render").put("artifact", JSONObject().put("type", a.type).put("title", a.title).put("content", a.content)).toString().replace("</", "<\\/")
+    val html = """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;height:100%;background:#fff}iframe{border:0;width:100%;height:100%;display:block}</style></head>
+<body><iframe id="f" sandbox="allow-scripts allow-popups allow-modals allow-forms allow-popups-to-escape-sandbox" src="$base/chat/sandbox.html"></iframe>
+<script>(function(){var f=document.getElementById('f'),sent=false,msg=$payload;
+addEventListener('message',function(e){if(e.source!==f.contentWindow||!e.data)return;
+if(e.data.type==='cairn-sandbox-ready'&&!sent){sent=true;f.contentWindow.postMessage(msg,'*')}
+if(e.data.type==='cairn-art-error')console.log('CAIRN_ERR:'+e.data.message)});})();</script></body></html>"""
+    AndroidView(factory = { c ->
+        WebView(c).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.setSupportMultipleWindows(false)
+            webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                    val t = m.message()
+                    if (t.startsWith("CAIRN_ERR:")) onError(t.removePrefix("CAIRN_ERR:").take(600))
+                    return true
+                }
+            }
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
+                    if (!req.isForMainFrame) return false
+                    openLink(ctx, req.url.toString()); return true
+                }
+            }
+            loadDataWithBaseURL("$base/chat/", html, "text/html", "utf-8", null)
+        }
+    }, modifier = Modifier.fillMaxSize(), onRelease = { it.destroy() })
+}
+
+/** Writes text to Downloads/Cairn through MediaStore (no storage permission needed on Android 10+). */
+fun saveText(ctx: android.content.Context, name: String, text: String) {
+    runCatching {
+        val safe = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(120)
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            val v = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Downloads.DISPLAY_NAME, safe)
+                put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/Cairn")
+            }
+            val uri = ctx.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: error("no uri")
+            ctx.contentResolver.openOutputStream(uri)!!.use { it.write(text.toByteArray()) }
+        } else {
+            val dir = java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "Cairn").apply { mkdirs() }
+            java.io.File(dir, safe).writeText(text)
+        }
+        toast("Saved to Downloads/Cairn")
+    }.onFailure { toast("Couldn't save the file") }
+}

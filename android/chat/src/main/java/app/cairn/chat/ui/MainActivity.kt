@@ -163,7 +163,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Attaches any file up to 100 MB. Photos are resized on the phone (2048 px, JPEG) so they upload in a second;
+     * Attaches any file up to 100 MB. Photos are resized on the phone (1600 px, JPEG) so they upload in a second;
      * everything else streams to Cairn Cloud with live progress, where it is read, transcribed or described.
      */
     fun attach(u: Uri) {
@@ -194,15 +194,15 @@ class MainActivity : ComponentActivity() {
     private fun shrinkImage(u: Uri): ByteArray? = runCatching {
         val bmp = if (android.os.Build.VERSION.SDK_INT >= 28) android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(contentResolver, u)) { d, info, _ ->
             val big = maxOf(info.size.width, info.size.height)
-            if (big > 2048) { val k = 2048f / big; d.setTargetSize((info.size.width * k).toInt().coerceAtLeast(1), (info.size.height * k).toInt().coerceAtLeast(1)) }
+            if (big > 1600) { val k = 1600f / big; d.setTargetSize((info.size.width * k).toInt().coerceAtLeast(1), (info.size.height * k).toInt().coerceAtLeast(1)) }
             d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
         } else {
             val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
             contentResolver.openInputStream(u)?.use { android.graphics.BitmapFactory.decodeStream(it, null, o) }
-            var sample = 1; while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= 2048) sample *= 2
+            var sample = 1; while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= 1600) sample *= 2
             contentResolver.openInputStream(u)?.use { android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) }
         } ?: return null
-        java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 86, it) }.toByteArray()
+        java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, it) }.toByteArray()
     }.getOrNull()
 
     /** Sends a finished voice message, or (asText) drops its transcript into the composer. */

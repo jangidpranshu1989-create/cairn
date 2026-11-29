@@ -53,7 +53,10 @@ fun parseMd(md: String): List<MdBlock> {
     val para = StringBuilder()
     fun flush() { if (para.isNotBlank()) out += MdBlock.Para(para.toString().trim()); para.clear() }
     while (i < lines.size) {
-        val raw = lines[i].trimEnd(); val t = raw.trimStart()
+        val raw0 = lines[i].trimEnd()
+        // Weak models sometimes write "## ```ui" — treat it as a plain fence.
+        val raw = if (Regex("^\\s*#{1,6}\\s*```").containsMatchIn(raw0)) raw0.trimStart().trimStart('#', ' ') else raw0
+        val t = raw.trimStart()
         val indent = ((raw.length - t.length) / 2).coerceAtMost(3)
         when {
             t.startsWith("```") -> {
@@ -175,7 +178,7 @@ fun inlineMd(s: String, cites: Map<Int, Source>, link: Color, codeBg: Color, onL
 }
 
 @Composable
-fun Markdown(md: String, sources: List<Source>, onLink: (String) -> Unit, modifier: Modifier = Modifier, color: Color = C.text) {
+fun Markdown(md: String, sources: List<Source>, onLink: (String) -> Unit, modifier: Modifier = Modifier, color: Color = C.text, streaming: Boolean = false) {
     val blocks = remember(md) { parseMd(md) }
     val cites = remember(sources.size) { sources.associateBy { it.n } }
     val link = C.agent; val codeBg = C.surface3
@@ -199,7 +202,7 @@ fun Markdown(md: String, sources: List<Source>, onLink: (String) -> Unit, modifi
                         T(b.text, mod = Modifier.weight(1f))
                     }
                     is MdBlock.Table -> MdTable(b) { s, st, m -> T(s, st, mod = m) }
-                    is MdBlock.Code -> CodeBlock(b.lang, b.code)
+                    is MdBlock.Code -> if (b.lang == "ui" || b.lang == "intelligent-ui") UiBlock(b.code, streaming) { CodeBlock("json", b.code) } else CodeBlock(b.lang, b.code)
                     is MdBlock.Math -> Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.surface).horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
                         Text(remember(b.tex) { texToText(b.tex) }, color = color, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, fontSize = 17.sp, textAlign = TextAlign.Center)
                     }

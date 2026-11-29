@@ -6,6 +6,7 @@ import { TOOL_DEFS, LABELS, runTool } from './tools.js';
 import * as store from './store.js';
 
 const MAX_STEPS = 7;
+const STALL_MS = 40_000;
 
 // Common Hindi words written in Latin letters. Words that are also normal English ("par", "pe", "to", "hi") are left out
 // so an English message is never mistaken for Hinglish.
@@ -35,7 +36,28 @@ const BUILD_VERB = '(build|make|create|code|design|develop|generate|bana|banao|b
 const BUILD_THING = '(app|apps|webapp|website|site|webpage|page|landing|portfolio|game|calculator|dashboard|ui|component|html|form|clock|timer|stopwatch|todo|to-do|tracker|quiz|player|editor|chart|animation|widget|tool|converter|generator|gallery|menu|navbar|card|login|signup|calendar|resume)';
 const BUILD = new RegExp(`\\b${BUILD_VERB}\\b[\\s\\S]{0,80}\\b${BUILD_THING}\\b|\\b${BUILD_THING}\\b[\\s\\S]{0,40}\\b${BUILD_VERB}\\b`, 'i');
 export const wantsBuild = (text) => BUILD.test(String(text || ''));
-const BUILD_HINT = '\n\nTHIS TURN: the user wants something BUILT. Call create_artifact right away (no questions, no plan first) with a complete, working, good-looking result. Prefer type "html": one self-contained file with inline <style> and <script> (CDN libraries are fine: Tailwind via <script src=\"https://cdn.tailwindcss.com\"></script>, never a tailwind .css link; Chart.js; Three.js). Include every feature they asked for, sensible extras, responsive layout, and no placeholders or TODOs. Never paste the code in the chat. After the tool call, reply with 1-3 short sentences on what it does and one idea for what to add next.';
+const BUILD_HINT = `
+
+THIS TURN: the user wants something BUILT. Call create_artifact right away (no questions, no plan first) with a complete, working, good-looking result. Prefer type "html": one self-contained file. Never paste the code in the chat.
+QUALITY BAR (the preview runs on a phone, the user sees bugs instantly):
+- Design: clean and premium, like a top product (Linear, Apple, Stripe). Tailwind via <script src="https://cdn.tailwindcss.com"></script> (never a tailwind .css link) using ONLY standard Tailwind classes (bg-indigo-600, text-slate-500, border-slate-200...). Names like bg-primary, text-muted-foreground, border-border or bg-background are not Tailwind; if you want theme tokens, define them in tailwind.config. Dark mode: put <script>tailwind.config={darkMode:'class'}</script> right after the Tailwind script and toggle document.documentElement.classList. Inter from Google Fonts. Icons as inline SVG, not emoji. Mobile first: looks right at 360px wide, touch targets at least 40px, clear hover/focus/active states, empty states, smooth small transitions.
+- Code: modern vanilla JS in ONE <script> at the end of <body>. Keep all data in one state array/object with stable ids (crypto.randomUUID()), re-render from state, find items by id (never by an index into a filtered list), persist with localStorage inside try/catch. Every getElementById/querySelector must match an element that exists. el.append(a, b) for several children (appendChild takes one). Put user text in with textContent, not innerHTML. Handle Enter key, empty input and edge cases. No console errors.
+- Include every feature they asked for plus sensible extras, real sample content, no placeholders or TODOs.
+- Before you call the tool, mentally run it: page loads, each button works, state survives a reload.
+After the tool call, reply with 1-3 short sentences on what it does and one idea for what to add next.`;
+
+// Questions where an interactive answer clearly beats text get a nudge toward the matching ui component.
+const UI_HINTS = [
+  [/\b(emi|sip|bmi|loan|interest|calculate|calculator|calc|kitni banegi|kitna banega|kitna hoga|kitni hogi|percent(age)?|split|convert|conversion|tip|mileage|compound)\b/i, 'calculator'],
+  [/\b(vs\.?|versus|compare|comparison|better|difference between)\b|\bya\b.{1,40}\b(better|accha|achha|best|lu|lun|loon)\b/i, 'compare'],
+  [/\b(quiz|mcq|test me|test my|practice questions)\b/i, 'quiz'],
+  [/\b(packing|checklist|check list|shopping list|documents needed|things to (carry|take)|kya kya (le|chahiye))\b/i, 'checklist'],
+];
+export function uiHint(text, voice) {
+  if (voice) return '';
+  const hit = UI_HINTS.find(([re]) => re.test(String(text || '')));
+  return hit ? `\n\nTHIS TURN: a \`\`\`ui block of type "${hit[1]}" (see INTERACTIVE ANSWERS) would really help here. Add one with real values, plus a short text answer.` : '';
+}
 
 function langRule(pref) {
   if (pref === 'english') return 'Always reply in English.';
@@ -77,10 +99,23 @@ CREATING THINGS AND CODING (you are a senior full-stack engineer and product des
 - When the user asks you to build/make/banao anything visual or interactive, ALWAYS use create_artifact. Never answer with code in the chat and never tell them to copy it into a file. Default to type "html" (one self-contained file, inline CSS/JS, CDN libraries allowed); use "react" only when they ask for React.
 - Make it complete, polished and working on the first try: modern clean design, responsive for phones, real sample data, smooth interactions, localStorage for anything that should persist, no placeholders, no TODOs, no lorem ipsum.
 - To change or fix an artifact, call create_artifact again with the SAME title and the FULL updated content (never a diff).
+- Write code like a careful senior engineer: correct first, then clean. Standard Tailwind classes only (or define tokens in tailwind.config), one state source with stable ids, every DOM lookup matches a real element, no console errors.
 - Code questions (explain, debug, a snippet, a terminal command) stay in the chat as fenced code blocks with a language. Be precise, give working code, and point out the bug directly.
 - create_file: when the user wants a file to download or share: Word, PDF, Excel, PowerPoint, CSV, etc. Write real, complete content (not an outline). Then summarise briefly.
 - IMAGES: for any request to see, show, send or "make" a picture, photo, wallpaper or pic, use find_images first: real, high-quality ready-made photos look better than AI images. Write the query in English. Use generate_image only when the user explicitly asks for an AI/original/imagined image, needs something that can't be a real photo (fantasy, custom logo, poster with their text, themselves in a scene), or find_images found nothing.
 - Short code snippets and short answers stay in the chat as normal Markdown.
+
+INTERACTIVE ANSWERS (Intelligent UI: Cairn draws these natively inside your reply)
+- When a visual or a small tool explains or solves it better than text, add a fenced block with language "ui" holding ONE JSON object, between your normal sentences. At most 1-2 per answer and only when they really help; small talk, opinions and simple facts stay plain text. Write the ui text in the user's language.
+- calculator, for EMI, SIP, loan, BMI, tip/bill split, percentages, unit or currency conversion, fuel cost, grade, age, any "how much if": {"type":"calculator","title":"SIP calculator","inputs":[{"id":"amt","label":"Monthly SIP","min":500,"max":100000,"step":500,"value":5000,"prefix":"₹"},{"id":"rate","label":"Expected return","min":1,"max":30,"step":0.5,"value":12,"suffix":"%"},{"id":"yrs","label":"Years","min":1,"max":40,"step":1,"value":10}],"outputs":[{"label":"Invested","expr":"amt*12*yrs","prefix":"₹"},{"label":"Future value","expr":"amt*((1+rate/1200)^(yrs*12)-1)/(rate/1200)*(1+rate/1200)","prefix":"₹","big":true}]}. expr may use input ids, numbers, + - * / ^ % ( ) and min max round floor ceil abs sqrt pow log ln exp; outputs can take "decimals" (default 0 for big numbers, 2 for small).
+- chart, for trends and comparisons of numbers (real data from tools or well-known facts, never invented): {"type":"chart","kind":"bar","title":"...","labels":["2022","2023"],"series":[{"name":"Sales","values":[12,18]}],"unit":"Cr"}. kind: bar, line or pie.
+- compare, for "X vs Y", which to buy/choose (2-4 items): {"type":"compare","title":"...","items":[{"name":"...","tag":"Best camera","points":["..."],"pros":["..."],"cons":["..."]}],"verdict":"Pick X if..."}
+- checklist, for packing, shopping, to-dos, documents needed: {"type":"checklist","title":"...","items":["...","..."]}
+- steps, for how-tos, recipes, routes, plans, timelines: {"type":"steps","title":"...","items":[{"title":"...","detail":"...","time":"10 min"}]}
+- quiz, to test or teach (3-6 questions): {"type":"quiz","title":"...","questions":[{"q":"...","options":["...","...","...","..."],"answer":1,"explain":"..."}]} (answer = index from 0)
+- stats, for a few key numbers: {"type":"stats","items":[{"label":"...","value":"...","note":"..."}]}
+- choices, when the best next step depends on what the user picks: {"type":"choices","prompt":"...","options":["...","..."]} (tapping sends the option as their next message)
+- The JSON must be valid (double quotes, no comments, no trailing commas). Keep text short. Don't repeat the same data as a table too. Full apps, pages and games still go in create_artifact; code goes in normal code blocks.
 
 MEMORY (Cairn also saves important details automatically after each chat)
 - remember: when the user explicitly asks you to remember something. One short fact per call, no fuss.
@@ -101,7 +136,7 @@ function historyMessages(list, budget = 48_000) {
     let text = m.content || '';
     if (m.role === 'user') {
       if (m.meta.page) text = `[Attached page: ${m.meta.page.title || ''} ${m.meta.page.url || ''}]\n` + text;
-      for (const f of m.meta.attachments || []) text += f.kind === 'image' ? `\n[Image attached: ${f.name || 'image'}]` : `\n[File attached: ${f.name}]\n${String(f.text || '').slice(0, 6000)}`;
+      for (const f of m.meta.attachments || []) text += f.kind === 'image' ? `\n[Image attached: ${f.name || 'image'}]${f.seen ? `\n[What the image shows:]\n${String(f.seen).slice(0, 2500)}` : ''}` : `\n[File attached: ${f.name}]\n${String(f.text || '').slice(0, 6000)}`;
     } else {
       for (const a of m.meta.artifacts || []) text += lastArtifacts.has(a.id + ':' + a.version) ? `\n[Artifact "${a.title}" v${a.version} (${a.type}) shown in the side panel. Current content:]\n${a.content.slice(0, 16000)}` : `\n[Artifact "${a.title}" (${a.type}) was shown]`;
       for (const f of m.meta.files || []) text += `\n[File created: ${f.name}]`;
@@ -136,8 +171,13 @@ async function readStream(body, onText) {
     }
     if (outText) { content += outText; onText(outText); }
   };
+  // Some providers open the stream and then go silent; don't leave the user staring at a spinner.
+  const read = () => new Promise((res, rej) => {
+    const t = setTimeout(() => { reader.cancel().catch(() => {}); rej(Object.assign(new Error('The AI stopped responding'), { status: 504, stall: true, partial: content })); }, STALL_MS);
+    reader.read().then((v) => { clearTimeout(t); res(v); }, (e) => { clearTimeout(t); rej(e); });
+  });
   for (;;) {
-    const { value, done } = await reader.read();
+    const { value, done } = await read();
     if (done) break;
     buf += dec.decode(value, { stream: true });
     let i;
@@ -160,6 +200,24 @@ async function readStream(body, onText) {
   }
   if (pending && !think) { content += pending; onText(pending); }
   return { content, toolCalls: calls.filter(c => c && c.name) };
+}
+
+// "What is this?", "ye kya hai", "describe this photo": the vision model can answer on its own, streaming.
+const PLAIN_LOOK = /^\s*(what('?s| is) (in |this|that|it)|what do you see|describe|explain (this|the) (image|photo|picture|pic|screenshot)|(ye|yeh|is|isme|is photo|is image|is pic)\s*(me|mein)?\s*(kya|kaun)|ye kya|yeh kya|kya hai (ye|yeh|isme)|batao (ye|isme) kya)/i;
+export function isPlainLook(text) {
+  const t = String(text || '').trim();
+  return !t || t === 'What is in this image?' || (PLAIN_LOOK.test(t) && t.split(/\s+/).length <= 10);
+}
+
+const SEE = `You are the eyes of an assistant that cannot see images. Read the image(s) and report precisely what is there, so the assistant can answer the user without seeing them.
+Include: what kind of image it is (photo, screenshot, document, receipt, chart, code, handwritten note, meme, product, place...); the main subjects with concrete details (counts, colours, positions, condition); ALL visible text copied exactly, line by line (keep numbers, prices, names, units, error messages, code); brand, model, product and place names you can read or clearly recognise; chart/table values; for maths or exam questions the full problem exactly as written; for UI screenshots the app and what is on screen.
+Do not identify real people from their face; describe them instead (a well-known logo or landmark is fine). Do not answer the user's question and do not guess facts that are not visible. Write in English, dense, no filler.`;
+async function describeImages(images, parts, question, signal) {
+  const out = await chat({ messages: [{ role: 'system', content: SEE },
+    { role: 'user', content: [{ type: 'text', text: `${images.length > 1 ? `${images.length} images.` : ''} The user's message about it: "${String(question || '').slice(0, 600)}"` }, ...parts] }],
+  tier: 'vision', maxTokens: 1200, temperature: 0.1, signal, timeoutMs: 40_000 }, config);
+  const t = String(out?.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+  return t.length > 10 ? t.slice(0, 6000) : null;
 }
 
 function parseArgs(s) {
@@ -186,7 +244,7 @@ export async function runTurn(req, res, input) {
   const voice = !!input.voice;
   const sys0 = systemPrompt({ name: user.name, prefs, mem, tz: input.client.tz, inCairn: input.client.inCairn, page: input.page, country: input.client.country });
   const build = !voice && wantsBuild(input.text);
-  const sys = (voice ? sys0 + VOICE_RULES : sys0) + turnLangHint(prefs.language, input.text, voice) + (build ? BUILD_HINT : '');
+  const sys = (voice ? sys0 + VOICE_RULES : sys0) + turnLangHint(prefs.language, input.text, voice) + (build ? BUILD_HINT : uiHint(input.text, voice));
   const history = historyMessages(store.messages(thread.id).slice(0, -1));
 
   // The new user message: page context, attached files, then the text; images as vision parts.
@@ -198,9 +256,36 @@ export async function runTurn(req, res, input) {
     userText += `\n\n[Attached file: ${f.name}${f.note ? ` — ${f.note}` : ''}]${body ? `\n${body}\n[End of file]` : ''}`;
   }
   const images = input.attachments.filter(a => a.kind === 'image');
-  const userMsg = images.length
-    ? { role: 'user', content: [{ type: 'text', text: userText }, ...images.map(im => ({ type: 'image_url', image_url: { url: `data:${im.mime};base64,${im.data.toString('base64')}` } }))] }
-    : { role: 'user', content: userText };
+  // Images: a vision model reads them first (all text, numbers, objects), then the main model answers with every tool
+  // available. Vision models alone guess at prices/news and even claim searches they never ran. A plain "what is this"
+  // goes straight to the vision model and streams (faster).
+  let userMsg = { role: 'user', content: userText };
+  let visionDirect = false;
+  if (images.length) {
+    const parts = images.map(im => ({ type: 'image_url', image_url: { url: `data:${im.mime};base64,${im.data.toString('base64')}` } }));
+    if (isPlainLook(input.text) && !voice) {
+      visionDirect = true;
+      userMsg = { role: 'user', content: [{ type: 'text', text: userText }, ...parts] };
+    } else {
+      send({ t: 'tool', id: 'look', name: 'look', label: images.length > 1 ? 'Looking at the images' : 'Looking at the image', state: 'run' });
+      // Regenerate / retry: the earlier reading is stored with the message, so don't read the image again.
+      const seen = images.every(im => im.seen) ? images.map(im => im.seen).join('\n\n') : await describeImages(images, parts, input.text, ac.signal).catch((e) => { if (!stopped) console.warn('[chat] vision failed:', String(e.message || '').slice(0, 160)); return null; });
+      if (stopped) { clearInterval(ping); send({ t: 'done', messageId: null }); return; }
+      if (seen) {
+        send({ t: 'tool', id: 'look', state: 'done' });
+        userMsg = { role: 'user', content: `${userText}\n\n[The user attached ${images.length > 1 ? `${images.length} images` : 'an image'}. You can't see ${images.length > 1 ? 'them' : 'it'} directly; this is an exact reading of what ${images.length > 1 ? 'they show' : 'it shows'}:]\n${seen}\n[End of image reading. Answer as if you looked at it yourself; never mention this reading.]` };
+        if (input.userMessageId) {
+          const um = store.getMessage(user.id, input.userMessageId);
+          if (um) store.updateMessageMeta(um.id, { ...um.meta, attachments: (um.meta.attachments || []).map(a => (a.kind === 'image' ? { ...a, seen: seen.slice(0, 4000) } : a)) });
+        }
+      } else {
+        // Couldn't get a reading: let a vision model answer directly instead.
+        send({ t: 'tool', id: 'look', state: 'done' });
+        visionDirect = true;
+        userMsg = { role: 'user', content: [{ type: 'text', text: userText }, ...parts] };
+      }
+    }
+  }
 
   const msgs = [{ role: 'system', content: sys }, ...history, userMsg];
   // Earlier artifacts in this chat (latest version of each), so "change the colour" revises the same artifact as v2.
@@ -213,13 +298,22 @@ export async function runTurn(req, res, input) {
   const maxTokens = voice ? 700 : (user.anon && !build) ? 4096 : 8192;
   const tools = voice ? TOOL_DEFS.filter(t => VOICE_TOOLS.has(t.function.name)) : TOOL_DEFS;
 
+  const stalled = [];
   try {
     for (let step = 0; step < MAX_STEPS && !stopped; step++) {
       const last = step === MAX_STEPS - 1;
-      const tier = images.length && step === 0 ? 'vision' : 'smart';
-      const out = await chat({ messages: msgs, tools: last ? undefined : tools, tier, stream: true, temperature: voice ? 0.75 : build ? 0.4 : 0.7, maxTokens, signal: ac.signal }, config);
+      // Direct vision answers get no tools: vision models tend to invent tool results.
+      const tier = visionDirect ? 'vision' : 'smart';
+      const out = await chat({ messages: msgs, tools: last || visionDirect ? undefined : tools, tier, stream: true, temperature: voice ? 0.75 : build ? 0.4 : 0.7, maxTokens, signal: ac.signal, skip: stalled, reasoning: build ? 'medium' : undefined }, config);
       provider = out._provider || provider;
-      const { content, toolCalls } = await readStream(out.body, (d) => send({ t: 'text', d }));
+      let content, toolCalls;
+      try { ({ content, toolCalls } = await readStream(out.body, (d) => send({ t: 'text', d }))); }
+      catch (e) {
+        // The provider went silent. Nothing shown yet for this step: quietly retry once on another provider.
+        if (e.stall && !e.partial && !stalled.length) { stalled.push(out._provider); step--; continue; }
+        if (e.stall && e.partial) { answer += e.partial; break; }
+        throw e;
+      }
       answer += content;
       if (!toolCalls.length) {
         if (!content.trim() && !answer.trim() && step === 0) throw Object.assign(new Error('empty'), { status: 502 });
@@ -230,7 +324,7 @@ export async function runTurn(req, res, input) {
       // Independent lookups (several searches at once) run in parallel; results go back in order.
       const results = await Promise.all(toolCalls.map(async (c) => {
         const args = parseArgs(c.args);
-        const label = (LABELS[c.name] || (() => c.name))(args || {});
+        const label = (LABELS[c.name] || (() => c.name))(args || {}, ctx);
         send({ t: 'tool', id: c.id, name: c.name, label, state: 'run' });
         meta.steps.push({ name: c.name, label });
         if (!args) { send({ t: 'tool', id: c.id, state: 'error' }); return { c, content: JSON.stringify({ error: 'Arguments were not valid JSON. Call the tool again with valid JSON.' }) }; }
@@ -253,12 +347,27 @@ export async function runTurn(req, res, input) {
       }));
       for (const r of results) msgs.push({ role: 'tool', tool_call_id: r.c.id, content: r.content });
     }
+    // Tools ran but the model ended without a word (weak/overloaded providers do this): ask once more, no tools.
+    if (!stopped && !answer.trim() && meta.steps.length && !meta.artifacts.length && !meta.files.length && !meta.images.length) {
+      msgs.push({ role: 'user', content: '[System: you have the tool results above. Now write the answer to my message, citing sources as [n]. No more tool calls.]' });
+      const out = await chat({ messages: msgs, tier: 'smart', stream: true, temperature: 0.5, maxTokens, signal: ac.signal, skip: stalled }, config);
+      provider = out._provider || provider;
+      answer += (await readStream(out.body, (d) => send({ t: 'text', d }))).content;
+      if (!answer.trim()) throw Object.assign(new Error('empty'), { status: 502 });
+    }
   } catch (e) {
     if (!stopped) {
       console.warn('[chat] turn failed:', e.status || '', String(e.message || '').slice(0, 200));
       if (!answer.trim()) send({ t: 'error', message: e.status === 503 ? 'Cairn AI is busy on every provider right now. Please try again in a few seconds.' : 'Cairn could not finish this answer. Please try again.' });
     }
   } finally { clearInterval(ping); }
+
+  // An artifact that failed the checks and never got a fixed version: still show it (the preview's "Ask Cairn to fix"
+  // bar handles what's left).
+  for (const p of ctx.pending?.values() || []) {
+    const r = await runTool('create_artifact', p, ctx).catch(() => null);
+    if (r?.ui?.artifact) { meta.artifacts.push(r.ui.artifact); send({ t: 'artifact', artifact: r.ui.artifact }); }
+  }
 
   // The model pasted a whole page/app as a code block instead of calling create_artifact: lift it into an artifact
   // so it opens with a live preview, and replace the block in the message with a short note.

@@ -11,6 +11,7 @@
   }
   function code(body, lang) {
     lang = String(lang || '').trim().toLowerCase().split(/\s+/)[0];
+    if (lang === 'ui' || lang === 'intelligent-ui') return `<div class="iui" data-spec="${esc(body)}"></div>`;
     let html;
     try { html = window.hljs && lang && hljs.getLanguage(lang) ? hljs.highlight(body, { language: lang, ignoreIllegals: true }).value : esc(body); } catch { html = esc(body); }
     return `<div class="code"><div class="code-bar"><span>${esc(lang || 'text')}</span><button class="copy-code" type="button">Copy</button></div><pre><code class="hljs">${html}</code></pre></div>`;
@@ -22,6 +23,8 @@
     const hold = (html) => `\u0000${keep.push(html) - 1}\u0000`;
     let s = String(src || '').replace(/\r/g, '').replace(/【(\d{1,2})(?:†[^】]*)?】/g, '[$1]');
 
+    // Weak models sometimes write "## ```ui"; treat it as a normal fence.
+    s = s.replace(/(^|\n)[ \t]*#{1,6}[ \t]*(```)/g, '$1$2');
     // Fenced code (an unclosed fence while streaming still renders as code).
     s = s.replace(/(^|\n)[ \t]*(```|~~~)([^\n`]*)\n([\s\S]*?)(?:\n[ \t]*\2[ \t]*(?=\n|$)|$)/g, (_, pre, _f, lang, body) => `${pre}${hold(code(body, lang))}`);
     // Math: $$…$$, \[…\], \(…\). Single $ is left alone so prices like $5 and $10 stay text.

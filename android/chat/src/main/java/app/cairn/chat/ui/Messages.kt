@@ -106,7 +106,7 @@ fun AssistantMessage(m: Msg, isLast: Boolean) {
         }
         m.cards.forEach { LiveCard(it) }
         if (m.streaming && m.content.isEmpty() && m.images.isEmpty() && m.arts.isEmpty()) ThinkingSkeleton()
-        if (m.content.isNotBlank()) Box(if (m.streaming) Modifier.animateContentSize(tween(160)) else Modifier) { Markdown(m.content, m.sources, link) }
+        if (m.content.isNotBlank()) Box(if (m.streaming) Modifier.animateContentSize(tween(160)) else Modifier) { Markdown(m.content, m.sources, link, streaming = m.streaming) }
         if (m.streaming && m.content.isNotBlank()) TypingDots()
         if (m.images.isNotEmpty()) ImageGrid(m.images) { viewing = it }
         m.arts.forEach { a -> ArtCard(a) }

@@ -105,7 +105,7 @@ chatbotRouter.post('/threads/:id/messages', aiAuth, quota, async (req, res) => {
   res.write(`data: ${JSON.stringify({ t: 'start', threadId: t.id, userMessageId })}\n\n`);
   const c = b.client || {};
   await runTurn(req, res, {
-    user, thread: { id: t.id, title: t.title }, text, attachments: full, page, prefs: store.prefs(req.user.id),
+    user, thread: { id: t.id, title: t.title }, text, attachments: full, page, prefs: store.prefs(req.user.id), voice: b.voice === true,
     client: { tz: String(c.tz || '').slice(0, 60), country: /^[A-Z]{2}$/.test(c.country) ? c.country : 'IN', inCairn: !!c.inCairn },
   });
 });

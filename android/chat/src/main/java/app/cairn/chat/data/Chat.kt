@@ -19,7 +19,8 @@ import java.util.TimeZone
 data class Source(val n: Int, val title: String, val url: String, val site: String, val snippet: String)
 data class Art(val id: String, val version: Int, val type: String, val title: String, val language: String, val content: String)
 data class FileRef(val id: String, val name: String, val format: String, val label: String, val title: String)
-data class Img(val id: String, val src: String, val external: Boolean, val prompt: String, val width: Int, val height: Int)
+data class Img(val id: String, val src: String, val external: Boolean, val prompt: String, val width: Int, val height: Int,
+               val credit: String = "", val link: String = "", val license: String = "", val found: Boolean = false)
 data class Attach(val kind: String, val name: String, val id: String? = null, val mime: String? = null, val text: String? = null, val local: android.net.Uri? = null)
 class Step(val id: String, val label: String, state: String) { var state by mutableStateOf(state); var error by mutableStateOf<String?>(null) }
 data class PageRef(val url: String, val title: String)
@@ -29,7 +30,8 @@ private fun JSONArray?.objs(): List<JSONObject> = if (this == null) emptyList() 
 fun src(o: JSONObject) = Source(o.optInt("n"), o.optString("title"), o.optString("url"), o.optString("site"), o.optString("snippet"))
 fun art(o: JSONObject) = Art(o.optString("id"), o.optInt("version", 1), o.optString("type"), o.optString("title"), o.optString("language"), o.optString("content"))
 fun fileRef(o: JSONObject) = FileRef(o.optString("id"), o.optString("name"), o.optString("format"), o.optString("label"), o.optString("title"))
-fun img(o: JSONObject) = Img(o.optString("id"), o.optString("src"), o.optBoolean("external"), o.optString("prompt"), o.optInt("width", 1024), o.optInt("height", 1024))
+fun img(o: JSONObject) = Img(o.optString("id"), o.optString("src"), o.optBoolean("external"), o.optString("prompt"), o.optInt("width", 1024).coerceAtLeast(1), o.optInt("height", 1024).coerceAtLeast(1),
+    o.optString("credit"), o.optString("link"), o.optString("license"), o.optBoolean("found"))
 
 class Msg(id: String?, val role: String, content: String = "") {
     var id by mutableStateOf(id)
@@ -42,6 +44,8 @@ class Msg(id: String?, val role: String, content: String = "") {
     val files = mutableStateListOf<FileRef>()
     val images = mutableStateListOf<Img>()
     val steps = mutableStateListOf<Step>()
+    val suggestions = mutableStateListOf<String>()
+    var voice = false
     var attachments: List<Attach> = emptyList()
     var page: PageRef? = null
 
@@ -54,6 +58,8 @@ class Msg(id: String?, val role: String, content: String = "") {
             meta.optJSONArray("artifacts").objs().forEach { m.arts += art(it) }
             meta.optJSONArray("files").objs().forEach { m.files += fileRef(it) }
             meta.optJSONArray("images").objs().forEach { m.images += img(it) }
+            meta.optJSONArray("suggestions")?.let { a -> for (i in 0 until a.length()) a.optString(i).takeIf { it.isNotBlank() }?.let { m.suggestions += it } }
+            m.voice = meta.optBoolean("voice")
             meta.optJSONArray("steps").objs().forEachIndexed { i, s -> m.steps += Step("s$i", s.optString("label"), "done") }
             m.attachments = meta.optJSONArray("attachments").objs().map { Attach(it.optString("kind"), it.optString("name"), it.optString("id").ifBlank { null }, it.optString("mime").ifBlank { null }) }
             meta.optJSONObject("page")?.let { p -> if (p.optString("url").isNotBlank()) m.page = PageRef(p.optString("url"), p.optString("title")) }
@@ -115,20 +121,22 @@ object Chat {
     fun stop() { call?.cancel(); call = null; job?.cancel(); job = null; busy = false; messages.lastOrNull()?.streaming = false }
 
     /** Sends [text] (with attachments); [regenerate] re-answers an assistant message; [editFrom] replaces a user message and everything after. */
-    fun send(text: String, attachments: List<Attach> = emptyList(), regenerate: String? = null, editFrom: String? = null) {
-        if (busy) return
+    fun send(text: String, attachments: List<Attach> = emptyList(), regenerate: String? = null, editFrom: String? = null, voice: Boolean = false): Msg? {
+        if (busy) return null
+        messages.lastOrNull()?.suggestions?.clear()
         busy = true; banner = null
         val ctx = pendingContext; pendingContext = null
         if (editFrom != null) { val i = messages.indexOfFirst { it.id == editFrom }; if (i >= 0) while (messages.size > i) messages.removeAt(messages.size - 1) }
         if (regenerate != null) { val i = messages.indexOfFirst { it.id == regenerate }; if (i >= 0) while (messages.size > i) messages.removeAt(messages.size - 1) }
         if (regenerate == null) messages += Msg(null, "user", text).also { it.attachments = attachments; it.page = ctx?.second }
-        val answer = Msg(null, "assistant").also { it.streaming = true }
+        val answer = Msg(null, "assistant").also { it.streaming = true; it.voice = voice }
         messages += answer
         job = scope.launch {
             try {
                 val tid = threadId ?: Api.newThread().getString("id").also { threadId = it; Store.lastThread = it }
                 val body = JSONObject().put("text", text)
                     .put("client", JSONObject().put("tz", TimeZone.getDefault().id).put("country", country()).put("inCairn", false))
+                if (voice) body.put("voice", true)
                 if (regenerate != null) body.put("regenerate", regenerate)
                 if (editFrom != null) body.put("editFrom", editFrom)
                 if (ctx != null) body.put("contextId", ctx.first)
@@ -153,6 +161,7 @@ object Chat {
                 loadThreads()
             }
         }
+        return answer
     }
 
     private fun handle(ev: JSONObject, a: Msg) {
@@ -170,6 +179,7 @@ object Chat {
             "file" -> ev.optJSONObject("file")?.let { a.files += fileRef(it) }
             "files" -> { a.id = ev.optString("messageId").ifBlank { a.id }; a.files.clear(); ev.optJSONArray("files").objs().forEach { a.files += fileRef(it) } }
             "image" -> ev.optJSONObject("image")?.let { a.images += img(it) }
+            "suggestions" -> { a.suggestions.clear(); ev.optJSONArray("items")?.let { arr -> for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let { a.suggestions += it } } }
             "title" -> title = ev.optString("title").ifBlank { title }
             "error" -> a.error = ev.optString("message").ifBlank { "Something went wrong" }
             "done" -> { ev.optString("messageId").ifBlank { null }?.let { a.id = it }; a.streaming = false }

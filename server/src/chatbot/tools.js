@@ -4,6 +4,7 @@ import { config } from '../config.js';
 import { webSearch, news, weather, market, readPage, hostOf, TOPICS } from './live.js';
 import { normalizeSpec, FORMATS } from './files.js';
 import { putBlob, rid, remember, forget } from './store.js';
+import { findImages } from './images.js';
 
 const fn = (name, description, properties, required = []) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } });
 const S = (description, extra = {}) => ({ type: 'string', description, ...extra });
@@ -16,7 +17,10 @@ export const TOOL_DEFS = [
   fn('read_url', 'Open a web page or PDF and read its text. Use when the user shares a link or a search result needs a closer read.', { url: S('Full http(s) URL') }, ['url']),
   fn('weather', 'Live weather and a 4-day forecast for a place.', { location: S('City, optionally with state/country, e.g. "Kota, Rajasthan"') }, ['location']),
   fn('market', 'Live price of a stock, index, currency, commodity or cryptocurrency (e.g. "Reliance", "TCS", "Nifty 50", "Sensex", "AAPL", "bitcoin", "gold", "USD INR").', { query: S('Name or ticker') }, ['query']),
-  fn('generate_image', 'Create an image from a text description (illustrations, photos, logos, posters, wallpapers, art). Write a rich, specific English prompt: subject, setting, style, lighting, composition, colours.',
+  fn('find_images', 'Show real, ready-made high-quality photos. This is the DEFAULT for any image request ("image dikhao", "photo bhejo", "wallpaper", "image banao of a sunset", "show me the Taj Mahal", "pics of cats", "what does X look like"). Shows 1-8 photos in a grid with credits.',
+    { query: S('Short English search query for the photo, 1-6 words, e.g. "taj mahal sunrise", "cozy rainy window", "golden retriever puppy"'), count: { type: 'integer', description: 'How many photos, 1-8. Default 4; use 1 when the user wants "an image"/"ek photo".' },
+      orientation: S('Shape', { enum: ['landscape', 'portrait', 'square'] }), kind: S('"specific" for a real named thing (a place, landmark, famous person, building, species, product, artwork, event). "generic" for moods, scenes, aesthetics, wallpapers, food, nature, objects.', { enum: ['specific', 'generic'] }) }, ['query']),
+  fn('generate_image', 'Create a NEW image with AI. Use ONLY when the user explicitly wants an AI-made/original/imagined image, something that cannot exist as a real photo (fantasy, a custom logo, a poster with their own text, "me as an astronaut", a specific mix of things), or when find_images found nothing. Write a rich, specific English prompt: subject, setting, style, lighting, composition, colours.',
     { prompt: S('Detailed English image prompt'), aspect: S('Shape', { enum: ['square', 'portrait', 'landscape', 'wide'] }) }, ['prompt']),
   fn('create_artifact', 'Show something in the side panel the user can view, run, copy and download: a web page, app, game, interactive tool, chart, React component, SVG graphic, Mermaid diagram, long document or a substantial code file. Use it instead of pasting long code or long documents into the chat. To revise an artifact, call it again with the same title and the full new content.',
     { type: S('Kind of artifact', { enum: ['html', 'react', 'svg', 'mermaid', 'markdown', 'code'] }), title: S('Short title'), content: S('Complete content. html: a full self-contained page (inline CSS/JS; CDN scripts allowed). react: one component file with `export default function App()`; React, hooks and Tailwind classes are available, imports from "react" are fine. svg: a full <svg>. mermaid: diagram source. markdown: the document. code: the source file.'),
@@ -38,6 +42,7 @@ export const LABELS = {
   weather: (a) => `Getting live weather for ${String(a.location || '').slice(0, 40)}`,
   market: (a) => `Getting the live price of ${String(a.query || '').slice(0, 40)}`,
   generate_image: () => 'Creating an image',
+  find_images: (a) => `Finding photos of “${String(a.query || '').slice(0, 50)}”`,
   create_artifact: (a) => `Building “${String(a.title || 'artifact').slice(0, 60)}”`,
   remember: () => 'Saving to memory',
   forget: () => 'Updating memory',
@@ -78,6 +83,12 @@ export async function runTool(name, args, ctx) {
       return { result: { n: s.n, ...m }, ui: { card: { kind: 'market', ...m }, sources: [clean(s)] } };
     }
     case 'generate_image': return generateImage(args, ctx);
+    case 'find_images': {
+      const found = await findImages(args.query, { count: args.count, orientation: args.orientation, kind: args.kind });
+      if (!found.length) return generateImage({ prompt: `${args.query}, high quality professional photograph, natural light, sharp focus`, aspect: args.orientation || 'landscape' }, ctx);
+      const images = found.map(f => ({ id: rid('i_'), src: f.src, external: true, prompt: f.title, query: String(args.query).slice(0, 120), width: f.width, height: f.height, credit: f.credit, link: f.link, license: f.license, provider: f.provider, found: true }));
+      return { result: { ok: true, shown: images.length, photos: images.map(i => ({ title: String(i.prompt).slice(0, 80), credit: i.credit })), note: `${images.length} real photo(s) are now shown to the user in a grid with credits. Reply with ONE short, natural line about them (no links, no markdown images, no list of the photos). If they might want something different, offer it briefly (another style, or an AI-made version).` }, ui: { images } };
+    }
     case 'create_artifact': {
       const type = ['html', 'react', 'svg', 'mermaid', 'markdown', 'code'].includes(args.type) ? args.type : 'code';
       const content = String(args.content || '');

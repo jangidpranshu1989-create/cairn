@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -38,6 +39,7 @@ import java.util.Locale
 @Composable
 fun UserBubble(m: Msg) {
     val ctx = LocalContext.current
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         m.page?.let { p ->
@@ -57,8 +59,8 @@ fun UserBubble(m: Msg) {
         }
         if (m.content.isNotBlank()) Box {
             Text(m.content, color = C.text, style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)).background(C.surface2)
-                    .combinedClickable(onClick = {}, onLongClick = { menu = true }).padding(horizontal = 14.dp, vertical = 10.dp))
+                modifier = Modifier.padding(start = 48.dp).widthIn(max = 330.dp).clip(RoundedCornerShape(22.dp, 22.dp, 8.dp, 22.dp)).background(C.surface2)
+                    .combinedClickable(onClick = {}, onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); menu = true }).padding(horizontal = 16.dp, vertical = 11.dp))
             DropdownMenu(menu, { menu = false }, containerColor = C.surface2) {
                 DropdownMenuItem(text = { Text("Copy", color = C.text) }, leadingIcon = { Icon(Ic.Copy, null, tint = C.muted) }, onClick = { menu = false; copyText(ctx, m.content) })
                 if (m.id != null && !Chat.busy) DropdownMenuItem(text = { Text("Edit", color = C.text) }, leadingIcon = { Icon(Ic.Edit, null, tint = C.muted) }, onClick = { menu = false; Ui.editing = m.id; Ui.draft = m.content })
@@ -72,13 +74,14 @@ fun UserBubble(m: Msg) {
 fun AssistantMessage(m: Msg, isLast: Boolean) {
     val ctx = LocalContext.current
     val link: (String) -> Unit = { openLink(ctx, it) }
-    var viewing by remember { mutableStateOf<Img?>(null) }
+    var viewing by remember { mutableStateOf<Int?>(null) }
     Column(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 10.dp)) {
             val lift = if (m.streaming) rememberInfiniteTransition(label = "lift").animateFloat(0f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "l").value else 0f
             Logo(20.dp, lift = lift); Spacer(Modifier.width(8.dp))
-            Text("Cairn", color = C.text, style = MaterialTheme.typography.titleSmall)
-            if (m.streaming && m.content.isEmpty() && m.steps.none { it.state == "run" }) Text("  thinking", color = C.faint, fontSize = 12.sp)
+            Text("Cairn", color = C.text, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+            if (m.voice) { Spacer(Modifier.width(6.dp)); Icon(Ic.AudioLines, "Voice", Modifier.size(13.dp), tint = C.faint) }
+            if (m.streaming && m.content.isEmpty() && m.steps.none { it.state == "run" }) { Spacer(Modifier.width(10.dp)); Shimmer("Thinking") }
         }
         if (m.steps.isNotEmpty()) Steps(m)
         if (m.sources.isNotEmpty()) LazyRow(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -94,14 +97,7 @@ fun AssistantMessage(m: Msg, isLast: Boolean) {
         }
         m.cards.forEach { LiveCard(it) }
         if (m.content.isNotBlank()) Markdown(m.content, m.sources, link)
-        if (m.images.isNotEmpty()) FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            m.images.forEach { im ->
-                val w = if (m.images.size == 1) 300.dp else 150.dp
-                NetImage(Api.abs(im.src), Modifier.width(w).aspectRatio(im.width.toFloat() / im.height.coerceAtLeast(1)).clip(RoundedCornerShape(16.dp)).background(C.surface2).clickable { viewing = im },
-                    placeholder = { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), color = C.agent, strokeWidth = 2.dp) } },
-                    failed = { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Image couldn't load", color = C.faint, fontSize = 12.sp) } })
-            }
-        }
+        if (m.images.isNotEmpty()) ImageGrid(m.images) { viewing = it }
         m.arts.forEach { a -> ArtCard(a) }
         m.files.forEach { f ->
             val ready = m.id != null
@@ -125,15 +121,77 @@ fun AssistantMessage(m: Msg, isLast: Boolean) {
                 if (isLast && !Chat.busy) Text("Retry", color = C.agent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.clickable { retry(m) }.padding(6.dp))
             }
         }
-        if (!m.streaming && (m.content.isNotBlank() || m.images.isNotEmpty())) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Act(Ic.Copy, "Copy") { copyText(ctx, m.content); toast("Copied") }
+        if (!m.streaming && (m.content.isNotBlank() || m.images.isNotEmpty())) Row(Modifier.padding(top = 4.dp).offset(x = (-8).dp), verticalAlignment = Alignment.CenterVertically) {
+            var copied by remember { mutableStateOf(false) }
+            LaunchedEffect(copied) { if (copied) { kotlinx.coroutines.delay(1500); copied = false } }
+            val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+            Act(if (copied) Ic.Check else Ic.Copy, "Copy") { copyText(ctx, m.content); copied = true; haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
             val key = m.id ?: m.hashCode().toString()
             Act(if (Speaker.speakingId == key) Ic.Stop else Ic.Volume, "Read aloud") { Speaker.toggle(key, m.content) }
             if (isLast && !Chat.busy) Act(Ic.Refresh, "Regenerate") { retry(m) }
             Act(Ic.Share, "Share") { shareText(ctx, m.content + m.sources.joinToString("") { "\n[${it.n}] ${it.url}" }) }
         }
+        if (isLast && !m.streaming && !Chat.busy && m.suggestions.isNotEmpty()) Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            m.suggestions.forEachIndexed { i, sg ->
+                val shown = remember(sg) { androidx.compose.animation.core.Animatable(0f) }
+                LaunchedEffect(sg) { kotlinx.coroutines.delay(60L * i); shown.animateTo(1f, tween(260)) }
+                Row(Modifier.graphicsLayer { alpha = shown.value; translationY = (1f - shown.value) * 14f }
+                    .clip(RoundedCornerShape(16.dp)).border(1.dp, C.line2, RoundedCornerShape(16.dp)).clickable { Chat.send(sg) }.padding(start = 12.dp, end = 14.dp, top = 9.dp, bottom = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Ic.CornerDownRight, null, Modifier.size(14.dp), tint = C.faint); Spacer(Modifier.width(8.dp))
+                    Text(sg, color = C.text, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
     }
-    viewing?.let { im -> ImageViewer(im) { viewing = null } }
+    viewing?.let { i -> ImageViewer(m.images.toList(), i) { viewing = null } }
+}
+
+/** Animated "Thinking" label: a soft highlight sweeps across the text. */
+@Composable
+fun Shimmer(text: String) {
+    val x = rememberInfiniteTransition(label = "sh").animateFloat(-1f, 2f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "x").value
+    val brush = androidx.compose.ui.graphics.Brush.linearGradient(listOf(C.faint, C.text, C.faint),
+        start = androidx.compose.ui.geometry.Offset(x * 220f - 120f, 0f), end = androidx.compose.ui.geometry.Offset(x * 220f + 120f, 0f))
+    Text(text, style = MaterialTheme.typography.bodyMedium.copy(brush = brush, fontWeight = FontWeight.Medium))
+}
+
+/** Photos and images: one large, or a tidy grid. Real photos carry a small credit. */
+@Composable
+private fun ImageGrid(images: List<Img>, onOpen: (Int) -> Unit) {
+    val r = RoundedCornerShape(18.dp)
+    @Composable fun Tile(i: Int, mod: Modifier) {
+        val im = images[i]
+        Box(mod.clip(RoundedCornerShape(14.dp)).background(C.surface2).clickable { onOpen(i) }) {
+            NetImage(Api.abs(im.src), Modifier.fillMaxSize(),
+                placeholder = { ShimmerBox() },
+                failed = { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Ic.Image, "Image couldn't load", Modifier.size(22.dp), tint = C.faint) } })
+            if (im.found && im.credit.isNotBlank()) Text(im.credit, color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp, fontWeight = FontWeight.Medium),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color.Transparent, androidx.compose.ui.graphics.Color.Black.copy(alpha = .55f))))
+                    .padding(start = 10.dp, end = 10.dp, top = 14.dp, bottom = 7.dp))
+        }
+    }
+    Column(Modifier.padding(top = 12.dp).fillMaxWidth().clip(r), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        when (images.size) {
+            1 -> { val im = images[0]; Tile(0, Modifier.fillMaxWidth().aspectRatio((im.width.toFloat() / im.height).coerceIn(0.7f, 1.8f))) }
+            2 -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Tile(0, Modifier.weight(1f).aspectRatio(0.8f)); Tile(1, Modifier.weight(1f).aspectRatio(0.8f)) }
+            3 -> Row(Modifier.height(260.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Tile(0, Modifier.weight(1.4f).fillMaxHeight())
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) { Tile(1, Modifier.weight(1f).fillMaxWidth()); Tile(2, Modifier.weight(1f).fillMaxWidth()) }
+            }
+            else -> images.indices.chunked(2).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { row.forEach { Tile(it, Modifier.weight(1f).aspectRatio(1f)) }; if (row.size == 1) Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+@Composable
+fun ShimmerBox(modifier: Modifier = Modifier.fillMaxSize()) {
+    val a = rememberInfiniteTransition(label = "sb").animateFloat(.35f, .8f, infiniteRepeatable(tween(850), RepeatMode.Reverse), label = "a").value
+    Box(modifier.background(C.surface3.copy(alpha = a)))
 }
 
 private fun retry(m: Msg) {
@@ -240,18 +298,32 @@ private fun LiveCard(c: JSONObject) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ImageViewer(im: Img, onDismiss: () -> Unit) {
+private fun ImageViewer(images: List<Img>, start: Int, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
-    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
+    val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = start) { images.size }
+    val white = androidx.compose.ui.graphics.Color.White
+    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
-            NetImage(Api.abs(im.src), Modifier.fillMaxSize().align(Alignment.Center), scale = ContentScale.Fit)
-            Row(Modifier.align(Alignment.TopEnd).systemBarsPadding().padding(8.dp)) {
-                IconButton(onClick = { download(ctx, Api.abs(im.src), "cairn-image-${im.id.ifBlank { System.currentTimeMillis().toString() }}.png", "image/png") }) { Icon(Ic.Download, "Save", tint = androidx.compose.ui.graphics.Color.White) }
-                IconButton(onClick = onDismiss) { Icon(Ic.Close, "Close", tint = androidx.compose.ui.graphics.Color.White) }
+            androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize(), pageSpacing = 12.dp) { p ->
+                NetImage(Api.abs(images[p].src), Modifier.fillMaxSize(), scale = ContentScale.Fit,
+                    placeholder = { CircularProgressIndicator(Modifier.size(26.dp), color = white.copy(alpha = .7f), strokeWidth = 2.dp) })
             }
-            if (im.prompt.isNotBlank()) Text(im.prompt, color = androidx.compose.ui.graphics.Color.White.copy(alpha = .8f), fontSize = 13.sp,
-                modifier = Modifier.align(Alignment.BottomCenter).systemBarsPadding().padding(16.dp))
+            val im = images[pager.currentPage]
+            Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color.Black.copy(alpha = .6f), androidx.compose.ui.graphics.Color.Transparent)))
+                .systemBarsPadding().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onDismiss) { Icon(Ic.Close, "Close", tint = white) }
+                Text(if (images.size > 1) "${pager.currentPage + 1} / ${images.size}" else "", color = white.copy(alpha = .8f), style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                if (im.link.isNotBlank()) IconButton(onClick = { openLink(ctx, im.link) }) { Icon(Ic.OpenInNew, "Open source", tint = white) }
+                IconButton(onClick = { download(ctx, Api.abs(im.src), "cairn-image-${im.id.ifBlank { System.currentTimeMillis().toString() }}.jpg", if (im.found) "image/jpeg" else "image/png") }) { Icon(Ic.Download, "Save", tint = white) }
+            }
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color.Transparent, androidx.compose.ui.graphics.Color.Black.copy(alpha = .7f))))
+                .systemBarsPadding().padding(horizontal = 20.dp, vertical = 16.dp)) {
+                if (im.prompt.isNotBlank()) Text(im.prompt, color = white, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                val meta = listOf(im.credit, im.license).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { if (!im.found) "Made with AI by Cairn" else "" }
+                if (meta.isNotBlank()) Text(meta, color = white.copy(alpha = .6f), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+            }
         }
     }
 }

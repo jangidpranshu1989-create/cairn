@@ -34,6 +34,10 @@ services:
       # Optional: Cairn Chat image generation (keyless Pollinations is used when unset)
       - key: POLLINATIONS_API_KEY
         sync: false
+      - key: PEXELS_API_KEY
+        sync: false
+      - key: UNSPLASH_ACCESS_KEY
+        sync: false
       - key: GEMINI_IMAGE_MODEL
         sync: false
       - key: TURSO_DATABASE_URL

@@ -52,6 +52,10 @@ export const config = {
   corsOrigins: (process.env.CORS_ORIGINS || (isProd ? (process.env.PUBLIC_URL || '') : '*')).split(',').map(s => s.trim()).filter(Boolean),
   // AI providers
   groqKey: process.env.GROQ_API_KEY || '',
+  // ElevenLabs: natural real-time voice for Cairn Chat (text-to-speech, and speech-to-text when there is no Groq key).
+  elevenKey: process.env.ELEVENLABS_API_KEY || '',
+  elevenVoice: process.env.ELEVENLABS_VOICE_ID || 'nPczCjzI2devNBz1zQrb',
+  elevenModel: process.env.ELEVENLABS_MODEL || 'eleven_flash_v2_5',
   nvidiaKey: process.env.NVIDIA_API_KEY || '',
   freeFallback: process.env.AI_FREE_FALLBACK !== '0',
   freeModel: process.env.AI_FREE_MODEL || 'default',

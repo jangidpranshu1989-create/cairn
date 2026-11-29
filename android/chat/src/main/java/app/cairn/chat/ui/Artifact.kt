@@ -47,6 +47,7 @@ fun ArtifactViewer(start: Art, onDismiss: () -> Unit, onFix: (Art, String) -> Un
     var tab by remember(start) { mutableStateOf(if (cur.type in RUNNABLE || cur.type == "markdown") 0 else 1) }
     var error by remember(cur) { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
+    var reload by remember { mutableIntStateOf(0) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         BackHandler { onDismiss() }
         Column(Modifier.fillMaxSize().background(C.bg).systemBarsPadding()) {
@@ -59,6 +60,7 @@ fun ArtifactViewer(start: Art, onDismiss: () -> Unit, onFix: (Art, String) -> Un
                 if (versions.size > 1) {
                     IconButton(onClick = { versions.getOrNull(versions.indexOf(cur) - 1)?.let { cur = it } }, enabled = versions.indexOf(cur) > 0) { Icon(Ic.ArrowBack, "Older version", tint = C.muted) }
                 }
+                if (tab == 0 && cur.type in RUNNABLE) IconButton(onClick = { error = null; reload++ }) { Icon(Ic.Refresh, "Reload preview", tint = C.muted) }
                 IconButton(onClick = { copyText(ctx, cur.content) }) { Icon(Ic.Copy, "Copy", tint = C.muted) }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Ic.MoreVert, "More", tint = C.muted) }
@@ -85,9 +87,9 @@ fun ArtifactViewer(start: Art, onDismiss: () -> Unit, onFix: (Art, String) -> Un
             }
             Box(Modifier.fillMaxSize().padding(top = 6.dp)) {
                 when {
-                    tab == 1 || cur.type == "code" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) { CodeBlock(if (cur.type == "code") cur.language else artExt(cur), cur.content) }
+                    tab == 1 || cur.type == "code" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) { CodeBlock(if (cur.type == "code") cur.language else artExt(cur), cur.content, preview = false) }
                     cur.type == "markdown" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { Markdown(cur.content, emptyList(), { openLink(ctx, it) }) }
-                    else -> key(cur.id, cur.version) { Sandbox(cur) { error = it } }
+                    else -> key(cur.id, cur.version, reload) { Sandbox(cur) { error = it } }
                 }
             }
         }

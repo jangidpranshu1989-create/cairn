@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.cairn.chat.data.Source
+import app.cairn.chat.data.Art
+import app.cairn.chat.data.Chat
 
 /** Markdown for answers: headings, lists, tables, code with copy, quotes, callouts, maths and [n] source chips. */
 sealed class MdBlock {
@@ -275,7 +277,7 @@ fun highlight(code: String, lang: String, kw: Color, str: Color, num: Color, com
 }
 
 @Composable
-fun CodeBlock(lang: String, code: String, maxHeight: Boolean = false) {
+fun CodeBlock(lang: String, code: String, maxHeight: Boolean = false, preview: Boolean = true) {
     val ctx = LocalContext.current
     val dark = C.dark
     val kw = if (dark) Color(0xFFC792EA) else Color(0xFF7A3E9D); val str = if (dark) Color(0xFFA5D6A7) else Color(0xFF2E7D32)
@@ -284,10 +286,18 @@ fun CodeBlock(lang: String, code: String, maxHeight: Boolean = false) {
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { kotlinx.coroutines.delay(1600); copied = false } }
     val shape = RoundedCornerShape(14.dp)
-    Column(Modifier.fillMaxWidth().clip(shape).background(if (dark) Color(0xFF151517) else Color(0xFFF4F3F0)).border(1.dp, C.line, shape)) {
+    Column(Modifier.fillMaxWidth().clip(shape).background(if (dark) Color(0xFF111215) else Color(0xFFF3F4F6)).border(1.dp, C.line, shape)) {
         Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp).height(38.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Ic.Code, null, Modifier.size(14.dp), tint = C.faint); Spacer(Modifier.width(8.dp))
             Text(lang.ifBlank { "code" }, color = C.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            // Web code (HTML, SVG, React) can run right here, like an artifact.
+            val runType = if (preview) previewType(lang, code) else null
+            if (runType != null) Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                Chat.openArt = Art("inline_" + code.hashCode().toUInt().toString(16), 1, runType, previewTitle(code, runType), if (runType == "react") "jsx" else runType, code)
+            }.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Ic.Eye, null, Modifier.size(14.dp), tint = C.agent); Spacer(Modifier.width(6.dp))
+                Text("Preview", color = C.agent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
             Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable { copyText(ctx, code); copied = true }.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (copied) Ic.Check else Ic.Copy, null, Modifier.size(14.dp), tint = if (copied) C.ok else C.muted); Spacer(Modifier.width(6.dp))
                 Text(if (copied) "Copied" else "Copy", color = if (copied) C.ok else C.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -299,3 +309,19 @@ fun CodeBlock(lang: String, code: String, maxHeight: Boolean = false) {
         }
     }
 }
+
+/** Which artifact type a fenced block can be previewed as, or null when it isn't runnable on its own. */
+fun previewType(lang: String, code: String): String? {
+    val l = lang.lowercase().trim()
+    return when {
+        l in setOf("html", "htm") || (l.isBlank() && Regex("(?i)<!doctype html|<html").containsMatchIn(code)) -> "html"
+        (l == "svg" || l == "xml") && code.contains("<svg", ignoreCase = true) -> "svg"
+        l in setOf("jsx", "tsx", "react") && Regex("return\\s*\\(?\\s*<").containsMatchIn(code) -> "react"
+        l == "mermaid" -> "mermaid"
+        else -> null
+    }
+}
+
+private fun previewTitle(code: String, type: String): String =
+    Regex("(?i)<title>([^<]{2,80})</title>").find(code)?.groupValues?.get(1)?.trim()
+        ?: when (type) { "svg" -> "SVG preview"; "react" -> "React preview"; "mermaid" -> "Diagram"; else -> "Web preview" }

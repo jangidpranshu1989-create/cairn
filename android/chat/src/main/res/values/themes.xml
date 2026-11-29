@@ -6,7 +6,7 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorAccent">@color/ink</item>
     </style>
-    <color name="bg">#1C1C1F</color>
-    <color name="ink">#EEEDEA</color>
-    <color name="agent">#D9C3A0</color>
+    <color name="bg">#0C0D10</color>
+    <color name="ink">#EDEFF2</color>
+    <color name="agent">#4C8DFF</color>
 </resources>

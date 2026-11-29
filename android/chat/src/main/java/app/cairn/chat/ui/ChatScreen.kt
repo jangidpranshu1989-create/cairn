@@ -193,75 +193,40 @@ private fun group(list: List<ThreadInfo>): List<Pair<String, List<ThreadInfo>>> 
 }
 
 // ---------------------------------------------------------------- Home
-private data class Idea(val icon: androidx.compose.ui.graphics.vector.ImageVector, val title: String, val sub: String, val prompt: String)
+private data class Idea(val icon: androidx.compose.ui.graphics.vector.ImageVector, val title: String, val prompt: String)
 
+/** A quiet, focused start: the mark, a greeting and four starting points. Nothing animated, nothing to scroll past. */
 @Composable
 private fun Home() {
-    val ctx = LocalContext.current
     val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-    val hello = when (h) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; in 17..21 -> "Good evening"; else -> "Up late" }
+    val hello = when (h) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; in 17..21 -> "Good evening"; else -> "Working late" }
     val name = if (Store.signedIn) Store.firstName() else ""
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
-        Column(Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Orb(Modifier.size(92.dp).clip(CircleShape).clickable { Ui.act.startLive() }, mode = OrbMode.Idle, halo = false)
-            Spacer(Modifier.height(20.dp))
-            Text(if (name.isNotBlank()) "$hello, $name" else hello, style = MaterialTheme.typography.headlineMedium.copy(brush = C.auroraH), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            Text("What's on your mind today?", color = C.muted, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp))
-            Row(Modifier.padding(top = 16.dp).clip(RoundedCornerShape(50)).background(C.surface).border(1.dp, C.aurora, RoundedCornerShape(50)).clickable { Ui.act.startLive() }
-                .padding(start = 12.dp, end = 16.dp, top = 9.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Ic.AudioLines, null, Modifier.size(16.dp), tint = C.agent); Spacer(Modifier.width(8.dp))
-                Text("Talk with Cairn Live", color = C.text, style = MaterialTheme.typography.labelMedium)
-            }
-        }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.Center) {
+        Spacer(Modifier.height(36.dp))
+        Logo(36.dp)
+        Spacer(Modifier.height(22.dp))
+        Text(if (name.isNotBlank()) "$hello, $name" else hello, color = C.text, style = MaterialTheme.typography.headlineMedium)
+        Text("What are we working on today?", color = C.muted, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp))
+        Spacer(Modifier.height(28.dp))
         val ideas = listOf(
-            Idea(Ic.Newspaper, "Today's news", "Top stories in India", "Aaj ki top news kya hai?"),
-            Idea(Ic.Images, "Show photos", "Beautiful real pictures", "Show me beautiful photos of Ladakh"),
-            Idea(Ic.Code, "Build an app", "Live, runnable preview", "Build a beautiful to-do app with dark mode"),
-            Idea(Ic.FileText, "Make a PDF", "Plans, notes, resumes", "Make a one-page PDF study plan for learning Python in 30 days"),
-            Idea(Ic.TrendingUp, "Markets", "Nifty, Sensex, crypto", "Nifty 50 aur Sensex abhi kaise chal rahe hain?"),
-            Idea(Ic.Lightbulb, "Explain simply", "Any topic, like a friend", "Explain black holes to me like a friend would"),
+            Idea(Ic.Code, "Build an app", "Build a clean, modern to-do app with dark mode, categories and local storage"),
+            Idea(Ic.Globe, "Design a landing page", "Create a premium landing page for a fitness coaching brand"),
+            Idea(Ic.FileText, "Write a document", "Make a one-page PDF study plan for learning Python in 30 days"),
+            Idea(Ic.Lightbulb, "Explain a concept", "Explain how neural networks learn, simply and clearly"),
         )
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val tints = listOf(C.g3, C.g2, C.g1, C.err, C.ok, C.warn)
-            ideas.chunked(2).forEachIndexed { ri, row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEachIndexed { ci, it2 -> val tint = tints[(ri * 2 + ci) % tints.size]
-                        Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(C.surface).border(1.dp, C.line, RoundedCornerShape(18.dp)).clickable { Chat.send(it2.prompt) }.padding(14.dp)) {
-                            Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(tint.copy(alpha = .15f)), contentAlignment = Alignment.Center) { Icon(it2.icon, null, Modifier.size(16.dp), tint = tint) }
-                            Spacer(Modifier.height(12.dp))
-                            Text(it2.title, color = C.text, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(it2.sub, color = C.faint, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
-                        }
-                    }
-                }
-            }
-        }
-        if (Chat.live.isNotEmpty()) {
-            Row(Modifier.padding(start = 20.dp, top = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                val pulse = rememberInfiniteTransition(label = "live").animateFloat(.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "p").value
-                Box(Modifier.size(7.dp).clip(CircleShape).background(C.err.copy(alpha = pulse))); Spacer(Modifier.width(8.dp))
-                Text("HAPPENING NOW", color = C.muted, style = MaterialTheme.typography.labelSmall)
-            }
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(Chat.live.toList()) { n ->
-                    Column(Modifier.width(236.dp).height(128.dp).clip(RoundedCornerShape(18.dp)).background(C.surface).border(1.dp, C.line, RoundedCornerShape(18.dp))
-                        .clickable { Chat.send("What's the latest on: ${n.optString("title")}") }.padding(14.dp)) {
-                        Text(n.optString("topic").replace("top", "Top story").replaceFirstChar { it.uppercase() }, color = C.agent, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp))
-                        Spacer(Modifier.height(6.dp))
-                        Text(n.optString("title"), color = C.text, style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Text(n.optString("source"), color = C.faint, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.surface).border(1.dp, C.line, RoundedCornerShape(16.dp))) {
+            ideas.forEachIndexed { i, it2 ->
+                if (i > 0) HorizontalDivider(color = C.line, modifier = Modifier.padding(start = 52.dp))
+                Row(Modifier.fillMaxWidth().clickable { Chat.send(it2.prompt) }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(it2.icon, null, Modifier.size(18.dp), tint = C.agent)
+                    Spacer(Modifier.width(18.dp))
+                    Text(it2.title, color = C.text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(Ic.ChevronRight, null, Modifier.size(16.dp), tint = C.faint)
                 }
             }
         }
         if (Store.mode == Mode.GUEST) Text("You're chatting as a guest. Sign in from Settings to keep chats across devices.", color = C.faint, style = MaterialTheme.typography.bodySmall,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 20.dp).clickable { Ui.settings = true })
-        if (!browserInstalled(ctx)) Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.agentSoft).clickable {
-            openLink(ctx, "https://github.com/jangidpranshu1989-create/cairn/releases/latest/download/Cairn-Android.apk")
-        }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Ic.Compass, null, Modifier.size(18.dp), tint = C.agent); Spacer(Modifier.width(10.dp))
-            Text("Get the Cairn browser to ask Cairn Chat about any page you're reading", color = C.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        }
+            modifier = Modifier.fillMaxWidth().padding(top = 18.dp).clickable { Ui.settings = true })
     }
 }
 
@@ -362,7 +327,7 @@ private fun AttachSheet(onDismiss: () -> Unit) {
             }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.surface2).clickable { go { Ui.act.startLive() } }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Orb(Modifier.size(40.dp), mode = OrbMode.Idle, halo = false)
+                Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(C.agentSoft), contentAlignment = Alignment.Center) { Icon(Ic.AudioLines, null, Modifier.size(19.dp), tint = C.agent) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Talk with Cairn Live", color = C.text, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))

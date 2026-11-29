@@ -82,7 +82,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Remember things about me", color = C.text)
-                            Text("Cairn saves useful facts you share so later chats feel personal.", color = C.faint, fontSize = 12.sp)
+                            Text("Cairn picks up important details automatically (name, projects, preferences) and uses them in future chats.", color = C.faint, fontSize = 12.sp)
                         }
                         Switch(p.optBoolean("memory", true), { save("memory", it) }, colors = SwitchDefaults.colors(checkedTrackColor = C.agent))
                     }

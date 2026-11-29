@@ -34,8 +34,8 @@ import app.cairn.chat.R
 import app.cairn.chat.data.Store
 
 /**
- * Cairn "Aurora": deep ink surfaces with one signature gradient — violet → aqua → coral, like dusk over the Aravallis.
- * The gradient marks everything alive (send, the orb, Cairn working); everything else stays calm and neutral.
+ * Cairn "Carbon": graphite surfaces and one cobalt accent. Calm, sharp and focused, like a well-made tool.
+ * Blue marks everything alive (send, Cairn working, links); everything else stays neutral.
  */
 @Immutable
 data class Palette(
@@ -49,20 +49,20 @@ data class Palette(
 
 val DarkPalette = Palette(
     dark = true,
-    chrome = Color(0xFF0D0E13), bg = Color(0xFF101117), surface = Color(0xFF171922), surface2 = Color(0xFF1F222D), surface3 = Color(0xFF2A2E3B),
-    line = Color(0x14FFFFFF), line2 = Color(0x24FFFFFF), text = Color(0xFFF2F3F7), muted = Color(0xFFA6ABBC), faint = Color(0xFF6C7286),
-    accent = Color(0xFFF2F3F7), accentInk = Color(0xFF101117), agent = Color(0xFFA89BFF), agentSoft = Color(0x24A89BFF),
-    ok = Color(0xFF6EE7B7), err = Color(0xFFFF8A7A), warn = Color(0xFFFBCB6B), scrim = Color(0xB3070810), glass = Color(0xD9121319),
-    g1 = Color(0xFF8B7BFF), g2 = Color(0xFF45D4E8), g3 = Color(0xFFFF9E7D), bubble = Color(0xFF242838),
+    chrome = Color(0xFF0A0B0D), bg = Color(0xFF0C0D10), surface = Color(0xFF141518), surface2 = Color(0xFF1B1D21), surface3 = Color(0xFF26292E),
+    line = Color(0x14FFFFFF), line2 = Color(0x22FFFFFF), text = Color(0xFFEDEFF2), muted = Color(0xFF9BA1AB), faint = Color(0xFF646A74),
+    accent = Color(0xFFEDEFF2), accentInk = Color(0xFF0C0D10), agent = Color(0xFF4C8DFF), agentSoft = Color(0x224C8DFF),
+    ok = Color(0xFF4ADE80), err = Color(0xFFF87171), warn = Color(0xFFFBBF24), scrim = Color(0xB3050607), glass = Color(0xE60F1013),
+    g1 = Color(0xFF2F6BFF), g2 = Color(0xFF3D7BFF), g3 = Color(0xFF4C8DFF), bubble = Color(0xFF1E2126),
 )
 
 val LightPalette = Palette(
     dark = false,
-    chrome = Color(0xFFF3F3F8), bg = Color(0xFFFAFAFC), surface = Color(0xFFFFFFFF), surface2 = Color(0xFFF0F0F6), surface3 = Color(0xFFE3E4EE),
-    line = Color(0x12101030), line2 = Color(0x22101030), text = Color(0xFF14151C), muted = Color(0xFF575B6C), faint = Color(0xFF9599AA),
-    accent = Color(0xFF14151C), accentInk = Color(0xFFFFFFFF), agent = Color(0xFF5B47F5), agentSoft = Color(0x175B47F5),
-    ok = Color(0xFF15803D), err = Color(0xFFD9463A), warn = Color(0xFF9A6B00), scrim = Color(0x66000010), glass = Color(0xE6F7F7FB),
-    g1 = Color(0xFF6A55FF), g2 = Color(0xFF14B8D4), g3 = Color(0xFFFF7E5F), bubble = Color(0xFFEEEDFB),
+    chrome = Color(0xFFF4F5F7), bg = Color(0xFFFAFAFB), surface = Color(0xFFFFFFFF), surface2 = Color(0xFFF1F2F4), surface3 = Color(0xFFE4E6EA),
+    line = Color(0x14101318), line2 = Color(0x24101318), text = Color(0xFF111317), muted = Color(0xFF555B66), faint = Color(0xFF9298A2),
+    accent = Color(0xFF111317), accentInk = Color(0xFFFFFFFF), agent = Color(0xFF1D5FE0), agentSoft = Color(0x161D5FE0),
+    ok = Color(0xFF15803D), err = Color(0xFFDC2626), warn = Color(0xFFB45309), scrim = Color(0x66000000), glass = Color(0xE6F6F7F9),
+    g1 = Color(0xFF1D4ED8), g2 = Color(0xFF1F5AE6), g3 = Color(0xFF2563EB), bubble = Color(0xFFECEEF1),
 )
 
 /** Observable current palette; reading any colour from [C] subscribes the composable to theme changes. */
@@ -74,7 +74,7 @@ object C {
     val accent get() = p.accent; val accentInk get() = p.accentInk; val agent get() = p.agent; val agentSoft get() = p.agentSoft
     val ok get() = p.ok; val err get() = p.err; val warn get() = p.warn; val scrim get() = p.scrim; val glass get() = p.glass
     val g1 get() = p.g1; val g2 get() = p.g2; val g3 get() = p.g3; val bubble get() = p.bubble
-    /** The signature Aurora gradient (left → right). */
+    /** The accent fill (a near-solid cobalt gradient). Names kept from the old palette so call sites stay the same. */
     val aurora get() = androidx.compose.ui.graphics.Brush.linearGradient(listOf(p.g1, p.g2, p.g3))
     val auroraH get() = androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(p.g1, p.g2, p.g3))
 }
@@ -144,7 +144,7 @@ private val STONES = listOf(
 private val stonePaths by lazy { STONES.map { PathParser().parsePathString(it).toPath() } }
 
 /**
- * The Cairn mark: three balanced stones. The top stone carries the sandstone accent — it's the "agent" stone.
+ * The Cairn mark: three balanced stones. The top stone carries the cobalt accent — it's the "agent" stone.
  * [lift] (0..1) raises the top stone slightly; the agent uses it as a breathing animation while it works.
  */
 @Composable

@@ -27,6 +27,10 @@ services:
         value: "https://cairn-cloud-zzhe.onrender.com,https://jangidpranshu1989-create.github.io"
       - key: GROQ_API_KEY
         sync: false
+      - key: ELEVENLABS_API_KEY
+        sync: false
+      - key: ELEVENLABS_VOICE_ID
+        sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: NVIDIA_API_KEY

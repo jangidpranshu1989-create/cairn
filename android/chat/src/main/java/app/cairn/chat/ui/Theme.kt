@@ -34,8 +34,8 @@ import app.cairn.chat.R
 import app.cairn.chat.data.Store
 
 /**
- * Cairn's charcoal palette. Neutral, warm-grey surfaces; the single hue is "sandstone" — the colour of the top stone in the
- * Cairn mark — used only for the agent (what the AI is doing) so it always reads as "Cairn is acting".
+ * Cairn "Aurora": deep ink surfaces with one signature gradient — violet → aqua → coral, like dusk over the Aravallis.
+ * The gradient marks everything alive (send, the orb, Cairn working); everything else stays calm and neutral.
  */
 @Immutable
 data class Palette(
@@ -44,22 +44,25 @@ data class Palette(
     val line: Color, val line2: Color, val text: Color, val muted: Color, val faint: Color,
     val accent: Color, val accentInk: Color, val agent: Color, val agentSoft: Color,
     val ok: Color, val err: Color, val warn: Color, val scrim: Color, val glass: Color,
+    val g1: Color, val g2: Color, val g3: Color, val bubble: Color,
 )
 
 val DarkPalette = Palette(
     dark = true,
-    chrome = Color(0xFF161618), bg = Color(0xFF1C1C1F), surface = Color(0xFF232326), surface2 = Color(0xFF2B2B2F), surface3 = Color(0xFF36363B),
-    line = Color(0x12FFFFFF), line2 = Color(0x21FFFFFF), text = Color(0xFFEEEDEA), muted = Color(0xFFA7A6A1), faint = Color(0xFF716F6B),
-    accent = Color(0xFFEEEDEA), accentInk = Color(0xFF18181A), agent = Color(0xFFD9C3A0), agentSoft = Color(0x1FD9C3A0),
-    ok = Color(0xFF86C7A0), err = Color(0xFFE88A78), warn = Color(0xFFDDB673), scrim = Color(0xA60C0C0E), glass = Color(0xC71A1A1D),
+    chrome = Color(0xFF0D0E13), bg = Color(0xFF101117), surface = Color(0xFF171922), surface2 = Color(0xFF1F222D), surface3 = Color(0xFF2A2E3B),
+    line = Color(0x14FFFFFF), line2 = Color(0x24FFFFFF), text = Color(0xFFF2F3F7), muted = Color(0xFFA6ABBC), faint = Color(0xFF6C7286),
+    accent = Color(0xFFF2F3F7), accentInk = Color(0xFF101117), agent = Color(0xFFA89BFF), agentSoft = Color(0x24A89BFF),
+    ok = Color(0xFF6EE7B7), err = Color(0xFFFF8A7A), warn = Color(0xFFFBCB6B), scrim = Color(0xB3070810), glass = Color(0xD9121319),
+    g1 = Color(0xFF8B7BFF), g2 = Color(0xFF45D4E8), g3 = Color(0xFFFF9E7D), bubble = Color(0xFF242838),
 )
 
 val LightPalette = Palette(
     dark = false,
-    chrome = Color(0xFFF3F2EF), bg = Color(0xFFFAF9F7), surface = Color(0xFFFFFFFF), surface2 = Color(0xFFF0EFEC), surface3 = Color(0xFFE4E3DF),
-    line = Color(0x14000000), line2 = Color(0x24000000), text = Color(0xFF1B1B1D), muted = Color(0xFF5E5D59), faint = Color(0xFF999792),
-    accent = Color(0xFF1F1F22), accentInk = Color(0xFFFFFFFF), agent = Color(0xFF8A6838), agentSoft = Color(0x178A6838),
-    ok = Color(0xFF2F8456), err = Color(0xFFC0453A), warn = Color(0xFF8E6B12), scrim = Color(0x73000000), glass = Color(0xD9F6F5F2),
+    chrome = Color(0xFFF3F3F8), bg = Color(0xFFFAFAFC), surface = Color(0xFFFFFFFF), surface2 = Color(0xFFF0F0F6), surface3 = Color(0xFFE3E4EE),
+    line = Color(0x12101030), line2 = Color(0x22101030), text = Color(0xFF14151C), muted = Color(0xFF575B6C), faint = Color(0xFF9599AA),
+    accent = Color(0xFF14151C), accentInk = Color(0xFFFFFFFF), agent = Color(0xFF5B47F5), agentSoft = Color(0x175B47F5),
+    ok = Color(0xFF15803D), err = Color(0xFFD9463A), warn = Color(0xFF9A6B00), scrim = Color(0x66000010), glass = Color(0xE6F7F7FB),
+    g1 = Color(0xFF6A55FF), g2 = Color(0xFF14B8D4), g3 = Color(0xFFFF7E5F), bubble = Color(0xFFEEEDFB),
 )
 
 /** Observable current palette; reading any colour from [C] subscribes the composable to theme changes. */
@@ -70,6 +73,10 @@ object C {
     val line get() = p.line; val line2 get() = p.line2; val text get() = p.text; val muted get() = p.muted; val faint get() = p.faint
     val accent get() = p.accent; val accentInk get() = p.accentInk; val agent get() = p.agent; val agentSoft get() = p.agentSoft
     val ok get() = p.ok; val err get() = p.err; val warn get() = p.warn; val scrim get() = p.scrim; val glass get() = p.glass
+    val g1 get() = p.g1; val g2 get() = p.g2; val g3 get() = p.g3; val bubble get() = p.bubble
+    /** The signature Aurora gradient (left → right). */
+    val aurora get() = androidx.compose.ui.graphics.Brush.linearGradient(listOf(p.g1, p.g2, p.g3))
+    val auroraH get() = androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(p.g1, p.g2, p.g3))
 }
 
 /** Inter (SIL Open Font License, rsms.me/inter) — bundled, so the app never downloads fonts. Display cut for large titles. */

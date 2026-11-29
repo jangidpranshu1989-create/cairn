@@ -78,4 +78,11 @@ object Ic {
     val Square: ImageVector by lazy { lucide("Square", true, "M7.0 7.0h10.0a1.0 1.0 0 0 1 1.0 1.0v8.0a1.0 1.0 0 0 1 -1.0 1.0h-10.0a1.0 1.0 0 0 1 -1.0 -1.0v-8.0a1.0 1.0 0 0 1 1.0 -1.0Z") }
     val ThumbsUp: ImageVector by lazy { lucide("ThumbsUp", false, "M7 10v12", "M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z") }
     val Languages: ImageVector by lazy { lucide("Languages", false, "m5 8 6 6", "m4 14 6-6 2-3", "M2 5h12", "M7 2h1", "m22 22-5-10-5 10", "M14 18h6") }
+    val Music: ImageVector by lazy { lucide("Music", false, "M9 18V5l12-2v13", "M3 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z", "M15 16a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z") }
+    val Video: ImageVector by lazy { lucide("Video", false, "m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5", "M4 6h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z") }
+    val Archive: ImageVector by lazy { lucide("Archive", false, "M3 3h18a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z", "M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8", "M10 12h4") }
+    val Sheet: ImageVector by lazy { lucide("Sheet", false, "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z", "M3 9h18", "M3 15h18", "M9 9v12", "M15 9v12") }
+    val Presentation: ImageVector by lazy { lucide("Presentation", false, "M2 3h20", "M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3", "m7 21 5-5 5 5") }
+    val Trash: ImageVector by lazy { lucide("Trash", false, "M3 6h18", "M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6", "M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2") }
+    val Type: ImageVector by lazy { lucide("Type", false, "M4 7V4h16v3", "M9 20h6", "M12 4v16") }
 }

@@ -421,7 +421,7 @@
       }
     } catch (e) { return toast(e.message); }
     showHome(false);
-    const atts = opts.attachments || ready.map(a => (a.kind === 'image' ? { kind: 'image', id: a.id, name: a.name, src: a.src } : { kind: 'text', name: a.name, text: a.text }));
+    const atts = opts.attachments || ready.map(a => (a.kind === 'image' ? { kind: 'image', id: a.id, name: a.name, src: a.src } : { kind: 'text', name: a.name, text: a.text, note: a.note, fileKind: a.fileKind, size: a.size }));
     let uEl = null;
     if (!opts.regenerate) {
       uEl = userEl({ content: text || '', meta: { attachments: atts, page: S.ctx ? { title: S.ctx.title, url: S.ctx.url } : undefined } });
@@ -519,8 +519,9 @@
   $('attachBtn').onclick = () => $('fileIn').click();
   $('fileIn').onchange = (e) => { addFiles([...e.target.files]); e.target.value = ''; };
   async function addFiles(files) {
-    for (const f of files.slice(0, 6 - S.attachments.length)) {
-      if (f.size > 8 * 1024 * 1024) { toast(`${f.name} is over 8 MB`); continue; }
+    for (let f of files.slice(0, 6 - S.attachments.length)) {
+      if (f.size > 100 * 1024 * 1024) { toast(`${f.name} is over 100 MB`); continue; }
+      if (/^image\/(jpeg|png|webp)$/.test(f.type) && f.size > 1.5 * 1024 * 1024) f = await shrinkImage(f).catch(() => f);
       const a = { name: f.name, busy: true, kind: /^image\//.test(f.type) ? 'image' : 'text', preview: /^image\//.test(f.type) ? URL.createObjectURL(f) : '' };
       S.attachments.push(a); renderAttachments();
       try {
@@ -531,6 +532,15 @@
       } catch (err) { S.attachments.splice(S.attachments.indexOf(a), 1); toast(err.message); }
       renderAttachments();
     }
+  }
+  // Big photos are resized in the browser (longest side 2048 px) so they upload fast and stay sharp for the AI.
+  async function shrinkImage(f) {
+    const bmp = await createImageBitmap(f);
+    const k = Math.min(1, 2048 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const b = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.86));
+    return b ? new File([b], f.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : f;
   }
   input.addEventListener('paste', (e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
   let dragN = 0;

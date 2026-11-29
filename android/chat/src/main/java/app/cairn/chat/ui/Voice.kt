@@ -72,19 +72,60 @@ object Voice {
     private var streamDone = false
     private var utter = 0
     private var session = 0
+    /** Server speech-to-text is available: use the always-open [LiveMic] (hands-free, barge-in). Otherwise Android's recognizer. */
+    var server by mutableStateOf(false); private set
+    private var sttChecked: Boolean? = null
+    private var turn = 0
 
     private fun prefs() = ChatApp.instance.getSharedPreferences("voice", Context.MODE_PRIVATE)
 
     fun available(ctx: Context) = SpeechRecognizer.isRecognitionAvailable(ctx)
 
     fun start(ctx: Context) {
-        if (!available(ctx)) { toast("Voice recognition isn't available on this phone"); return }
         session++
+        val my = session
         hindi = prefs().getBoolean("hindi", hindi)
-        open = true; muted = false; error = null; heard = ""; reply = ""
+        open = true; muted = false; error = null; heard = ""; reply = ""; mode = OrbMode.Idle
         Speaker.stop()
         initTts(ctx.applicationContext)
-        listen()
+        Chat.scope.launch {
+            val ok = sttChecked ?: runCatching { app.cairn.chat.data.Api.status().optBoolean("voice") }.getOrDefault(false).also { sttChecked = it }
+            if (my != session || !open) return@launch
+            server = ok
+            if (ok) { LiveMic.paused = false; LiveMic.guarded = false; LiveMic.start(micEvents); listen() }
+            else if (available(ctx)) listen()
+            else { error = "Voice recognition isn't available on this phone"; mode = OrbMode.Idle }
+        }
+    }
+
+    private val micEvents = object : LiveMic.Events {
+        override fun level(l: Float) { if (open && mode == OrbMode.Listening) level = l }
+        override fun speechStart() {
+            if (!open || muted) return
+            // You started talking: if Cairn was speaking or thinking, stop it — your turn now.
+            if (mode == OrbMode.Speaking || mode == OrbMode.Thinking) interrupt()
+            turn++; heard = ""; mode = OrbMode.Listening; LiveMic.guarded = false
+        }
+        override fun utterance(wav: ByteArray) {
+            if (!open || muted) return
+            val my = ++turn
+            heard = "…"
+            Chat.scope.launch {
+                val said = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.cairn.chat.data.Api.stt(wav, if (hindi) "hi" else null) } }
+                    .onFailure { error = it.message?.take(80) ?: "Couldn't hear that"; main.postDelayed({ error = null }, 2500) }.getOrNull().orEmpty()
+                if (my != turn || !open) return@launch
+                if (said.isBlank()) { heard = ""; return@launch }
+                heard = said
+                ask(said)
+            }
+        }
+        override fun failed(msg: String) { error = msg; mode = OrbMode.Idle }
+    }
+
+    /** Stop Cairn mid-answer (you spoke over it or tapped the orb). */
+    private fun interrupt() {
+        watch?.cancel(); tts?.stop(); queued = 0
+        if (Chat.busy) Chat.stop()
     }
 
     fun end() {
@@ -92,6 +133,7 @@ object Voice {
         open = false
         watch?.cancel(); watch = null
         runCatching { sr?.cancel(); sr?.destroy() }; sr = null
+        LiveMic.stop()
         tts?.stop(); queued = 0
         if (Chat.busy && Chat.messages.lastOrNull()?.voice == true) Chat.stop()
         mode = OrbMode.Idle; level = 0f
@@ -99,11 +141,12 @@ object Voice {
 
     fun setLanguage(h: Boolean) {
         hindi = h; prefs().edit().putBoolean("hindi", h).apply()
-        if (mode == OrbMode.Listening) { runCatching { sr?.cancel() }; listen() }
+        if (mode == OrbMode.Listening && !server) { runCatching { sr?.cancel() }; listen() }
     }
 
     fun toggleMute() {
         muted = !muted
+        if (server) { LiveMic.paused = muted; if (muted) { if (mode == OrbMode.Listening) mode = OrbMode.Muted; level = 0f } else if (mode == OrbMode.Muted || mode == OrbMode.Idle) listen(); return }
         if (muted) { runCatching { sr?.cancel() }; if (mode == OrbMode.Listening) mode = OrbMode.Muted; level = 0f }
         else if (mode == OrbMode.Muted || mode == OrbMode.Idle) listen()
     }
@@ -111,9 +154,9 @@ object Voice {
     /** Orb tap: interrupt Cairn while it speaks or thinks; otherwise start listening. */
     fun tap() {
         when (mode) {
-            OrbMode.Speaking, OrbMode.Thinking -> { watch?.cancel(); tts?.stop(); queued = 0; if (Chat.busy) Chat.stop(); muted = false; listen() }
+            OrbMode.Speaking, OrbMode.Thinking -> { interrupt(); muted = false; LiveMic.paused = false; listen() }
             OrbMode.Muted, OrbMode.Idle -> { muted = false; listen() }
-            OrbMode.Listening -> runCatching { sr?.stopListening() }
+            OrbMode.Listening -> if (!server) runCatching { sr?.stopListening() }
         }
     }
 
@@ -123,6 +166,7 @@ object Voice {
         if (muted) { mode = OrbMode.Muted; return }
         heard = ""; error = null
         mode = OrbMode.Listening
+        if (server) { LiveMic.guarded = false; return }
         val ctx = ChatApp.instance
         val rec = sr ?: SpeechRecognizer.createSpeechRecognizer(ctx).also { sr = it; it.setRecognitionListener(listener) }
         val tag = if (hindi) "hi-IN" else "en-IN"
@@ -174,6 +218,7 @@ object Voice {
     // ---------------- Thinking + speaking ----------------
     private fun ask(text: String) {
         mode = OrbMode.Thinking; reply = ""
+        LiveMic.guarded = true
         if (Chat.busy) Chat.stop()
         val m = Chat.send(text, voice = true) ?: run { listen(); return }
         follow(m)
@@ -279,8 +324,11 @@ fun VoiceScreen() {
     val haptic = LocalHapticFeedback.current
     BackHandler { Voice.end() }
     DisposableEffect(Unit) { onDispose { if (Voice.open) Voice.end() } }
-    val bg = Brush.verticalGradient(listOf(Color(0xFF0A0A0C), Color(0xFF111116), Color(0xFF0A0A0C)))
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
+    val bg = Brush.verticalGradient(listOf(Color(0xFF07080D), Color(0xFF0D0F18), Color(0xFF07080D)))
     Box(Modifier.fillMaxSize().background(bg).clickable(remember { MutableInteractionSource() }, null) {}) {
+        AuroraGlow(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.55f), Voice.level, Voice.mode)
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             // Top bar
             Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -306,9 +354,9 @@ fun VoiceScreen() {
                 level = Voice.level, mode = Voice.mode)
             Spacer(Modifier.height(18.dp))
             AnimatedContent(Voice.error ?: when (Voice.mode) {
-                OrbMode.Listening -> if (Voice.heard.isBlank()) "Listening" else "Listening…"
+                OrbMode.Listening -> if (Voice.heard.isBlank()) (if (Voice.server) "Go ahead, I'm listening" else "Listening") else "Listening…"
                 OrbMode.Thinking -> "Thinking"
-                OrbMode.Speaking -> "Tap the orb to interrupt"
+                OrbMode.Speaking -> if (Voice.server) "Speak anytime to interrupt" else "Tap the orb to interrupt"
                 OrbMode.Muted -> "Mic is off"
                 OrbMode.Idle -> "Tap the orb to talk"
             }, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "status") { s ->
@@ -343,5 +391,35 @@ private fun RoundAction(icon: ImageVector, label: String, bg: Color, fg: Color, 
         }
         Spacer(Modifier.height(8.dp))
         Text(label, color = Color.White.copy(alpha = .6f), fontFamily = Inter, fontSize = 12.sp)
+    }
+}
+
+/** Gemini-Live-style light at the bottom of the call: aurora bands that drift, and rise with your voice or Cairn's. */
+@Composable
+fun AuroraGlow(modifier: Modifier, level: Float, mode: OrbMode) {
+    var time by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) { val t0 = withFrameNanos { it }; while (true) withFrameNanos { time = (it - t0) / 1e9f } }
+    val target = when (mode) {
+        OrbMode.Listening -> 0.35f + 0.65f * level
+        OrbMode.Speaking -> 0.55f + 0.25f * kotlin.math.abs(kotlin.math.sin(time * 5.2f))
+        OrbMode.Thinking -> 0.32f + 0.1f * kotlin.math.sin(time * 2.6f)
+        else -> 0.18f
+    }
+    val lvl by androidx.compose.animation.core.animateFloatAsState(target, androidx.compose.animation.core.spring(0.7f, 120f), label = "glow")
+    val cols = when (mode) {
+        OrbMode.Listening -> listOf(Color(0xFF45D4E8), Color(0xFF3B82F6), Color(0xFF8B7BFF))
+        OrbMode.Speaking -> listOf(Color(0xFFFF9E7D), Color(0xFF8B7BFF), Color(0xFFFFC08A))
+        OrbMode.Thinking -> listOf(Color(0xFF8B7BFF), Color(0xFFD06BFF), Color(0xFF45D4E8))
+        else -> listOf(Color(0xFF3A3F55), Color(0xFF2A2E3F), Color(0xFF3A3F55))
+    }
+    androidx.compose.foundation.Canvas(modifier) {
+        val w = size.width; val h = size.height
+        cols.forEachIndexed { i, c ->
+            val x = w * (0.2f + 0.3f * i) + kotlin.math.sin(time * (0.35f + i * 0.13f) + i * 2f) * w * 0.18f
+            val r = w * (0.55f + 0.1f * i) * (0.75f + 0.45f * lvl)
+            val y = h + r * 0.35f - h * 0.55f * lvl
+            drawCircle(Brush.radialGradient(listOf(c.copy(alpha = 0.55f * (0.35f + lvl)), c.copy(alpha = 0f)), androidx.compose.ui.geometry.Offset(x, y), r), r,
+                androidx.compose.ui.geometry.Offset(x, y), blendMode = androidx.compose.ui.graphics.BlendMode.Screen)
+        }
     }
 }

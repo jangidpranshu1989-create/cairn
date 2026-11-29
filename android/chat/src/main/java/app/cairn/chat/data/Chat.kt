@@ -21,7 +21,8 @@ data class Art(val id: String, val version: Int, val type: String, val title: St
 data class FileRef(val id: String, val name: String, val format: String, val label: String, val title: String)
 data class Img(val id: String, val src: String, val external: Boolean, val prompt: String, val width: Int, val height: Int,
                val credit: String = "", val link: String = "", val license: String = "", val found: Boolean = false)
-data class Attach(val kind: String, val name: String, val id: String? = null, val mime: String? = null, val text: String? = null, val local: android.net.Uri? = null)
+data class Attach(val kind: String, val name: String, val id: String? = null, val mime: String? = null, val text: String? = null, val local: android.net.Uri? = null,
+                  val fileKind: String = if (kind == "image") "image" else "file", val size: Long = -1, val note: String? = null, val duration: Int = 0)
 class Step(val id: String, val label: String, state: String) { var state by mutableStateOf(state); var error by mutableStateOf<String?>(null) }
 data class PageRef(val url: String, val title: String)
 data class ThreadInfo(val id: String, val title: String, val pinned: Boolean, val updatedAt: Long)
@@ -61,7 +62,8 @@ class Msg(id: String?, val role: String, content: String = "") {
             meta.optJSONArray("suggestions")?.let { a -> for (i in 0 until a.length()) a.optString(i).takeIf { it.isNotBlank() }?.let { m.suggestions += it } }
             m.voice = meta.optBoolean("voice")
             meta.optJSONArray("steps").objs().forEachIndexed { i, s -> m.steps += Step("s$i", s.optString("label"), "done") }
-            m.attachments = meta.optJSONArray("attachments").objs().map { Attach(it.optString("kind"), it.optString("name"), it.optString("id").ifBlank { null }, it.optString("mime").ifBlank { null }) }
+            m.attachments = meta.optJSONArray("attachments").objs().map { Attach(it.optString("kind"), it.optString("name"), it.optString("id").ifBlank { null }, it.optString("mime").ifBlank { null },
+                text = it.optString("text").ifBlank { null }, fileKind = it.optString("fileKind").ifBlank { if (it.optString("kind") == "image") "image" else "file" }, size = it.optLong("size", -1), duration = it.optInt("duration")) }
             meta.optJSONObject("page")?.let { p -> if (p.optString("url").isNotBlank()) m.page = PageRef(p.optString("url"), p.optString("title")) }
             return m
         }
@@ -141,7 +143,7 @@ object Chat {
                 if (editFrom != null) body.put("editFrom", editFrom)
                 if (ctx != null) body.put("contextId", ctx.first)
                 if (attachments.isNotEmpty()) body.put("attachments", JSONArray().apply {
-                    attachments.forEach { a -> put(if (a.kind == "image") JSONObject().put("kind", "image").put("id", a.id) else JSONObject().put("kind", "text").put("name", a.name).put("text", a.text)) }
+                    attachments.forEach { a -> put(if (a.kind == "image") JSONObject().put("kind", "image").put("id", a.id) else JSONObject().put("kind", "text").put("name", a.name).put("text", a.text ?: "").put("fileKind", a.fileKind).put("size", a.size).put("duration", a.duration).apply { a.note?.let { put("note", it) } }) }
                 })
                 // Plain links typed or shared on their own are read by the server ("page.url").
                 if (ctx == null && attachments.isEmpty()) Regex("^https?://\\S+$").find(text.trim())?.let { body.put("page", JSONObject().put("url", it.value)) }

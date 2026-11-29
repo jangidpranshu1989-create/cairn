@@ -9,11 +9,17 @@ import { requireAuth, issueTokens, publicUser } from '../auth.js';
 import { aiAuth, quota } from '../ai.js';
 import * as store from './store.js';
 import { runTurn } from './engine.js';
-import { render, pdfText } from './files.js';
+import { render } from './files.js';
+import { readUpload, speechToText, MAX_UPLOAD } from './uploads.js';
+import os from 'node:os';
+import fsp from 'node:fs/promises';
 import { readPage, trending, hostOf } from './live.js';
 
 export const chatbotRouter = express.Router();
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 1 } });
+// Uploads stream to a temp file (not RAM) so 100 MB files don't strain the server; they're deleted right after reading.
+const upload = multer({ dest: os.tmpdir(), limits: { fileSize: MAX_UPLOAD, files: 1 } });
+const sttUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024, files: 1 } });
+const tooBig = (mw, msg) => (req, res, next) => mw(req, res, (e) => (e ? res.status(e.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ error: e.code === 'LIMIT_FILE_SIZE' ? msg : 'Upload failed' }) : next()));
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
 // Who is chatting: a Cairn Account (with name) or an anonymous guest device token.
@@ -82,7 +88,9 @@ chatbotRouter.post('/threads/:id/messages', aiAuth, quota, async (req, res) => {
       if (a?.kind === 'image' && typeof a.id === 'string') {
         const blob = store.getBlob(a.id);
         if (blob && blob.user_id === req.user.id && blob.kind === 'upload') { store.claimBlob(req.user.id, a.id, t.id); attachments.push({ kind: 'image', id: a.id, name: blob.name, mime: blob.mime }); }
-      } else if (a?.kind === 'text') attachments.push({ kind: 'text', name: String(a.name || 'file').slice(0, 120), text: String(a.text || '').slice(0, 80_000) });
+      } else if (a?.kind === 'text') attachments.push({ kind: 'text', name: String(a.name || 'file').slice(0, 140), text: String(a.text || '').slice(0, 80_000),
+        ...(a.note ? { note: String(a.note).slice(0, 400) } : {}), ...(a.fileKind ? { fileKind: String(a.fileKind).slice(0, 20) } : {}),
+        ...(Number.isFinite(a.size) ? { size: Math.max(0, Math.round(a.size)) } : {}), ...(Number.isFinite(a.duration) ? { duration: Math.max(0, Math.round(a.duration)) } : {}) });
     }
     if (b.contextId) {
       const p = pages.get(String(b.contextId));
@@ -92,7 +100,7 @@ chatbotRouter.post('/threads/:id/messages', aiAuth, quota, async (req, res) => {
       catch (e) { return res.status(400).json({ error: `Couldn't open that link: ${String(e.message).slice(0, 120)}` }); }
     }
     if (!text.trim() && !attachments.length) return res.status(400).json({ error: 'Type a message' });
-    if (!text.trim()) text = attachments.some(a => a.kind === 'image') ? 'What is in this image?' : 'Please look at this file.';
+    if (!text.trim()) text = attachments.some(a => a.kind === 'image') ? 'What is in this image?' : attachments.length && attachments.every(a => a.fileKind === 'voice') ? (attachments[0].text || '(voice message)') : 'Please look at this file.';
     userMessageId = store.addMessage(t.id, req.user.id, 'user', text, { attachments: attachments.map(a => (a.kind === 'image' ? a : { ...a })), page: page ? { ...page, text: String(page.text || '').slice(0, 40_000) } : undefined });
   }
   // Images go to the vision model as data; only the current message's images are sent.
@@ -111,38 +119,34 @@ chatbotRouter.post('/threads/:id/messages', aiAuth, quota, async (req, res) => {
 });
 
 // ---------- Uploads ----------
-const TEXTY = /\.(txt|md|markdown|csv|tsv|json|xml|html?|css|js|jsx|ts|tsx|py|java|kt|c|cc|cpp|h|cs|go|rs|rb|php|swift|sql|yaml|yml|toml|ini|log|sh|bat|ps1|r|m|tex|srt|vtt)$/i;
-chatbotRouter.post('/upload', aiAuth, rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false }), upload.single('file'), async (req, res) => {
+// Any file up to 100 MB: images for vision; documents, slides, sheets, code and archives as text; audio/video transcribed.
+chatbotRouter.post('/upload', aiAuth, rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false }), tooBig(upload.single('file'), 'Files can be up to 100 MB'), async (req, res) => {
   const f = req.file; if (!f) return res.status(400).json({ error: 'No file' });
-  const name = String(f.originalname || 'file').slice(0, 120);
   try {
-    if (/^image\/(png|jpe?g|webp|gif)$/.test(f.mimetype)) {
-      if (f.size > 6 * 1024 * 1024) return res.status(413).json({ error: 'Images can be up to 6 MB' });
-      const id = store.putBlob(req.user.id, null, 'upload', f.mimetype, name, f.buffer);
-      return res.json({ kind: 'image', id, name, mime: f.mimetype, src: `blob/${id}` });
+    const r = await readUpload(f);
+    if (r.kind === 'image') {
+      const id = store.putBlob(req.user.id, null, 'upload', r.mime, r.name, r.data);
+      return res.json({ kind: 'image', id, name: r.name, mime: r.mime, size: r.size, src: `blob/${id}` });
     }
-    let text = '';
-    if (f.mimetype === 'application/pdf' || /\.pdf$/i.test(name)) text = await pdfText(f.buffer);
-    else if (/\.xlsx$/i.test(name)) {
-      const { default: ExcelJS } = await import('exceljs');
-      const wb = new ExcelJS.Workbook(); await wb.xlsx.load(f.buffer);
-      wb.eachSheet(ws => { text += `# Sheet: ${ws.name}\n`; ws.eachRow({ includeEmpty: false }, (row) => { if (text.length < 120_000) text += row.values.slice(1).map(v => (v && typeof v === 'object' ? (v.result ?? v.text ?? v.richText?.map(x => x.text).join('') ?? '') : v ?? '')).join(', ') + '\n'; }); });
-    } else if (/\.docx$/i.test(name)) text = await docxText(f.buffer);
-    else if (TEXTY.test(name) || /^text\//.test(f.mimetype) || /json|xml/.test(f.mimetype)) text = f.buffer.toString('utf8');
-    else return res.status(415).json({ error: 'Cairn can read images, PDFs, Word, Excel, text and code files' });
-    text = text.replace(/\u0000/g, '').trim();
-    if (!text) return res.status(422).json({ error: "This file doesn't have any readable text" });
-    res.json({ kind: 'text', name, size: f.size, text: text.slice(0, 80_000), truncated: text.length > 80_000 });
-  } catch (e) { console.warn('[chat] upload failed:', String(e.message).slice(0, 160)); res.status(422).json({ error: "Couldn't read this file" }); }
+    if (req.body?.voice === '1') r.fileKind = 'voice';
+    if (req.body?.duration) r.duration = Math.round(Number(req.body.duration)) || undefined;
+    res.json(r);
+  } catch (e) {
+    console.warn('[chat] upload failed:', String(e.message).slice(0, 160));
+    res.status(e.status === 413 ? 413 : 422).json({ error: e.status === 413 ? e.message : "Couldn't read this file" });
+  } finally { fsp.unlink(f.path).catch(() => {}); }
 });
-async function docxText(buf) {
-  // Word files are zip archives; the text lives in word/document.xml.
-  const { default: JSZip } = await import('jszip');
-  const zip = await JSZip.loadAsync(buf);
-  const xml = await zip.file('word/document.xml')?.async('string');
-  if (!xml) return '';
-  return xml.replace(/<w:tab\/>/g, '\t').replace(/<\/w:p>/g, '\n').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'");
-}
+
+// Cairn Live: one spoken turn (a short WAV/M4A clip) to text. Quiet or noisy clips come back as ''.
+chatbotRouter.post('/stt', aiAuth, rateLimit({ windowMs: 60_000, limit: 50, standardHeaders: true, legacyHeaders: false }), tooBig(sttUpload.single('audio'), 'Clip too long'), async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'audio required' });
+  if (!config.groqKey) return res.status(503).json({ error: 'Voice needs a Groq API key on the server', code: 'no_stt' });
+  try {
+    const lang = /^(en|hi)$/.test(req.body?.language) ? req.body.language : undefined;
+    const text = await speechToText(new Blob([req.file.buffer], { type: req.file.mimetype || 'audio/wav' }), req.file.originalname || 'turn.wav', { language: lang });
+    res.json({ text });
+  } catch (e) { console.warn('[chat] stt failed:', e.status || '', String(e.message).slice(0, 200)); res.status(502).json({ error: "Couldn't hear that. Try again." }); }
+});
 
 // Generated and uploaded images. The id is a 128-bit random capability, so <img> tags work without auth headers.
 chatbotRouter.get('/blob/:id', (req, res) => {

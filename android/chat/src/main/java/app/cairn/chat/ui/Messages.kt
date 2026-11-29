@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -50,16 +51,22 @@ fun UserBubble(m: Msg) {
         }
         if (m.attachments.isNotEmpty()) FlowRow(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             m.attachments.forEach { a ->
-                if (a.kind == "image" && a.id != null) NetImage(Api.abs("blob/${a.id}"), Modifier.size(96.dp).clip(RoundedCornerShape(14.dp)).background(C.surface2))
-                else Row(Modifier.clip(RoundedCornerShape(12.dp)).background(C.surface2).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Ic.FileText, null, Modifier.size(15.dp), tint = C.agent); Spacer(Modifier.width(6.dp))
-                    Text(a.name, color = C.text, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp))
+                if (a.kind == "image" && a.id != null) NetImage(Api.abs("blob/${a.id}"), Modifier.size(112.dp).clip(RoundedCornerShape(18.dp)).background(C.surface2))
+                else if (a.fileKind == "voice") VoiceChip(a.duration)
+                else Row(Modifier.clip(RoundedCornerShape(14.dp)).background(C.surface2).border(1.dp, C.line, RoundedCornerShape(14.dp)).padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val (ic, tint) = kindIcon(a.fileKind)
+                    Box(Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(tint.copy(alpha = .16f)), contentAlignment = Alignment.Center) { Icon(ic, null, Modifier.size(15.dp), tint = tint) }
+                    Spacer(Modifier.width(8.dp))
+                    Column {
+                        Text(a.name, color = C.text, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp))
+                        Text(listOf(kindLabel(a.fileKind, a.name), humanSize(a.size)).filter { it.isNotBlank() }.joinToString(" · "), color = C.faint, fontSize = 11.sp, maxLines = 1)
+                    }
                 }
             }
         }
         if (m.content.isNotBlank()) Box {
             Text(m.content, color = C.text, style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.padding(start = 48.dp).widthIn(max = 330.dp).clip(RoundedCornerShape(22.dp, 22.dp, 8.dp, 22.dp)).background(C.surface2)
+                modifier = Modifier.padding(start = 48.dp).widthIn(max = 330.dp).clip(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)).background(C.bubble)
                     .combinedClickable(onClick = {}, onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); menu = true }).padding(horizontal = 16.dp, vertical = 11.dp))
             DropdownMenu(menu, { menu = false }, containerColor = C.surface2) {
                 DropdownMenuItem(text = { Text("Copy", color = C.text) }, leadingIcon = { Icon(Ic.Copy, null, tint = C.muted) }, onClick = { menu = false; copyText(ctx, m.content) })
@@ -77,8 +84,11 @@ fun AssistantMessage(m: Msg, isLast: Boolean) {
     var viewing by remember { mutableStateOf<Int?>(null) }
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 10.dp)) {
-            val lift = if (m.streaming) rememberInfiniteTransition(label = "lift").animateFloat(0f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "l").value else 0f
-            Logo(20.dp, lift = lift); Spacer(Modifier.width(8.dp))
+            // While Cairn works, its mark becomes a tiny living orb.
+            androidx.compose.animation.Crossfade(m.streaming, label = "mark") { busy ->
+                if (busy) Orb(Modifier.size(22.dp), mode = if (m.content.isEmpty()) OrbMode.Thinking else OrbMode.Speaking, halo = false) else Logo(20.dp)
+            }
+            Spacer(Modifier.width(8.dp))
             Text("Cairn", color = C.text, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
             if (m.voice) { Spacer(Modifier.width(6.dp)); Icon(Ic.AudioLines, "Voice", Modifier.size(13.dp), tint = C.faint) }
             if (m.streaming && m.content.isEmpty() && m.steps.none { it.state == "run" }) { Spacer(Modifier.width(10.dp)); Shimmer("Thinking") }
@@ -96,7 +106,9 @@ fun AssistantMessage(m: Msg, isLast: Boolean) {
             }
         }
         m.cards.forEach { LiveCard(it) }
-        if (m.content.isNotBlank()) Markdown(m.content, m.sources, link)
+        if (m.streaming && m.content.isEmpty() && m.images.isEmpty() && m.arts.isEmpty()) ThinkingSkeleton()
+        if (m.content.isNotBlank()) Box(if (m.streaming) Modifier.animateContentSize(tween(160)) else Modifier) { Markdown(m.content, m.sources, link) }
+        if (m.streaming && m.content.isNotBlank()) TypingDots()
         if (m.images.isNotEmpty()) ImageGrid(m.images) { viewing = it }
         m.arts.forEach { a -> ArtCard(a) }
         m.files.forEach { f ->
@@ -325,5 +337,54 @@ private fun ImageViewer(images: List<Img>, start: Int, onDismiss: () -> Unit) {
                 if (meta.isNotBlank()) Text(meta, color = white.copy(alpha = .6f), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
             }
         }
+    }
+}
+
+/** Before the first words arrive: three soft lines with an aurora light sweeping across them. */
+@Composable
+fun ThinkingSkeleton() {
+    val x = rememberInfiniteTransition(label = "sk").animateFloat(-0.6f, 1.6f, infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing)), label = "x").value
+    val base = C.surface2
+    val cols = listOf(base, C.g1.copy(alpha = .55f), C.g2.copy(alpha = .55f), C.g3.copy(alpha = .45f), base)
+    Column(Modifier.padding(top = 2.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        listOf(0.94f, 0.82f, 0.56f).forEachIndexed { i, w ->
+            androidx.compose.foundation.Canvas(Modifier.fillMaxWidth(w).height(11.dp)) {
+                val shift = (x - i * 0.12f) * size.width * 1.6f
+                val brush = androidx.compose.ui.graphics.Brush.linearGradient(cols, start = androidx.compose.ui.geometry.Offset(shift - size.width * 0.8f, 0f), end = androidx.compose.ui.geometry.Offset(shift, 0f))
+                drawRoundRect(base, cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
+                drawRoundRect(brush, cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
+            }
+        }
+    }
+}
+
+/** While words stream in: three aurora dots in a soft wave. */
+@Composable
+fun TypingDots() {
+    val t = rememberInfiniteTransition(label = "dots").animateFloat(0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "t").value
+    Row(Modifier.padding(top = 8.dp, bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+        listOf(C.g1, C.g2, C.g3).forEachIndexed { i, c ->
+            val ph = ((t - i * 0.16f) % 1f + 1f) % 1f
+            val k = kotlin.math.sin(ph * Math.PI).toFloat().coerceAtLeast(0f)
+            Box(Modifier.size(7.dp).graphicsLayer { translationY = -k * 5f; scaleX = 0.8f + .3f * k; scaleY = 0.8f + .3f * k; alpha = 0.45f + 0.55f * k }.clip(CircleShape).background(c))
+        }
+    }
+}
+
+/** A sent voice message: aurora waveform, length. */
+@Composable
+fun VoiceChip(seconds: Int) {
+    Row(Modifier.clip(RoundedCornerShape(18.dp)).background(C.bubble).padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(28.dp).clip(CircleShape).background(C.aurora), contentAlignment = Alignment.Center) { Icon(Ic.AudioLines, null, Modifier.size(14.dp), tint = androidx.compose.ui.graphics.Color.White) }
+        Spacer(Modifier.width(10.dp))
+        val brush = C.auroraH
+        val seed = remember(seconds) { List(22) { i -> 0.25f + 0.75f * kotlin.math.abs(kotlin.math.sin(i * 1.7f + seconds)) } }
+        androidx.compose.foundation.Canvas(Modifier.width(92.dp).height(20.dp)) {
+            val gap = size.width / seed.size; val w = gap * .5f
+            seed.forEachIndexed { k, v -> val h = size.height * v
+                drawRoundRect(brush, topLeft = androidx.compose.ui.geometry.Offset(k * gap, (size.height - h) / 2), size = androidx.compose.ui.geometry.Size(w, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(w / 2)) }
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(if (seconds > 0) mmss(seconds) else "Voice", color = C.muted, style = MaterialTheme.typography.labelMedium)
     }
 }

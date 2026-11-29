@@ -5,4 +5,11 @@
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors><certificates src="system" /></trust-anchors>
     </base-config>
+    <!-- Cairn Cloud and the update/download hosts: never plain HTTP. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">cairn-cloud.onrender.com</domain>
+        <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">githubusercontent.com</domain>
+        <domain includeSubdomains="false">jangidpranshu1989-create.github.io</domain>
+    </domain-config>
 </network-security-config>

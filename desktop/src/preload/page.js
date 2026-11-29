@@ -149,8 +149,20 @@ if (location.protocol === 'cairn:') {
     }
     setValue(el, String(v));
   }
+  // Hidden-field protection: a page can't collect your phone/email/address through fields you can't see. Only fields
+  // that are on screen horizontally, not transparent and not visibility:hidden are filled (forms may scroll vertically).
+  function seen(el) {
+    if (el === document.activeElement) return true;
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4 || r.right <= 0 || r.left >= innerWidth || r.bottom + scrollY < 0) return false;
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (cs.visibility === 'hidden' || cs.display === 'none' || Number(cs.opacity) < 0.1) return false;
+    }
+    return true;
+  }
   function afFill(kind, d, anchor) {
-    const fs = afList(anchor.form || document);
+    const fs = afList(anchor.form || document).filter(([el]) => seen(el));
     for (const [el, f] of fs) {
       if (kind === 'cards') {
         const mm = ('0' + (d.expMonth || '')).slice(-2), yyyy = String(d.expYear || ''), yy = yyyy.slice(-2);

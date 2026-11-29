@@ -53,10 +53,22 @@ function quota(req, res, next) {
   if ((row?.ai_requests || 0) >= limit) return busy(res, req.user.anon
     ? `Daily AI limit reached (${limit}). Sign in to your free Cairn Account for more.`
     : `Daily AI limit reached (${limit}). It resets at midnight UTC.`, 3600);
-  // Only successful requests count against the quota.
-  res.on('finish', () => { if (res.statusCode < 400) db.prepare('INSERT INTO usage (user_id, day, ai_requests) VALUES (?,?,1) ON CONFLICT(user_id, day) DO UPDATE SET ai_requests=ai_requests+1').run(req.user.id, day); });
+  // Only a few requests at a time per device/account, so a burst of parallel calls can't run far past the daily quota.
+  const n = inflight.get(req.user.id) || 0;
+  if (n >= (req.user.anon ? 2 : 4)) return busy(res, 'Please wait for the current answer to finish.', 5);
+  inflight.set(req.user.id, n + 1);
+  // The request is counted up front (so parallel calls see it) and refunded if it fails: only successful ones count.
+  db.prepare('INSERT INTO usage (user_id, day, ai_requests) VALUES (?,?,1) ON CONFLICT(user_id, day) DO UPDATE SET ai_requests=ai_requests+1').run(req.user.id, day);
+  let done = false;
+  const end = () => {
+    if (done) return; done = true;
+    const left = (inflight.get(req.user.id) || 1) - 1; left > 0 ? inflight.set(req.user.id, left) : inflight.delete(req.user.id);
+    if (res.statusCode >= 400) db.prepare('UPDATE usage SET ai_requests=MAX(0, ai_requests-1) WHERE user_id=? AND day=?').run(req.user.id, day);
+  };
+  res.on('finish', end); res.on('close', end);
   next();
 }
+const inflight = new Map(); // user/device id -> requests in progress
 function busy(res, error, retryAfter) { res.set('Retry-After', String(retryAfter)); return res.status(429).json({ error, code: 'quota' }); }
 
 /**
@@ -88,8 +100,10 @@ async function chatHandler(req, res) {
   } catch (e) {
     if (e instanceof AllProvidersFailed) { res.set('Retry-After', String(e.retryAfter)); return res.status(503).json({ error: e.message, code: 'ai_busy', attempts: e.attempts }); }
     // Anything an upstream provider said (404 model not found, 402 payment required, ...) is a gateway problem here.
+    // The provider's own error text stays in the server log; clients get a short, generic message.
     const st = e.status === 400 || e.status === 413 ? e.status : 502;
-    res.status(st).json({ error: e.message, code: 'ai_upstream' });
+    console.warn('[ai] upstream error:', e.status || '', String(e.message || '').slice(0, 300));
+    res.status(st).json({ error: st === 413 ? 'Conversation too long' : st === 400 ? 'The AI could not handle this request' : 'Cairn AI is having trouble right now. Please try again.', code: 'ai_upstream' });
   }
 }
 const CHAT_PATHS = ['/chat', '/chat/completions', '/completions', '/v1/chat/completions', '/'];
@@ -100,7 +114,7 @@ aiRouter.post('/stt', aiAuth, quota, upload.single('audio'), async (req, res) =>
   try {
     const text = await transcribe(new Blob([req.file.buffer], { type: req.file.mimetype }), req.file.originalname || 'audio.webm', config, req.body.language);
     res.json({ text });
-  } catch (e) { res.status(e.status || 502).json({ error: e.message }); }
+  } catch (e) { console.warn('[ai] stt error:', e.status || '', String(e.message || '').slice(0, 300)); res.status(e.status === 400 || e.status === 413 ? e.status : 502).json({ error: 'Voice input is not available right now. Please try again.' }); }
 });
 
 aiRouter.get(['/status', '/health'], (_req, res) => res.json({ ok: true, ready: !!(config.groqKey || config.nvidiaKey || config.freeFallback), groq: !!config.groqKey, nvidia: !!config.nvidiaKey, free: config.freeFallback, models: {

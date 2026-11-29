@@ -1,6 +1,6 @@
 {
   "name": "cairn-browser",
-  "version": "3.6.1",
+  "version": "3.7.0",
   "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",
@@ -23,7 +23,8 @@
   },
   "dependencies": {
     "@ghostery/adblocker-electron": "^2.20.3",
-    "electron-updater": "^6.8.11"
+    "electron-updater": "^6.8.11",
+    "tldts-experimental": "^7.6.3"
   },
   "productName": "Cairn",
   "homepage": "https://jangidpranshu1989-create.github.io/cairn",

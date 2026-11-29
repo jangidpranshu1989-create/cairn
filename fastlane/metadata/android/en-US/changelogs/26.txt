@@ -1,0 +1,5 @@
+Cairn 3.7.0
+- Security update: payment approvals show the real page total and site.
+- Passkeys can't be claimed for a whole public domain like github.io.
+- Resetting sync now asks for your password.
+- Safer pairing for phones on Android 10 and older.

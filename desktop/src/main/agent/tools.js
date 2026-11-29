@@ -42,6 +42,17 @@ const FINAL_ACTION = /place (your )?order|pay(ment)?\s*(now|securely|₹|rs\.?|i
 const CONTINUE_ACTION = /^\s*$|continue|proceed|confirm|submit|next|done|ok\b|verify|pay|buy|order|use this|आगे|जारी|पुष्टि|→|›|>/i;
 const PAY_URL = /\/(checkout|payment|payments|pay|buy|order-?summary|place-?order|billing)(\b|\/|\?|$)|[?&](step|stage)=(pay|payment)|razorpay|paytm|payu|cashfree|billdesk|ccavenue|stripe\.com\/pay|checkout\.stripe|phonepe|juspay/i;
 
+/** The order total shown on a checkout page (e.g. "₹84,490"), or '' when none is visible. */
+async function pageAmount(w) {
+  return String(await w.executeJavaScript(`(() => {
+    const t = (document.body && document.body.innerText || '').slice(0, 200000);
+    const re = /(order total|grand total|total payable|amount payable|total amount|amount to pay|you pay|to pay|total|कुल)[^\\n\\d₹]{0,20}(₹|rs\\.?|inr)\\s*([\\d,]+(?:\\.\\d{1,2})?)/gi;
+    let m, best = '', rank = 99;
+    while ((m = re.exec(t))) { const r = /order total|grand total|payable|amount to pay|you pay/i.test(m[1]) ? 0 : 1; if (r <= rank) { rank = r; best = '₹' + m[3]; } }
+    return best;
+  })()`, true)).slice(0, 30);
+}
+
 async function settle(wc, ms = 3500) {
   const start = Date.now();
   await new Promise(r => setTimeout(r, 350));
@@ -239,7 +250,18 @@ async function execute(name, args, ctx) {
     }
     case 'request_approval': {
       ctx.step('lock', `Waiting for your approval: ${args.title}`);
-      const details = { amount: args.amount, merchant: args.merchant, item: args.item, url: wc().getURL() };
+      // What you approve comes from the page itself, not only from the model: a web page could try to talk the agent
+      // into describing a different amount or shop. The shop is always the real site, and the total shown on the page
+      // (if found) replaces the agent's figure; a mismatch is flagged on the approval.
+      const url = wc().getURL();
+      const site = (() => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } })();
+      const pageTotal = await pageAmount(wc()).catch(() => '');
+      const num = (x) => Number(String(x || '').replace(/[^\d.]/g, '')) || 0;
+      const mismatch = !!(pageTotal && args.amount && Math.abs(num(pageTotal) - num(args.amount)) > 1);
+      const merchantNote = args.merchant && site && !site.includes(String(args.merchant).toLowerCase().replace(/[^a-z0-9.]/g, '')) ? `Shop named by the agent: ${String(args.merchant).slice(0, 60)}` : '';
+      const note = [mismatch ? `The agent said ${String(args.amount).slice(0, 30)}, but the page shows ${pageTotal}. Check the amount on the page before approving.` : '', merchantNote].filter(Boolean).join(' ');
+      const details = { amount: String(pageTotal || args.amount || '').slice(0, 40) || undefined, merchant: (site || String(args.merchant || '')).slice(0, 120) || undefined,
+        item: args.item ? String(args.item).slice(0, 300) : undefined, url: url.slice(0, 2000), ...(note ? { note: note.slice(0, 600) } : {}) };
       const res = await ctx.approve({ kind: args.kind, title: args.title, details });
       ctx.approved = res === 'approved';
       ctx.step(res === 'approved' ? 'ok' : 'stop', res === 'approved' ? 'Approved' : `Not approved (${res})`);

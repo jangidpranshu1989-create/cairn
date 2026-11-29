@@ -117,7 +117,7 @@ object Sync {
     fun resetSync(password: String) {
         val key = Vault.newKey()
         val (code, body) = Api.syncSend("/key", "PUT", JSONObject().put("wrappedKey", Vault.wrap(Vault.kdf(password, email()), key)).put("salt", "cairn-vault:email")
-            .put("kdf", "pbkdf2-sha256-310000").put("kcv", Vault.kcv(key)).put("replace", true))
+            .put("kdf", "pbkdf2-sha256-310000").put("kcv", Vault.kcv(key)).put("replace", true).put("password", password))
         if (code !in 200..299) throw ApiException(code, body.optString("error", "Couldn't reset sync"))
         Vault.setKey(key); Prefs.syncPassphrase = false; needPassphrase.value = false; status.value = ""
         state.clear(); rev = 0; save(); soon(0)

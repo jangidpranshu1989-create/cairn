@@ -177,6 +177,7 @@ if (!cols('sync_meta').includes('kcv')) db.exec('ALTER TABLE sync_meta ADD COLUM
 if (!cols('pair_codes').includes('secret')) db.exec('ALTER TABLE pair_codes ADD COLUMN secret TEXT');
 if (!cols('pair_codes').includes('created_at')) db.exec('ALTER TABLE pair_codes ADD COLUMN created_at INTEGER');
 if (!cols('devices').includes('approval_key')) db.exec('ALTER TABLE devices ADD COLUMN approval_key TEXT');
+if (!cols('devices').includes('approval_legacy')) db.exec('ALTER TABLE devices ADD COLUMN approval_legacy INTEGER NOT NULL DEFAULT 0');
 
 export const now = () => Date.now();
 export function audit(userId, action, meta = {}) {

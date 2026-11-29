@@ -15,11 +15,13 @@ export const id = (p = '') => p + crypto.randomBytes(12).toString('base64url');
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
 // ---------- Tokens ----------
-export function issueTokens(userId, { deviceId = null, userAgent = '', ip = '' } = {}) {
+// authAt: when the user last proved who they are (password / passkey). Defaults to now; sessions created from an
+// existing session (e.g. a passkey setup link) inherit the original time so they can't be used to look "freshly signed in".
+export function issueTokens(userId, { deviceId = null, userAgent = '', ip = '', authAt = null } = {}) {
   const sid = id('s_');
   const refresh = crypto.randomBytes(32).toString('base64url');
   db.prepare(`INSERT INTO sessions (id, user_id, device_id, refresh_hash, user_agent, ip, created_at, last_used_at, auth_at)
-              VALUES (?,?,?,?,?,?,?,?,?)`).run(sid, userId, deviceId, sha256(refresh), String(userAgent || '').slice(0, 200), ip, now(), now(), now());
+              VALUES (?,?,?,?,?,?,?,?,?)`).run(sid, userId, deviceId, sha256(refresh), String(userAgent || '').slice(0, 200), ip, now(), now(), authAt ?? now());
   return {
     accessToken: signAccess(userId, sid, deviceId),
     refreshToken: `${sid}.${refresh}`,
@@ -46,6 +48,12 @@ export function requireAuth(req, res, next) {
   if (!p) return res.status(401).json({ error: 'unauthorized' });
   req.user = { id: p.sub, sid: p.sid, deviceId: p.did || null };
   next();
+}
+
+/** True when the current session signed in (password or passkey) within the last `ms`. */
+export function recentlyAuthed(req, ms = 10 * 60_000) {
+  const s = db.prepare('SELECT auth_at FROM sessions WHERE id=?').get(req.user.sid);
+  return !!(s?.auth_at && s.auth_at >= now() - ms);
 }
 
 // ---------- Captcha (self-hosted, stateless signed token) ----------
@@ -187,6 +195,9 @@ authRouter.post('/change-password', requireAuth, async (req, res) => {
   if (!p.success) return res.status(400).json({ error: p.error.issues[0].message });
   const u = db.prepare('SELECT * FROM users WHERE id=?').get(req.user.id);
   if (u.password_hash && !(await bcrypt.compare(p.data.current, u.password_hash))) return res.status(401).json({ error: 'Current password is incorrect' });
+  // Passkey-only accounts have no current password to check: adding one needs a sign-in from the last 10 minutes,
+  // so a stolen access token alone can't set a password and take the account over.
+  if (!u.password_hash && !recentlyAuthed(req)) return res.status(401).json({ error: 'Please sign in again with your passkey, then add a password', reauth: true });
   db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(await bcrypt.hash(p.data.next, 12), u.id);
   db.prepare('UPDATE sessions SET revoked=1 WHERE user_id=? AND id<>?').run(u.id, req.user.sid);
   audit(u.id, 'password_changed');
@@ -227,10 +238,7 @@ authRouter.delete('/account', requireAuth, async (req, res) => {
   const u = db.prepare('SELECT * FROM users WHERE id=?').get(req.user.id);
   if (u.password_hash && !(await bcrypt.compare(String(req.body?.password || ''), u.password_hash))) return res.status(401).json({ error: 'Password is incorrect' });
   // Passkey-only accounts: require a sign-in from the last 10 minutes instead of a password.
-  if (!u.password_hash) {
-    const s = db.prepare('SELECT auth_at FROM sessions WHERE id=?').get(req.user.sid);
-    if (!s?.auth_at || s.auth_at < now() - 10 * 60_000) return res.status(401).json({ error: 'Please sign in again with your passkey, then delete your account', reauth: true });
-  }
+  if (!u.password_hash && !recentlyAuthed(req)) return res.status(401).json({ error: 'Please sign in again with your passkey, then delete your account', reauth: true });
   // Remove stored transfer files before the rows cascade away.
   const tdir = path.join(config.dataDir, 'transfers');
   for (const t of db.prepare('SELECT id FROM transfers WHERE user_id=?').all(u.id)) fs.rm(path.join(tdir, path.basename(t.id)), { force: true }, () => {});

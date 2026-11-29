@@ -38,7 +38,13 @@ object Passkeys {
         if (!secure) throw WebAuthnError("SecurityError", "Passkeys need a secure (https) page")
         val rp = rpId.lowercase()
         if (!(host == rp || host.endsWith(".$rp")) || (!rp.contains('.') && rp != "localhost")) throw WebAuthnError("SecurityError", "The relying party ID is not valid for this page")
+        // A parent rpId must be a registrable domain, never a public suffix such as "github.io" or "co.in": otherwise
+        // one site could create or use passkeys for every other site under that suffix.
+        if (rp != host && rp != "localhost" && isPublicSuffix(rp)) throw WebAuthnError("SecurityError", "The relying party ID is not valid for this page")
     }
+    /** True when [domain] is itself a public suffix (Mozilla Public Suffix List, bundled with OkHttp). */
+    private fun isPublicSuffix(domain: String): Boolean =
+        runCatching { okhttp3.HttpUrl.Builder().scheme("https").host(domain).build().topPrivateDomain() == null }.getOrDefault(true)
 
     private fun clientData(type: String, challenge: String, origin: String) =
         JSONObject().put("type", type).put("challenge", challenge).put("origin", origin).put("crossOrigin", false).toString().replace("\\/", "/").toByteArray()

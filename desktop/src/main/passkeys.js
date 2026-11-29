@@ -43,6 +43,13 @@ function checkRp(origin, rpId) {
   if (!secure) throw new WebAuthnError('SecurityError', 'Passkeys need a secure (https) page');
   const rp = String(rpId || '').toLowerCase();
   if (!(host === rp || host.endsWith('.' + rp)) || (!rp.includes('.') && rp !== 'localhost')) throw new WebAuthnError('SecurityError', 'The relying party ID is not valid for this page');
+  // A parent rpId must be a registrable domain, never a public suffix like "github.io" or "co.in" (one site could
+  // otherwise create or use passkeys for every other site under it).
+  if (rp !== host && rp !== 'localhost' && isPublicSuffix(rp)) throw new WebAuthnError('SecurityError', 'The relying party ID is not valid for this page');
+}
+function isPublicSuffix(d) {
+  try { const { getPublicSuffix } = require('tldts-experimental'); return getPublicSuffix(d, { allowPrivateDomains: true }) === d; }
+  catch { return d.split('.').length < 2; }
 }
 // Same serialisation as Android/Chromium: type, challenge, origin, crossOrigin
 const clientData = (type, challenge, origin) => Buffer.from(JSON.stringify({ type, challenge, origin, crossOrigin: false }));

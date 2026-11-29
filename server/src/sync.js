@@ -2,7 +2,8 @@ import express from 'express';
 import { z } from 'zod';
 import crypto from 'node:crypto';
 import { db, now, audit } from './db.js';
-import { requireAuth } from './auth.js';
+import bcrypt from 'bcryptjs';
+import { requireAuth, recentlyAuthed } from './auth.js';
 import { notify } from './hub.js';
 
 /**
@@ -28,11 +29,18 @@ syncRouter.get('/key', requireAuth, (req, res) => {
   const m = meta(req.user.id);
   res.json({ wrappedKey: m.wrapped_key || null, salt: m.key_salt || null, kdf: m.kdf || null, rev: m.rev });
 });
-syncRouter.put('/key', requireAuth, (req, res) => {
-  const p = z.object({ wrappedKey: z.string().min(20).max(2000), salt: z.string().max(200), kdf: z.string().max(200), replace: z.boolean().default(false), kcv: z.string().min(20).max(100).optional() }).safeParse(req.body);
+syncRouter.put('/key', requireAuth, async (req, res) => {
+  const p = z.object({ wrappedKey: z.string().min(20).max(2000), salt: z.string().max(200), kdf: z.string().max(200), replace: z.boolean().default(false), kcv: z.string().min(20).max(100).optional(), password: z.string().max(500).optional() }).safeParse(req.body);
   if (!p.success) return res.status(400).json({ error: 'invalid key' });
   const m = meta(req.user.id);
   if (m.wrapped_key && !p.data.replace) return res.status(409).json({ error: 'key exists', wrappedKey: m.wrapped_key, salt: m.key_salt, kdf: m.kdf });
+  // Replacing wipes every synced item, so it needs the account password or a real sign-in from the last 10 minutes
+  // (as right after a password reset), not just any access token.
+  if (m.wrapped_key && p.data.replace && !recentlyAuthed(req)) {
+    const u = db.prepare('SELECT password_hash FROM users WHERE id=?').get(req.user.id);
+    const ok = u?.password_hash && p.data.password && await bcrypt.compare(p.data.password, u.password_hash);
+    if (!ok) return res.status(401).json({ error: 'Please sign in again to reset sync', reauth: true });
+  }
   db.prepare('UPDATE sync_meta SET wrapped_key=?, key_salt=?, kdf=?, kcv=? WHERE user_id=?').run(p.data.wrappedKey, p.data.salt, p.data.kdf, p.data.kcv || null, req.user.id);
   // Replacing the key (password reset without the old password) makes old ciphertext unreadable; wipe it.
   if (m.wrapped_key && p.data.replace) db.prepare('DELETE FROM sync_items WHERE user_id=?').run(req.user.id);

@@ -65,3 +65,31 @@ export function fixCalcText(answer) {
   };
   return text.split(/(```[\s\S]*?```)/g).map((part, k) => k % 2 ? part : part.split(/(?<=[.!?\n।])/).map(fixSentence).join('')).join('');
 }
+
+// ChatGPT-style image cards: the model writes a short English photo search ("image": "OnePlus 13 phone"), the
+// server looks up a real photo and fills in "img" before the answer is saved (AsyncImage resolved on the server).
+const UI_BLOCK = /```(?:ui|intelligent-ui)\s*\n([\s\S]*?)```/g;
+export async function resolveUiImages(text, find, { timeoutMs = 6000 } = {}) {
+  const blocks = [...String(text || '').matchAll(UI_BLOCK)];
+  if (!blocks.length) return text;
+  const jobs = [];
+  const specs = blocks.map((b) => {
+    let spec; try { spec = JSON.parse(b[1]); } catch { return null; }
+    if (!spec || !['cards', 'places', 'carousel'].includes(spec.type) || !Array.isArray(spec.items)) return null;
+    for (const it of spec.items.slice(0, 8)) {
+      const q = typeof it?.image === 'string' ? it.image.trim() : '';
+      if (!q || it.img || /^https?:\/\//i.test(q)) continue;
+      jobs.push(find(q.slice(0, 80), spec.type === 'places' ? 'specific' : 'generic').then((im) => { if (im) it.img = im; }).catch(() => {}));
+    }
+    return spec;
+  });
+  if (!jobs.length) return text;
+  await Promise.race([Promise.all(jobs), new Promise(r => setTimeout(r, timeoutMs))]);
+  let out = '', last = 0;
+  blocks.forEach((b, i) => {
+    out += text.slice(last, b.index);
+    out += specs[i] ? '```ui\n' + JSON.stringify(specs[i]) + '\n```' : b[0];
+    last = b.index + b[0].length;
+  });
+  return out + text.slice(last);
+}

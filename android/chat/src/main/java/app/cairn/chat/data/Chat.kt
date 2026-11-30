@@ -49,6 +49,11 @@ class Msg(id: String?, val role: String, content: String = "") {
     /** Facts Cairn saved to memory during this answer (shown as a small chip). */
     val memories = mutableStateListOf<String>()
     var voice = false
+    /** Everything received so far; [content] is what's shown, revealed a few words at a time by the pacer. */
+    internal val full = StringBuilder(content)
+    /** Characters revealed in the last few frames (Markdown fades them in). */
+    var fresh by mutableStateOf(0)
+    internal var ended = false
     var attachments: List<Attach> = emptyList()
     var page: PageRef? = null
 
@@ -91,6 +96,12 @@ object Chat {
 
     private var call: Call? = null
     private var job: Job? = null
+    /** True while the app is on screen (MainActivity onStart/onStop). */
+    var foreground = true
+    /** Hooks set by the app: keep the process alive while busy, and tell the user when an answer lands. */
+    var onBusy: (Boolean) -> Unit = {}
+    var onReplied: (threadId: String, title: String, text: String) -> Unit = { _, _, _ -> }
+    private var userStopped = false
 
     fun country(): String = Locale.getDefault().country.takeIf { it.length == 2 }?.uppercase() ?: "IN"
 
@@ -104,14 +115,16 @@ object Chat {
         if (status == null) runCatching { Api.status() }.onSuccess { status = it }
     }
 
-    fun newChat() { stop(); threadId = null; title = "New chat"; messages.clear(); banner = null; Store.lastThread = null }
+    fun newChat() { detach(); threadId = null; title = "New chat"; messages.clear(); banner = null; Store.lastThread = null }
 
     fun open(id: String) = scope.launch {
-        stop(); loading = true; banner = null
+        detach(); loading = true; banner = null
         runCatching { Api.thread(id) }.onSuccess { j ->
             threadId = id; title = j.optJSONObject("thread")?.optString("title") ?: "Chat"
             messages.clear(); j.optJSONArray("messages").objs().forEach { messages += Msg.from(it) }
             Store.lastThread = id
+            // The answer may still be being written (the app was closed or in the background): pick it up live.
+            if (Api.liveStatus(id) >= 0 && threadId == id && !busy) resume(id)
         }.onFailure { banner = it.message; if ((it as? ApiException)?.code == 404) { Store.lastThread = null; newChat() } }
         loading = false
     }
@@ -120,57 +133,147 @@ object Chat {
     fun pin(id: String, p: Boolean) = scope.launch { runCatching { Api.patchThread(id, pinned = p) }; loadThreads() }
     fun delete(id: String) = scope.launch { runCatching { Api.deleteThread(id) }; if (id == threadId) newChat(); loadThreads() }
 
-    fun stop() { call?.cancel(); call = null; job?.cancel(); job = null; busy = false; messages.lastOrNull()?.streaming = false }
+    /** Stops the current answer, on the server too. */
+    fun stop() {
+        val tid = threadId
+        if (busy && tid != null) scope.launch(Dispatchers.IO) { Api.stopTurn(tid) }
+        detach()
+    }
+
+    /** Stops listening without stopping the answer on the server (switching chats). */
+    private fun detach() {
+        userStopped = true
+        call?.cancel(); call = null; job?.cancel(); job = null; markBusy(false)
+        messages.lastOrNull()?.let { it.streaming = false; flush(it) }
+    }
+
+    private fun markBusy(b: Boolean) { if (busy != b) { busy = b; runCatching { onBusy(b) } } }
+
+    private fun flush(a: Msg) { if (a.content.length != a.full.length) a.content = a.full.toString(); a.fresh = 0 }
+
+    /** Re-attaches to an answer that's being written for [tid] (opened from a notification or after a restart). */
+    fun resume(tid: String) {
+        if (busy) return
+        val answer = Msg(null, "assistant").also { it.streaming = true }
+        messages += answer
+        markBusy(true); userStopped = false
+        job = scope.launch { run(tid, answer, null) }
+    }
+
+    /**
+     * Reveals streamed text smoothly, a few words per frame, like ChatGPT: the pace adapts to the backlog so it never
+     * falls far behind, and always breaks at a word boundary.
+     */
+    private fun pace(a: Msg) = scope.launch {
+        var idle = 0
+        while (true) {
+            val shown = a.content.length; val total = a.full.length
+            if (total > shown) {
+                idle = 0
+                val gap = total - shown
+                var end = shown + if (a.ended) maxOf(8, gap / 5) else maxOf(2, gap / 14)
+                if (end >= total) end = total
+                else { val sp = a.full.indexOfAny(charArrayOf(' ', '\n'), end); if (sp in end..end + 14) end = sp + 1 }
+                a.content = a.full.substring(0, end)
+                a.fresh = minOf(40, a.fresh + (end - shown))
+            } else {
+                if (a.fresh > 0) a.fresh = maxOf(0, a.fresh - 3)
+                if (a.ended && a.fresh == 0) break
+                if (++idle > 600 && a.ended) break
+            }
+            kotlinx.coroutines.delay(16)
+        }
+    }
 
     /** Sends [text] (with attachments); [regenerate] re-answers an assistant message; [editFrom] replaces a user message and everything after. */
     fun send(text: String, attachments: List<Attach> = emptyList(), regenerate: String? = null, editFrom: String? = null, voice: Boolean = false): Msg? {
         if (busy) return null
         messages.lastOrNull()?.suggestions?.clear()
-        busy = true; banner = null
+        banner = null
         val ctx = pendingContext; pendingContext = null
         if (editFrom != null) { val i = messages.indexOfFirst { it.id == editFrom }; if (i >= 0) while (messages.size > i) messages.removeAt(messages.size - 1) }
         if (regenerate != null) { val i = messages.indexOfFirst { it.id == regenerate }; if (i >= 0) while (messages.size > i) messages.removeAt(messages.size - 1) }
         if (regenerate == null) messages += Msg(null, "user", text).also { it.attachments = attachments; it.page = ctx?.second }
         val answer = Msg(null, "assistant").also { it.streaming = true; it.voice = voice }
         messages += answer
+        markBusy(true); userStopped = false
         job = scope.launch {
-            try {
-                val tid = threadId ?: Api.newThread().getString("id").also { threadId = it; Store.lastThread = it }
-                val body = JSONObject().put("text", text)
-                    .put("client", JSONObject().put("tz", TimeZone.getDefault().id).put("country", country()).put("inCairn", false))
-                if (voice) body.put("voice", true)
-                if (regenerate != null) body.put("regenerate", regenerate)
-                if (editFrom != null) body.put("editFrom", editFrom)
-                if (ctx != null) body.put("contextId", ctx.first)
-                if (attachments.isNotEmpty()) body.put("attachments", JSONArray().apply {
-                    attachments.forEach { a -> put(if (a.kind == "image") JSONObject().put("kind", "image").put("id", a.id) else JSONObject().put("kind", "text").put("name", a.name).put("text", a.text ?: "").put("fileKind", a.fileKind).put("size", a.size).put("duration", a.duration).apply { a.note?.let { put("note", it) } }) }
-                })
-                // Plain links typed or shared on their own are read by the server ("page.url").
-                if (ctx == null && attachments.isEmpty()) Regex("^https?://\\S+$").find(text.trim())?.let { body.put("page", JSONObject().put("url", it.value)) }
-                withContext(Dispatchers.IO) {
-                    Api.stream(tid, body, { call = it }) { ev -> scope.launch { handle(ev, answer) } }
-                }
-            } catch (e: Exception) {
-                if (busy) answer.error = when {
-                    e is java.io.IOException && e.message == "Canceled" -> null
-                    e is java.net.UnknownHostException || e is java.net.ConnectException -> "No connection. Check your internet and try again."
-                    e is java.net.SocketTimeoutException -> "Cairn Cloud is taking too long (it may be waking up). Try again."
-                    else -> e.message ?: "Something went wrong"
-                }
-            } finally {
-                answer.streaming = false; busy = false; call = null
-                if (answer.content.isBlank() && answer.error == null && answer.arts.isEmpty() && answer.images.isEmpty() && answer.files.isEmpty()) answer.error = "Stopped"
-                loadThreads()
-            }
+            val tid = try { threadId ?: Api.newThread().getString("id").also { threadId = it; Store.lastThread = it } }
+                catch (e: Exception) { answer.error = friendly(e); answer.streaming = false; markBusy(false); return@launch }
+            val body = JSONObject().put("text", text)
+                .put("client", JSONObject().put("tz", TimeZone.getDefault().id).put("country", country()).put("inCairn", false))
+            if (voice) body.put("voice", true)
+            if (regenerate != null) body.put("regenerate", regenerate)
+            if (editFrom != null) body.put("editFrom", editFrom)
+            if (ctx != null) body.put("contextId", ctx.first)
+            if (attachments.isNotEmpty()) body.put("attachments", JSONArray().apply {
+                attachments.forEach { a -> put(if (a.kind == "image") JSONObject().put("kind", "image").put("id", a.id) else JSONObject().put("kind", "text").put("name", a.name).put("text", a.text ?: "").put("fileKind", a.fileKind).put("size", a.size).put("duration", a.duration).apply { a.note?.let { put("note", it) } }) }
+            })
+            // Plain links typed or shared on their own are read by the server ("page.url").
+            if (ctx == null && attachments.isEmpty()) Regex("^https?://\\S+$").find(text.trim())?.let { body.put("page", JSONObject().put("url", it.value)) }
+            run(tid, answer, body)
         }
         return answer
+    }
+
+    private fun friendly(e: Exception): String? = when {
+        e is java.io.IOException && e.message == "Canceled" -> null
+        e is java.net.UnknownHostException || e is java.net.ConnectException -> "No connection. Check your internet and try again."
+        e is java.net.SocketTimeoutException -> "Cairn Cloud is taking too long (it may be waking up). Try again."
+        else -> e.message ?: "Something went wrong"
+    }
+
+    /** Streams one answer ([body] null = attach to one already running), re-attaching after dropped connections. */
+    private suspend fun run(tid: String, answer: Msg, body: JSONObject?) {
+        var seen = 0; var done = false
+        val pacer = pace(answer)
+        val onEvent: (JSONObject) -> Unit = { ev -> seen++; if (ev.optString("t") == "done") done = true; scope.launch { handle(ev, answer) } }
+        try {
+            var tries = 0
+            if (body != null) {
+                try { withContext(Dispatchers.IO) { Api.stream(tid, body, { call = it }, onEvent) } }
+                catch (e: Exception) { if (userStopped || e is ApiException || seen == 0) throw e }
+            }
+            // The connection dropped (network change, app in the background, server restart): the answer keeps going on
+            // the server, so pick it up from where we left off.
+            while (!done && !userStopped && tries++ < 8) {
+                if (tries > 1) kotlinx.coroutines.delay(1500L * tries)
+                val ok = try { withContext(Dispatchers.IO) { Api.live(tid, seen, { call = it }, onEvent) } }
+                    catch (e: Exception) { if (userStopped || e is ApiException) throw e; true }
+                if (!ok) { if (!done) reloadAnswer(tid, answer); break }
+            }
+        } catch (e: Exception) {
+            if (!userStopped) answer.error = friendly(e)
+        } finally {
+            answer.ended = true
+            if (!userStopped) kotlinx.coroutines.withTimeoutOrNull(6000) { pacer.join() }
+            pacer.cancel(); flush(answer)
+            answer.streaming = false; call = null
+            if (job === kotlin.coroutines.coroutineContext[Job]) { job = null; markBusy(false) }
+            if (answer.content.isBlank() && answer.error == null && answer.arts.isEmpty() && answer.images.isEmpty() && answer.files.isEmpty()) answer.error = "Stopped"
+            if (done && answer.error == null && !userStopped) {
+                val preview = answer.content.replace(Regex("```[\\s\\S]*?(```|$)"), " ").replace(Regex("[*#>`_]+"), "").replace(Regex("\\s+"), " ").trim()
+                runCatching { onReplied(tid, title, preview.ifBlank { "Your answer is ready" }) }
+            }
+            loadThreads()
+        }
+    }
+
+    /** The live answer is gone (finished long ago or the server restarted): show the saved one. */
+    private suspend fun reloadAnswer(tid: String, answer: Msg) {
+        runCatching { Api.thread(tid) }.onSuccess { j ->
+            val last = j.optJSONArray("messages").objs().lastOrNull()?.takeIf { it.optString("role") == "assistant" } ?: return
+            val m = Msg.from(last)
+            if (threadId != tid) return
+            val i = messages.indexOf(answer); if (i >= 0) messages[i] = m
+        }
     }
 
     private fun handle(ev: JSONObject, a: Msg) {
         when (ev.optString("t")) {
             "start" -> { ev.optString("userMessageId").ifBlank { null }?.let { id -> messages.getOrNull(messages.indexOf(a) - 1)?.takeIf { it.role == "user" }?.id = id } }
-            "text" -> a.content += ev.optString("d")
-            "replace" -> a.content = ev.optString("text")
+            "text" -> a.full.append(ev.optString("d"))
+            "replace" -> { a.full.setLength(0); a.full.append(ev.optString("text")); a.content = a.full.toString() }
             "memory" -> ev.optJSONObject("memory")?.optString("fact")?.ifBlank { null }?.let { if (it !in a.memories) a.memories += it }
             "tool" -> {
                 val id = ev.optString("id"); val s = a.steps.firstOrNull { it.id == id }
@@ -186,7 +289,7 @@ object Chat {
             "suggestions" -> { a.suggestions.clear(); ev.optJSONArray("items")?.let { arr -> for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let { a.suggestions += it } } }
             "title" -> title = ev.optString("title").ifBlank { title }
             "error" -> a.error = ev.optString("message").ifBlank { "Something went wrong" }
-            "done" -> { ev.optString("messageId").ifBlank { null }?.let { a.id = it }; a.streaming = false }
+            "done" -> { ev.optString("messageId").ifBlank { null }?.let { a.id = it }; a.ended = true }
         }
     }
 

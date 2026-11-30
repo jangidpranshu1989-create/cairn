@@ -1,6 +1,13 @@
 package app.cairn.chat.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeChild
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.remember
@@ -45,6 +52,9 @@ data class Palette(
     val accent: Color, val accentInk: Color, val agent: Color, val agentSoft: Color,
     val ok: Color, val err: Color, val warn: Color, val scrim: Color, val glass: Color,
     val g1: Color, val g2: Color, val g3: Color, val bubble: Color,
+    /** Glass: translucent fill over the blurred backdrop, a hairline edge, and the three soft aurora lights behind everything. */
+    val frost: Color = Color(0x8C101114), val edge: Color = Color(0x1AFFFFFF),
+    val aur1: Color = Color(0x384C8DFF), val aur2: Color = Color(0x2A8B5CF6), val aur3: Color = Color(0x1F22D3EE),
 )
 
 val DarkPalette = Palette(
@@ -63,6 +73,8 @@ val LightPalette = Palette(
     accent = Color(0xFF111317), accentInk = Color(0xFFFFFFFF), agent = Color(0xFF1D5FE0), agentSoft = Color(0x161D5FE0),
     ok = Color(0xFF15803D), err = Color(0xFFDC2626), warn = Color(0xFFB45309), scrim = Color(0x66000000), glass = Color(0xE6F6F7F9),
     g1 = Color(0xFF1D4ED8), g2 = Color(0xFF1F5AE6), g3 = Color(0xFF2563EB), bubble = Color(0xFFECEEF1),
+    frost = Color(0xA6FFFFFF), edge = Color(0x14101318),
+    aur1 = Color(0x2E3B82F6), aur2 = Color(0x24A78BFA), aur3 = Color(0x1E22D3EE),
 )
 
 /** Observable current palette; reading any colour from [C] subscribes the composable to theme changes. */
@@ -74,6 +86,7 @@ object C {
     val accent get() = p.accent; val accentInk get() = p.accentInk; val agent get() = p.agent; val agentSoft get() = p.agentSoft
     val ok get() = p.ok; val err get() = p.err; val warn get() = p.warn; val scrim get() = p.scrim; val glass get() = p.glass
     val g1 get() = p.g1; val g2 get() = p.g2; val g3 get() = p.g3; val bubble get() = p.bubble
+    val frost get() = p.frost; val edge get() = p.edge
     /** The accent fill (a near-solid cobalt gradient). Names kept from the old palette so call sites stay the same. */
     val aurora get() = androidx.compose.ui.graphics.Brush.linearGradient(listOf(p.g1, p.g2, p.g3))
     val auroraH get() = androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(p.g1, p.g2, p.g3))
@@ -169,3 +182,38 @@ fun lucide(name: String, filled: Boolean, vararg d: String): ImageVector =
         }
     }.build()
 
+
+// ---------------------------------------------------------------- Glass
+/** The shared blur source: everything drawn under [hazeSource] can be frosted by the bars and sheets on top. */
+val LocalHaze = androidx.compose.runtime.staticCompositionLocalOf<dev.chrisbanes.haze.HazeState?> { null }
+
+/** Frosted glass: blurs what's behind (Android 12+), tints it, adds a hairline edge. */
+@Composable
+fun Modifier.glass(shape: androidx.compose.ui.graphics.Shape = androidx.compose.ui.graphics.RectangleShape, edge: Boolean = true, strong: Boolean = false): Modifier {
+    val st = LocalHaze.current
+    val tint = if (strong) C.frost.copy(alpha = minOf(1f, C.frost.alpha + .14f)) else C.frost
+    val base = this.then(Modifier.clip(shape))
+    val frosted = if (st != null) base.hazeChild(st, HazeStyle(backgroundColor = C.bg, tint = HazeTint(tint), blurRadius = 26.dp, noiseFactor = .05f))
+        else base.background(tint)
+    return if (edge) frosted.border(1.dp, C.edge, shape) else frosted
+}
+
+/** Soft, slowly drifting lights behind the chat (very low contrast so text stays crisp). */
+@Composable
+fun Aurora(modifier: Modifier = Modifier) {
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "aurora")
+    val a by t.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(18000, easing = androidx.compose.animation.core.LinearEasing),
+        androidx.compose.animation.core.RepeatMode.Reverse), label = "a")
+    val b by t.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(23000, easing = androidx.compose.animation.core.LinearEasing),
+        androidx.compose.animation.core.RepeatMode.Reverse), label = "b")
+    val p = C.p
+    Canvas(modifier) {
+        val w = size.width; val h = size.height; val r = maxOf(w, h)
+        fun blob(c: Color, x: Float, y: Float, rad: Float) = drawCircle(
+            androidx.compose.ui.graphics.Brush.radialGradient(listOf(c, c.copy(alpha = 0f)), center = androidx.compose.ui.geometry.Offset(x, y), radius = rad),
+            radius = rad, center = androidx.compose.ui.geometry.Offset(x, y))
+        blob(p.aur1, w * (0.1f + 0.3f * a), h * (0.08f + 0.1f * b), r * 0.55f)
+        blob(p.aur2, w * (0.95f - 0.25f * b), h * (0.35f + 0.2f * a), r * 0.5f)
+        blob(p.aur3, w * (0.3f + 0.4f * b), h * (0.95f - 0.15f * a), r * 0.5f)
+    }
+}

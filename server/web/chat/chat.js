@@ -215,7 +215,7 @@
 
   // ---------------- Threads ----------------
   function newChat() {
-    stopStream();
+    detachStream();
     S.thread = null; S.messages = []; S.artifacts.clear(); closeArtifact();
     msgsEl.innerHTML = ''; showHome(true); $('barTitle').textContent = 'New chat';
     history.replaceState(null, '', location.pathname);
@@ -224,7 +224,8 @@
   $('newChat').onclick = () => { newChat(); closeSide(); };
   $('newChat2').onclick = () => newChat();
   async function openThread(id, push = true) {
-    stopStream();
+    detachStream(); // switching chats doesn't stop an answer: it keeps going on the server
+
     try {
       const j = await api(`/chatbot/threads/${encodeURIComponent(id)}`);
       S.thread = j.thread; S.messages = j.messages; S.artifacts.clear(); closeArtifact();
@@ -234,6 +235,13 @@
       for (const m of j.messages) msgsEl.append(m.role === 'user' ? userEl(m) : botEl(m).el);
       markLast(); renderThreads();
       requestAnimationFrame(() => (scrollEl.scrollTop = scrollEl.scrollHeight));
+      // An answer still being written (sent from another device, or before a reload): pick it up live.
+      const live = await api(`/chatbot/threads/${encodeURIComponent(id)}/live?status=1`).catch(() => null);
+      if (live?.live && S.thread?.id === id && !S.streaming) {
+        const bot = botEl({ content: '', meta: {} });
+        bot.state.streaming = true; bot.paint(); msgsEl.append(bot.el); markLast(); pinned = true; toBottom();
+        follow(bot, id, null, (signal) => req(`/chatbot/threads/${encodeURIComponent(id)}/live?from=0`, { signal }));
+      }
     } catch (e) { toast(e.status === 404 ? 'That chat is gone' : e.message); newChat(); }
   }
   addEventListener('popstate', () => { const c = new URLSearchParams(location.search).get('c'); c ? openThread(c, false) : newChat(); });
@@ -249,6 +257,22 @@
     html += `<div class="bubble">${esc(m.content)}</div><div class="m-actions"><button data-act="copy" aria-label="Copy" title="Copy">${ICON.copy}</button><button data-act="edit" aria-label="Edit" title="Edit and resend">${ICON.edit}</button></div>`;
     el.innerHTML = html; el._m = m;
     return el;
+  }
+  // The newest characters of a streaming answer are drawn with falling opacity, so words seem to ink in softly
+  // (ChatGPT-style) instead of popping in.
+  function fadeTail(root, n = 40) {
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (t) => (t.nodeValue.trim() && !t.parentElement.closest('.iui,pre,.katex,.thinking') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT) });
+    const nodes = []; for (let t; (t = w.nextNode());) nodes.push(t);
+    let left = n;
+    for (let i = nodes.length - 1; i >= 0 && left > 0; i--) {
+      const t = nodes[i], v = t.nodeValue, take = Math.min(left, v.length), start = v.length - take;
+      const frag = document.createDocumentFragment();
+      if (start) frag.append(v.slice(0, start));
+      for (let k = start; k < v.length; k += 3) { const sp = document.createElement('span'); sp.className = 'ink'; sp.textContent = v.slice(k, k + 3); frag.append(sp); }
+      t.replaceWith(frag); left -= take;
+    }
+    const inks = root.querySelectorAll('span.ink'), L = inks.length;
+    inks.forEach((sp, i) => { sp.style.opacity = (1 - 0.85 * ((i + 1) / L) ** 1.6).toFixed(2); });
   }
   // Builds (or rebuilds) one assistant message. Returns { el, update(meta, text, streaming) }.
   function botEl(m) {
@@ -277,6 +301,7 @@
       const body = state.text.replace(/<think>[\s\S]*?(<\/think>|$)/g, '');
       q('md').innerHTML = body ? md(body, { sources: src, streaming: state.streaming }) : (state.streaming && !steps.some(s => s.state === 'run') ? '<div class="thinking"><i></i><i></i><i></i></div>' : '');
       if (window.CairnUI) CairnUI.hydrate(q('md'), state.streaming);
+      if (state.streaming && body) fadeTail(q('md'));
       q('md').classList.toggle('cursor', state.streaming && !!body);
       q('err').innerHTML = meta.error ? `<div class="err-box">${esc(meta.error)}<button data-act="retry">Try again</button></div>` : '';
       q('m-actions').innerHTML = state.streaming || !el.dataset.id ? '' : `<button data-act="copy" aria-label="Copy" title="Copy">${ICON.copy}</button><button data-act="regen" aria-label="Regenerate" title="Regenerate">${ICON.redo}</button><button data-act="speak" aria-label="Read aloud" title="Read aloud">${ICON.speak}</button>${meta.stopped ? '<small style="color:var(--faint);font-size:12px;align-self:center;margin-left:6px">Stopped</small>' : ''}`;
@@ -404,7 +429,18 @@
 
   // ---------------- Sending and streaming ----------------
   let pinned = true; // auto-scroll while the user is at the bottom
-  scrollEl.addEventListener('scroll', () => { pinned = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight < 80; });
+  const barEl = document.querySelector('.bar');
+  const downBtn = document.createElement('button');
+  downBtn.type = 'button'; downBtn.className = 'to-bottom'; downBtn.setAttribute('aria-label', 'Scroll to bottom');
+  downBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12l7 7 7-7"/></svg>';
+  downBtn.onclick = () => { pinned = true; scrollEl.scrollTo({ top: scrollEl.scrollHeight, behavior: 'smooth' }); };
+  document.querySelector('.composer-wrap')?.append(downBtn);
+  scrollEl.addEventListener('scroll', () => {
+    const gap = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight;
+    pinned = gap < 80;
+    barEl?.classList.toggle('scrolled', scrollEl.scrollTop > 4);
+    downBtn.classList.toggle('show', gap > 240 && !msgsEl.classList.contains('hidden'));
+  }, { passive: true });
   const toBottom = () => { if (pinned) scrollEl.scrollTop = scrollEl.scrollHeight; };
 
   if (window.CairnUI) CairnUI.send = (t) => send(t);
@@ -435,68 +471,146 @@
     input.value = ''; autosize(); S.attachments = []; renderAttachments();
     const ctxId = S.ctx?.id; clearCtx();
 
-    const ctl = new AbortController(); S.streaming = ctl; setBusy(true);
-    const meta = bot.state.meta; meta.liveSteps = [];
-    let raf = 0; const repaint = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; bot.paint(); toBottom(); }); };
-    try {
-      const body = {
-        text, attachments: atts.map(a => (a.kind === 'image' ? { kind: 'image', id: a.id } : a)),
-        regenerate: opts.regenerate, editFrom: opts.editFrom, contextId: ctxId,
-        client: { tz: Intl.DateTimeFormat().resolvedOptions().timeZone, country: (navigator.language.split('-')[1] || 'IN').toUpperCase(), inCairn },
-      };
-      const r = await req(`/chatbot/threads/${encodeURIComponent(S.thread.id)}/messages`, { method: 'POST', body, signal: ctl.signal });
-      if (!r.ok || !/event-stream/.test(r.headers.get('content-type') || '')) {
-        const j = await r.json().catch(() => ({}));
-        throw Object.assign(new Error(j.error || `Cairn couldn't answer (${r.status})`), { status: r.status });
-      }
-      const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
-      for (;;) {
-        const { value, done } = await reader.read(); if (done) break;
-        buf += dec.decode(value, { stream: true });
-        let i;
-        while ((i = buf.indexOf('\n\n')) >= 0) {
-          const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
-          for (const line of chunk.split('\n')) {
-            if (!line.startsWith('data: ')) continue;
-            let ev; try { ev = JSON.parse(line.slice(6)); } catch { continue; }
-            onEvent(ev);
-          }
-        }
-      }
-    } catch (e) {
-      if (e.name !== 'AbortError') meta.error = e.status === 429 ? e.message : e.message || 'Network error. Check your connection.';
-      else meta.stopped = true;
-    } finally {
-      S.streaming = null; setBusy(false);
-      bot.state.streaming = false; meta.steps = meta.liveSteps.filter(s => s.state !== 'error'); delete meta.liveSteps;
-      bot.paint(); markLast(); toBottom();
-      loadThreads($('search').value.trim());
-    }
-    function onEvent(ev) {
+    askNotify();
+    const body = {
+      text, attachments: atts.map(a => (a.kind === 'image' ? { kind: 'image', id: a.id } : a)),
+      regenerate: opts.regenerate, editFrom: opts.editFrom, contextId: ctxId, detach: true,
+      client: { tz: Intl.DateTimeFormat().resolvedOptions().timeZone, country: (navigator.language.split('-')[1] || 'IN').toUpperCase(), inCairn },
+    };
+    await follow(bot, S.thread.id, uEl, (signal) => req(`/chatbot/threads/${encodeURIComponent(S.thread.id)}/messages`, { method: 'POST', body, signal }));
+  }
+
+  // Follows one answer. The server keeps writing even if this tab sleeps, the phone locks or Wi-Fi drops: when the
+  // stream breaks we re-attach from the last event we saw (GET /live?from=n), so nothing is lost or repeated.
+  async function follow(bot, threadId, uEl, open) {
+    const ctl = new AbortController(); S.streaming = ctl; S.streamThread = threadId; setBusy(true);
+    const meta = bot.state.meta; meta.liveSteps = meta.liveSteps || [];
+    const pace = pacer(bot, () => toBottom());
+    let seen = 0, finished = false, tries = 0;
+    const onEvent = (ev) => {
+      seen++;
       switch (ev.t) {
         case 'start': if (uEl && ev.userMessageId) { uEl.dataset.id = ev.userMessageId; uEl._m.id = ev.userMessageId; } break;
-        case 'text': bot.state.text += ev.d; repaint(); break;
-        case 'replace': bot.state.text = ev.text || ''; repaint(); break;
+        case 'text': pace.push(ev.d); break;
+        case 'replace': pace.replace(ev.text || ''); break;
         case 'tool': {
-          const s = meta.liveSteps.find(x => x.id === ev.id);
-          if (s) { s.state = ev.state; if (ev.error) s.error = ev.error; } else meta.liveSteps.push({ id: ev.id, name: ev.name, label: ev.label, state: ev.state });
-          repaint(); break;
+          const st = meta.liveSteps.find(x => x.id === ev.id);
+          if (st) { st.state = ev.state; if (ev.error) st.error = ev.error; } else meta.liveSteps.push({ id: ev.id, name: ev.name, label: ev.label, state: ev.state });
+          pace.paint(); break;
         }
-        case 'sources': (meta.sources ||= []).push(...ev.items); repaint(); break;
-        case 'card': (meta.cards ||= []).push(ev.card); repaint(); break;
-        case 'image': (meta.images ||= []).push(ev.image); repaint(); break;
-        case 'file': (meta.files ||= []).push(ev.file); repaint(); break;
-        case 'files': bot.el.dataset.id = ev.messageId; meta.files = ev.files; repaint(); break;
-        case 'artifact': (meta.artifacts ||= []).push(ev.artifact); addArtifact(ev.artifact); openArtifact(ev.artifact.id, ev.artifact.version, { auto: true }); repaint(); break;
+        case 'sources': (meta.sources ||= []).push(...ev.items); pace.paint(); break;
+        case 'card': (meta.cards ||= []).push(ev.card); pace.paint(); break;
+        case 'image': (meta.images ||= []).push(ev.image); pace.paint(); break;
+        case 'file': (meta.files ||= []).push(ev.file); pace.paint(); break;
+        case 'files': bot.el.dataset.id = ev.messageId; meta.files = ev.files; pace.paint(); break;
+        case 'artifact': (meta.artifacts ||= []).push(ev.artifact); addArtifact(ev.artifact); if (S.thread?.id === threadId) openArtifact(ev.artifact.id, ev.artifact.version, { auto: true }); pace.paint(); break;
         case 'memory': toast('Saved to memory: ' + ev.memory.fact); break;
-        case 'suggestions': meta.suggestions = ev.items || []; repaint(); break;
-        case 'title': S.thread.title = ev.title; $('barTitle').textContent = ev.title; break;
-        case 'error': meta.error = ev.message; repaint(); break;
-        case 'done': if (ev.messageId) { bot.el.dataset.id = ev.messageId; bot.el._m.id = ev.messageId; } break;
+        case 'suggestions': meta.suggestions = ev.items || []; pace.paint(); break;
+        case 'title': if (S.thread?.id === threadId) { S.thread.title = ev.title; $('barTitle').textContent = ev.title; } break;
+        case 'error': meta.error = ev.message; pace.paint(); break;
+        case 'done': finished = true; if (ev.stopped) meta.stopped = true; if (ev.messageId) { bot.el.dataset.id = ev.messageId; bot.el._m.id = ev.messageId; } break;
+      }
+    };
+    try {
+      for (;;) {
+        try {
+          const r = await open(ctl.signal);
+          if (r.status === 404 && seen) break; // the answer finished long ago: the reload below shows it
+          if (!r.ok || !/event-stream/.test(r.headers.get('content-type') || '')) {
+            const j = await r.json().catch(() => ({}));
+            throw Object.assign(new Error(j.error || `Cairn couldn't answer (${r.status})`), { status: r.status, fatal: true });
+          }
+          await readSSE(r, onEvent);
+          if (finished) break;
+        } catch (e) {
+          if (e.name === 'AbortError' || ctl.signal.aborted) { meta.stopped = true; break; }
+          if (e.fatal || ++tries > 6) { meta.error = e.status === 429 ? e.message : e.message || 'Network error. Check your connection.'; break; }
+        }
+        // Connection dropped mid-answer: wait a moment (longer while the tab is hidden), then re-attach.
+        await new Promise(r => setTimeout(r, document.hidden ? 4000 : Math.min(800 * tries + 300, 4000)));
+        if (ctl.signal.aborted) { meta.stopped = true; break; }
+        open = (signal) => req(`/chatbot/threads/${encodeURIComponent(threadId)}/live?from=${seen}`, { signal });
+      }
+      await pace.finish();
+    } finally {
+      if (S.streaming === ctl) { S.streaming = null; S.streamThread = null; setBusy(false); }
+      bot.state.streaming = false; meta.steps = (meta.liveSteps || []).filter(s => s.state !== 'error'); delete meta.liveSteps;
+      bot.paint(); markLast(); toBottom();
+      loadThreads($('search').value.trim());
+      if (finished && document.hidden && !meta.error) notifyDone(threadId, bot.state.text);
+      if (!finished && !meta.stopped && !meta.error && S.thread?.id === threadId) openThread(threadId, false);
+    }
+  }
+
+  async function readSSE(r, onEvent) {
+    const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+        for (const line of chunk.split('\n')) {
+          if (!line.startsWith('data: ')) continue;
+          let ev; try { ev = JSON.parse(line.slice(6)); } catch { continue; }
+          onEvent(ev);
+        }
       }
     }
   }
-  function stopStream() { if (S.streaming) S.streaming.abort(); }
+
+  // Smooth typing: text from the network goes into a buffer and is revealed word by word at an adaptive pace (faster
+  // when far behind, never more than ~0.6 s behind), with the newest words fading in, instead of jumping in chunks.
+  function pacer(bot, after) {
+    let target = bot.state.text, raf = 0, last = 0, done = null;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const tick = (t) => {
+      raf = 0;
+      const shown = bot.state.text.length;
+      const dt = last ? Math.min(64, t - last) : 16; last = t;
+      if (shown < target.length) {
+        const backlog = target.length - shown;
+        let n = reduce || document.hidden ? backlog : Math.max(1, Math.ceil(backlog * dt / 380), Math.round(dt * 0.07));
+        let end = Math.min(target.length, shown + n);
+        const sp = target.slice(end, end + 12).search(/[\s,.!?;:)\]]/); // finish the word
+        if (sp >= 0 && end < target.length) end += sp;
+        bot.state.text = target.slice(0, end);
+        bot.paint(); after();
+      }
+      if (bot.state.text.length < target.length) raf = requestAnimationFrame(tick);
+      else { last = 0; if (done) { done(); done = null; } }
+    };
+    const kick = () => { if (!raf) raf = requestAnimationFrame(tick); };
+    let pr = 0;
+    return {
+      push(d) { target += d; if (document.hidden) { bot.state.text = target; return; } kick(); },
+      replace(t) { target = t; bot.state.text = t; bot.paint(); after(); },
+      paint() { if (!pr) pr = requestAnimationFrame(() => { pr = 0; bot.paint(); after(); }); },
+      finish() { return bot.state.text.length >= target.length || document.hidden ? (bot.state.text = target, Promise.resolve()) : new Promise(r => { done = r; kick(); setTimeout(() => { bot.state.text = target; r(); }, 2500); }); },
+    };
+  }
+
+  // Desktop/web notifications when an answer finishes while the tab is in the background.
+  function askNotify() {
+    if (!('Notification' in window) || Notification.permission !== 'default' || localStorage.getItem('cairn.notifyAsked')) return;
+    localStorage.setItem('cairn.notifyAsked', '1');
+    Notification.requestPermission().catch(() => {});
+  }
+  function notifyDone(threadId, text) {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const body = String(text || '').replace(/```[\s\S]*?```/g, ' ').replace(/[#*_>`|]/g, '').replace(/\s+/g, ' ').trim().slice(0, 140) || 'Your answer is ready';
+    try {
+      const n = new Notification('Cairn replied', { body, tag: 'cairn-' + threadId, icon: '../icon-192.png' });
+      n.onclick = () => { focus(); if (S.thread?.id !== threadId) openThread(threadId); n.close(); };
+    } catch { /* some browsers only allow notifications from a service worker */ }
+  }
+  function stopStream() {
+    if (!S.streaming) return;
+    const id = S.streamThread;
+    if (id) api(`/chatbot/threads/${encodeURIComponent(id)}/stop`, { method: 'POST' }).catch(() => {});
+    S.streaming.abort();
+  }
+  function detachStream() { if (S.streaming) { S.streaming.abort(); S.streaming = null; S.streamThread = null; setBusy(false); } }
   function setBusy(on) { $('sendBtn').classList.toggle('hidden', on); $('stopBtn').classList.toggle('hidden', !on); }
   $('stopBtn').onclick = stopStream;
   $('composer').onsubmit = (e) => { e.preventDefault(); send(input.value); };
@@ -646,7 +760,7 @@
     try { const j = await api('/chatbot/prefs'); S.prefs = j.prefs; S.memory = j.memory; } catch (e) { return toast(e.message); }
     const p = S.prefs;
     $('sAbout').value = p.about || ''; $('sInstr').value = p.instructions || ''; $('sLang').value = p.language || 'auto'; $('sStyle').value = p.style || 'balanced';
-    $('sMem').checked = p.memory !== false;
+    $('sMem').checked = p.memory !== false; $('sTrusted').checked = !!p.trustedOnly;
     const guest = !auth.get();
     $('sMem').disabled = guest; $('clearMem').classList.toggle('hidden', guest);
     $('memHint').textContent = guest ? 'Sign in to a Cairn Account to let Cairn remember things about you.' : 'Cairn remembers useful facts you share, like your city or what you study.';
@@ -659,7 +773,7 @@
   $('clearChats').onclick = async () => { if (!confirm('Delete all your chats? This cannot be undone.')) return; await api('/chatbot/threads', { method: 'DELETE' }).catch(() => {}); $('settings').close(); newChat(); loadThreads(); toast('All chats deleted'); };
   $('sSave').onclick = async () => {
     try {
-      S.prefs = (await api('/chatbot/prefs', { method: 'PUT', body: { about: $('sAbout').value, instructions: $('sInstr').value, language: $('sLang').value, style: $('sStyle').value, memory: $('sMem').checked } })).prefs;
+      S.prefs = (await api('/chatbot/prefs', { method: 'PUT', body: { about: $('sAbout').value, instructions: $('sInstr').value, language: $('sLang').value, style: $('sStyle').value, trustedOnly: $('sTrusted').checked, memory: $('sMem').checked } })).prefs;
       $('settings').close(); toast('Settings saved');
     } catch (e) { $('sMsg').textContent = e.message; }
   };

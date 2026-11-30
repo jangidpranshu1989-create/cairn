@@ -95,8 +95,11 @@ fun ArtifactViewer(start: Art, onDismiss: () -> Unit, onFix: (Art, String) -> Un
     }
 }
 
-/** Isolated origin for artifacts: never Cairn Cloud's, so artifact code can't read the app's or the server's storage. */
-private const val ART_ORIGIN = "https://artifact.cairn.invalid/"
+/**
+ * Isolated origin per artifact: never Cairn Cloud's, and never shared between artifacts, so one artifact's code can't read
+ * another's localStorage (or the app's or the server's).
+ */
+fun artOrigin(id: String): String = "https://${id.lowercase().filter { it in 'a'..'z' || it in '0'..'9' }.take(40).ifBlank { "a" }}.artifact.cairn.invalid/"
 
 /**
  * Runs an artifact on-device: the bundled copy of Cairn Cloud's sandbox runner (server/web/chat/sandbox.html, copied into
@@ -128,12 +131,12 @@ private fun Sandbox(a: Art, onError: (String) -> Unit) {
                 override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
                     if (!req.isForMainFrame) return false
                     val u = req.url.toString()
-                    if (u.startsWith(ART_ORIGIN)) return false // in-page anchors (#section) stay in the preview
+                    if (u.startsWith(artOrigin(a.id))) return false // in-page anchors (#section) stay in the preview
                     if (u.startsWith("http://") || u.startsWith("https://")) openLink(ctx, u)
                     return true
                 }
             }
-            loadDataWithBaseURL(ART_ORIGIN, html, "text/html", "utf-8", null)
+            loadDataWithBaseURL(artOrigin(a.id), html, "text/html", "utf-8", null)
         }
     }, modifier = Modifier.fillMaxSize(), onRelease = { it.destroy() })
 }

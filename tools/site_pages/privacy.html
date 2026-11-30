@@ -6,7 +6,7 @@ desc: How Cairn handles your data: browsing data stays on your device, AI reques
     <span class="eyebrow rv">Legal</span>
     <h1 class="rv">Privacy Policy</h1>
     <p class="lead rv">The short version: your browsing stays on your device, we never sell your data, and the agent never pays without you.</p>
-    <p class="meta-line rv">Last updated {{DATE}} · Applies to the Cairn browser, Cairn for Android, the Cairn website and Cairn Cloud</p>
+    <p class="meta-line rv">Last updated {{DATE}} · Applies to the Cairn browser, Cairn for Android, Cairn Chat, the Cairn website and Cairn Cloud</p>
   </div>
 </section>
 
@@ -18,6 +18,7 @@ desc: How Cairn handles your data: browsing data stays on your device, AI reques
       <a href="#ai">AI requests</a>
       <a href="#cloud">Cairn Cloud account</a>
       <a href="#phone">Cairn for Android</a>
+      <a href="#chat">Cairn Chat</a>
       <a href="#web">This website</a>
       <a href="#sharing">Sharing</a>
       <a href="#retention">Retention</a>
@@ -32,7 +33,7 @@ desc: How Cairn handles your data: browsing data stays on your device, AI reques
         <li><strong>No ads, no data sales, no tracking pixels.</strong> Cairn has no advertising business and does not sell or rent personal data.</li>
         <li><strong>Anonymous usage stats.</strong> The Android and desktop apps send a random install id created on your device (not linked to your account, phone number or hardware ids), the event name (for example app opened, still in use, search made, agent started), Cairn version, OS version, language and time zone. We never receive the sites you visit, page titles, what you search or type. Turn it off any time in Settings → Privacy → Share anonymous usage stats. Counts are kept as daily totals.</li>
         <li><strong>Browsing data is local.</strong> History, bookmarks, downloads, saved passwords and settings are stored on your computer.</li>
-        <li><strong>AI goes through Cairn Cloud.</strong> When you use the assistant, the relevant text is sent through Cairn Cloud to an AI provider (Groq, NVIDIA, Google Gemini or OpenRouter, then the free Kilo Gateway, OVHcloud AI Endpoints or Pollinations if those are busy). Cairn does not store prompts or answers.</li>
+        <li><strong>AI goes through Cairn Cloud.</strong> When you use the assistant, the relevant text is sent through Cairn Cloud to an AI provider (Groq, NVIDIA, Google Gemini or OpenRouter, then the free Kilo Gateway, OVHcloud AI Endpoints or Pollinations if those are busy). The browser assistant does not store prompts or answers. Cairn Chat is different: it keeps your chats so you can come back to them (see <a href="#chat">Cairn Chat</a>).</li>
         <li><strong>An account is optional.</strong> You only need one for phone pairing, payment approvals, file transfer and sync.</li>
         <li><strong>The agent cannot pay on its own.</strong> Payments always require your explicit approval.</li>
       </ul>
@@ -75,6 +76,18 @@ desc: How Cairn handles your data: browsing data stays on your device, AI reques
       <h2 id="phone">Cairn for Android</h2>
       <p>Cairn for Android stores its sign-in token in the Android Keystore and keeps a connection to Cairn Cloud so approvals arrive instantly. Biometric checks are performed by Android; we never receive fingerprints or face data. Files you accept are saved to Download/Cairn or the folder you named. The app has no third-party analytics or advertising SDKs. It sends anonymous usage counts to Cairn Cloud (see “Anonymous usage stats” below), which you can turn off in Settings → Privacy.</p>
 
+      <h2 id="chat">Cairn Chat</h2>
+      <p>Cairn Chat (the chat app for Android and the web) is a chat history product, so unlike the browser assistant it stores what you send:</p>
+      <ul>
+        <li><strong>Chats:</strong> your messages, Cairn's answers, chat titles, sources, artifacts and files it made, kept on Cairn Cloud until you delete the chat. An answer that's still being written keeps going on the server if you close the app, so it's saved and waiting when you come back.</li>
+        <li><strong>Uploads:</strong> photos and files you attach. Photos are resized (longest side 1600 px) and stored, up to 300 MB per user — the oldest are removed first when you go over. Text from documents is kept with the message. Voice messages and audio are transcribed and the recording is not kept.</li>
+        <li><strong>Memory:</strong> short facts Cairn saves about you (it saves important details automatically and tells you when it does). See, delete or turn off memory any time in Settings → Memory.</li>
+        <li><strong>Settings:</strong> your language, style, custom instructions and whether to use trusted providers only.</li>
+        <li><strong>Guest mode:</strong> without an account, chats are tied to a random guest token on your device. Signing in moves them into your account.</li>
+      </ul>
+      <p><strong>Where it's stored:</strong> Cairn Cloud's database, with encrypted-in-transit snapshots and photos in a private <a href="https://supabase.com/privacy" rel="noopener" target="_blank">Supabase</a> Storage bucket so nothing is lost when the server restarts. <strong>Who processes it:</strong> your messages and photos go to the AI providers listed under AI requests; turn on Settings → Trusted providers only to skip the free community gateways (Kilo, OVHcloud, Pollinations). Read-aloud and voice mode send the text or audio to <a href="https://elevenlabs.io/privacy-policy" rel="noopener" target="_blank">ElevenLabs</a> (or Groq Whisper) when available. Photo search sends only the search words to <a href="https://www.pexels.com/privacy-policy/" rel="noopener" target="_blank">Pexels</a>, <a href="https://unsplash.com/privacy" rel="noopener" target="_blank">Unsplash</a> or Openverse. Web search, news and weather send only the query.</p>
+      <p><strong>Deleting:</strong> delete one chat (with its photos and files), all chats, or your memories in Settings. Deleting your account deletes all your chats, uploads, memories and settings immediately; database backups roll off within 30 days. Cairn Chat has no ads, no third-party analytics and never uses your chats to train models.</p>
+
       <h2 id="web">This website</h2>
       <p>The Cairn website uses no cookies and no third-party scripts. It counts visits itself: a random visitor id kept in your browser's local storage, the page path, the referring site's domain, campaign tags in the link, mobile or desktop, and your time zone. Nothing is counted if your browser sends Do Not Track or Global Privacy Control. Fonts are self-hosted. If you use the contact form or the Pro waitlist, we store your name (optional), email, message and IP address (to block spam) and use them only to reply to you or tell you about Pro.</p>
 
@@ -87,7 +100,7 @@ desc: How Cairn handles your data: browsing data stays on your device, AI reques
       <p>Online stores the agent visits for you see a normal browser visit. When you ask the agent to buy something, the checkout details you approved are submitted to that store, under that store's privacy policy.</p>
 
       <h2 id="retention">Retention</h2>
-      <p>Account data is kept while your account exists. Transfers are deleted after download or 24 hours; approval requests after 30 days; contact messages after 12 months; security logs after 12 months. When you delete your account, your account record, sessions, passkeys, devices, transfers and sync data are deleted immediately; backups roll off within 30 days.</p>
+      <p>Account data is kept while your account exists. Cairn Chat chats are kept until you delete them, and unused uploads after 24 hours. Transfers are deleted after download or 24 hours; approval requests after 30 days; contact messages after 12 months; security logs after 12 months. When you delete your account, your account record, sessions, passkeys, devices, transfers, sync data and Cairn Chat chats, uploads and memories are deleted immediately; backups roll off within 30 days.</p>
 
       <h2 id="rights">Your rights and choices</h2>
       <ul>

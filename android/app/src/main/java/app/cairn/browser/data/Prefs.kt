@@ -115,6 +115,8 @@ object Prefs {
     var payDailyLimit by int("payDailyLimit", 1000)      // all agent payments in a day
     var paySpentDay by str("paySpentDay", "")
     var paySpent by int("paySpent", 0)
+    /** Sites you've approved a payment on yourself (fingerprint). Autopay only ever runs on these. */
+    var payMerchants by str("payMerchants", "")
     var replyLanguage by str("replyLanguage", "auto")
     var shoppingCountry by str("shoppingCountry", "IN")
     var agentMaxSteps by int("agentMaxStepsV2", 45)

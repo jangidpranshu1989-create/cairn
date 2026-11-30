@@ -33,8 +33,8 @@ android {
         applicationId = "app.cairn.chat"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.4.1"
+        versionCode = 10
+        versionName = "1.5.0"
         buildConfigField("String", "DEFAULT_SERVER", "\"${(project.findProperty("cairnServer") as String?) ?: "https://cairn-cloud-zzhe.onrender.com"}\"")
     }
 
@@ -76,5 +76,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("androidx.webkit:webkit:1.18.0")
+    // Real backdrop blur for the glass top bar, composer and sheets (falls back to a tint below Android 12).
+    implementation("dev.chrisbanes.haze:haze:1.0.2")
     testImplementation("junit:junit:4.13.2")
 }

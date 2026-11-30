@@ -1,0 +1,3 @@
+Cairn 3.9.2
+- The first payment on a new site always asks for your fingerprint.
+- Auto-pay only runs on sites you approved before.

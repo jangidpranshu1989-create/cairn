@@ -201,9 +201,30 @@ object Api {
     suspend fun savePrefs(p: JSONObject): JSONObject = withContext(Dispatchers.IO) { authed { url(ep("/chatbot/prefs")).put(p.toString().toRequestBody(JSON)) }.obj().getJSONObject("prefs") }
     suspend fun forget(id: String) = withContext(Dispatchers.IO) { authed { url(ep("/chatbot/memory/$id")).delete() }.text(); Unit }
 
-    /** Sends a message and streams the answer. Blocks until the stream ends; [onCall] gets the call so it can be stopped. */
+    /** Sends a message and streams the answer. Blocks until the stream ends; [onCall] gets the call so it can be stopped.
+     *  The answer is "detached": it keeps being written on the server if this connection drops (app in the background),
+     *  and [live] picks it up again. */
     fun stream(threadId: String, body: JSONObject, onCall: (Call) -> Unit, onEvent: (JSONObject) -> Unit) {
+        body.put("detach", true)
         val req = { Request.Builder().url(ep("/chatbot/threads/$threadId/messages")).header("Accept", "text/event-stream").post(body.toString().toRequestBody(JSON)) }
+        sse(req, onCall, onEvent)
+    }
+
+    /** Re-attaches to an answer that's still being written (or just finished), replaying events from [from]. False when there is none. */
+    fun live(threadId: String, from: Int, onCall: (Call) -> Unit, onEvent: (JSONObject) -> Unit): Boolean = try {
+        sse({ Request.Builder().url(ep("/chatbot/threads/$threadId/live?from=$from")).header("Accept", "text/event-stream") }, onCall, onEvent); true
+    } catch (e: ApiException) { if (e.code == 404) false else throw e }
+
+    /** Is an answer being written for this chat right now? Returns the number of events so far, or -1. */
+    suspend fun liveStatus(threadId: String): Int = withContext(Dispatchers.IO) {
+        runCatching { authed { url(ep("/chatbot/threads/$threadId/live?status=1")) }.obj() }.getOrNull()
+            ?.takeIf { it.optBoolean("live") }?.optInt("events", 0) ?: -1
+    }
+
+    /** Stops the answer on the server too (it would otherwise keep going after the app disconnects). */
+    fun stopTurn(threadId: String) { runCatching { authed { url(ep("/chatbot/threads/$threadId/stop")).post("{}".toRequestBody(JSON)) }.close() } }
+
+    private fun sse(req: () -> Request.Builder, onCall: (Call) -> Unit, onEvent: (JSONObject) -> Unit) {
         fun call(): Response {
             val c = streamHttp.newCall(req().header("Authorization", "Bearer ${bearer()}").build()); onCall(c); return c.execute()
         }

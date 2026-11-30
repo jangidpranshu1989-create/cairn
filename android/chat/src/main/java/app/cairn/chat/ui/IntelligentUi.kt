@@ -21,6 +21,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -31,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.cairn.chat.data.Api
 import app.cairn.chat.data.Chat
 import org.json.JSONArray
 import org.json.JSONObject
@@ -51,8 +54,13 @@ fun UiBlock(json: String, streaming: Boolean, fallback: @Composable () -> Unit) 
     if (spec == null) { if (streaming) UiPlaceholder() else fallback(); return }
     val type = spec.optString("type").lowercase()
     if (type !in UI_TYPES) { fallback(); return }
-    val shape = RoundedCornerShape(18.dp)
-    Column(Modifier.fillMaxWidth().clip(shape).background(C.surface).border(1.dp, C.line2, shape).padding(16.dp).animateContentSize(tween(180)),
+    val shape = RoundedCornerShape(20.dp)
+    // Enter once: fade up (like ChatGPT's widgets), then stay put while the answer keeps streaming around it.
+    val still = androidx.compose.ui.platform.LocalInspectionMode.current
+    val shown = remember(json) { androidx.compose.animation.core.Animatable(if (still) 1f else 0f) }
+    LaunchedEffect(json) { shown.animateTo(1f, tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+    val card = Modifier.fillMaxWidth().glass(shape).padding(16.dp)
+    Column(if (still) card else Modifier.graphicsLayer { alpha = shown.value; translationY = (1f - shown.value) * 24f }.then(card).animateContentSize(tween(180)),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val title = spec.optString("title").ifBlank { spec.optString("prompt") }
         if (title.isNotBlank() && type != "choices") Row(verticalAlignment = Alignment.CenterVertically) {
@@ -71,15 +79,24 @@ fun UiBlock(json: String, streaming: Boolean, fallback: @Composable () -> Unit) 
             "quiz" -> UiQuiz(spec, json)
             "stats" -> UiStats(spec)
             "choices" -> UiChoices(spec)
+            "recipe" -> UiRecipe(spec)
+            "places" -> UiPlaces(spec)
+            "cards", "carousel" -> UiCards(spec)
+            "timeline" -> UiTimeline(spec)
+            "table" -> UiTable(spec)
+            "flashcards" -> UiFlashcards(spec)
+            "form" -> UiForm(spec)
         }
     }
 }
 
-private val UI_TYPES = setOf("calculator", "chart", "compare", "checklist", "steps", "quiz", "stats", "choices")
+private val UI_TYPES = setOf("calculator", "chart", "compare", "checklist", "steps", "quiz", "stats", "choices",
+    "recipe", "places", "cards", "carousel", "timeline", "table", "flashcards", "form")
 
 private fun iconFor(type: String) = when (type) {
     "calculator" -> Ic.Tune; "chart" -> Ic.TrendingUp; "compare" -> Ic.Sheet; "checklist" -> Ic.Check; "steps" -> Ic.CornerDownRight
-    "quiz" -> Ic.QuestionAnswer; "stats" -> Ic.Zap; else -> Ic.Sparkle
+    "quiz" -> Ic.QuestionAnswer; "stats" -> Ic.Zap; "recipe" -> Ic.Check; "places" -> Ic.Globe; "table" -> Ic.Sheet
+    "timeline" -> Ic.CornerDownRight; "flashcards" -> Ic.Lightbulb; "form" -> Ic.Edit; else -> Ic.Sparkle
 }
 
 @Composable
@@ -444,4 +461,222 @@ private fun UiChoices(spec: JSONObject) {
                     .clickable(enabled = sent == null && !Chat.busy) { sent = o; Chat.send(o) }.padding(horizontal = 14.dp, vertical = 9.dp))
         }
     }
+}
+
+// ---------- Intelligent UI 2.0: recipe, places, cards, timeline, table, flashcards, form ----------
+
+/** Rows that slide in one after another (0.42 s each, staggered), like ChatGPT's intelligent UI. */
+@Composable
+private fun Stagger(i: Int, content: @Composable () -> Unit) {
+    val still = androidx.compose.ui.platform.LocalInspectionMode.current
+    val a = remember { androidx.compose.animation.core.Animatable(if (still) 1f else 0f) }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(60L * minOf(i, 10)); a.animateTo(1f, tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+    Box(if (still) Modifier else Modifier.graphicsLayer { alpha = a.value; translationY = (1f - a.value) * 14f }) { content() }
+}
+
+private fun qtyText(q: Double): String {
+    val r = if (q >= 10) kotlin.math.round(q) else kotlin.math.round(q * 4) / 4
+    val w = kotlin.math.floor(r).toInt(); val f = r - w
+    val fr = when { abs(f - .25) < .01 -> "¼"; abs(f - .5) < .01 -> "½"; abs(f - .75) < .01 -> "¾"; f > .01 -> String.format(Locale.US, "%.2f", f).trimEnd('0').removePrefix("0"); else -> "" }
+    return if (w == 0 && fr.isNotEmpty()) fr else if (fr.isEmpty()) "$w" else "$w $fr"
+}
+
+@Composable
+private fun UiRecipe(spec: JSONObject) {
+    val base = max(1, spec.optInt("servings", 2)); var n by remember(spec) { mutableIntStateOf(base) }
+    val ings = remember(spec) { spec.optJSONArray("ingredients").let { a -> a.objects().ifEmpty { a.strings().map { JSONObject().put("item", it) } } } }
+    val steps = remember(spec) { spec.optJSONArray("steps").strings() }
+    val got = remember(spec) { mutableStateListOf<Int>() }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        spec.optString("time").takeIf { it.isNotBlank() }?.let { Text(it, color = C.muted, fontSize = 12.sp, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(C.surface2).padding(horizontal = 8.dp, vertical = 3.dp)) }
+        Spacer(Modifier.weight(1f))
+        Row(Modifier.clip(CircleShape).background(C.surface2), verticalAlignment = Alignment.CenterVertically) {
+            Text("−", color = C.text, fontSize = 18.sp, modifier = Modifier.clickable { if (n > 1) { n--; haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) } }.padding(horizontal = 14.dp, vertical = 4.dp))
+            Text("$n serving${if (n > 1) "s" else ""}", color = C.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("+", color = C.text, fontSize = 18.sp, modifier = Modifier.clickable { if (n < 50) { n++; haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) } }.padding(horizontal = 14.dp, vertical = 4.dp))
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        ings.forEachIndexed { k, x ->
+            Stagger(k) {
+                val on = k in got
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { if (on) got.remove(k) else got.add(k) }.padding(vertical = 7.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(18.dp).clip(RoundedCornerShape(5.dp)).background(if (on) C.agent else Color.Transparent).border(1.5.dp, if (on) C.agent else C.line2, RoundedCornerShape(5.dp)), contentAlignment = Alignment.Center) {
+                        if (on) Icon(Ic.Check, null, Modifier.size(12.dp), tint = Color.White)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    val q = if (x.has("qty") || x.has("amount")) x.optDouble("qty", x.optDouble("amount")).takeIf { !it.isNaN() } else null
+                    val qt = q?.let { qtyText(it * n / base) }.orEmpty()
+                    Text(buildString { if (qt.isNotEmpty()) append("$qt "); x.optString("unit").takeIf { it.isNotBlank() }?.let { append("$it ") }; append(x.optString("item").ifBlank { x.optString("name") }) },
+                        color = if (on) C.faint else C.text, fontSize = 14.sp)
+                }
+            }
+        }
+    }
+    if (steps.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        steps.forEachIndexed { k, t ->
+            Stagger(ings.size + k) {
+                Row {
+                    Text("${k + 1}", color = C.agent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.widthIn(min = 22.dp))
+                    Text(t, color = C.text, fontSize = 14.sp, lineHeight = 20.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RailCard(k: Int, img: String, onClick: (() -> Unit)?, body: @Composable ColumnScope.() -> Unit) {
+    Stagger(k) {
+        val shape = RoundedCornerShape(16.dp)
+        Column(Modifier.width(220.dp).clip(shape).background(C.surface2).border(1.dp, C.line, shape).then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)) {
+            if (img.startsWith("http") || img.startsWith("blob/")) NetImage(Api.abs(img), Modifier.fillMaxWidth().height(124.dp).background(C.surface3), placeholder = { ShimmerBox() })
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp), content = body)
+        }
+    }
+}
+
+@Composable
+private fun UiPlaces(spec: JSONObject) {
+    val ctx = LocalContext.current
+    val items = remember(spec) { spec.optJSONArray("items").objects() }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items.forEachIndexed { k, x ->
+            val q = java.net.URLEncoder.encode(listOf(x.optString("name"), x.optString("area").ifBlank { x.optString("city") }).filter { it.isNotBlank() }.joinToString(", "), "UTF-8")
+            RailCard(k, x.optString("img"), { openLink(ctx, "https://www.google.com/maps/search/?api=1&query=$q") }) {
+                Text(x.optString("name"), color = C.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                x.optString("area").takeIf { it.isNotBlank() }?.let { Text(it, color = C.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (x.has("rating")) Text("★ ${x.optString("rating")}", color = C.warn, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    x.optString("price").takeIf { it.isNotBlank() }?.let { Text(it, color = C.muted, fontSize = 12.sp) }
+                }
+                x.optString("note").takeIf { it.isNotBlank() }?.let { Text(it, color = C.muted, fontSize = 12.5.sp, lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+                Text("Open in Maps", color = C.agent, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun UiCards(spec: JSONObject) {
+    val ctx = LocalContext.current
+    val items = remember(spec) { spec.optJSONArray("items").objects() }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items.forEachIndexed { k, x ->
+            val url = x.optString("url").takeIf { it.startsWith("http") }
+            RailCard(k, x.optString("img"), url?.let { u -> { openLink(ctx, u) } }) {
+                x.optString("badge").takeIf { it.isNotBlank() }?.let { Text(it, color = C.agent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(C.agentSoft).padding(horizontal = 7.dp, vertical = 2.dp)) }
+                Text(x.optString("title").ifBlank { x.optString("name") }, color = C.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                x.optString("subtitle").takeIf { it.isNotBlank() }?.let { Text(it, color = C.muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                x.optString("price").takeIf { it.isNotBlank() }?.let { Text(it, color = C.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+                x.optJSONArray("points").strings().take(4).forEach { Text("• $it", color = C.muted, fontSize = 12.5.sp, lineHeight = 17.sp) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UiTimeline(spec: JSONObject) {
+    val items = remember(spec) { spec.optJSONArray("items").objects() }
+    Column {
+        items.forEachIndexed { i, x ->
+            Stagger(i) {
+                Row(Modifier.height(IntrinsicSize.Min)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.padding(top = 4.dp).size(10.dp).clip(CircleShape).background(C.agent))
+                        if (i < items.lastIndex) Box(Modifier.width(2.dp).weight(1f).background(C.line2))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f).padding(bottom = if (i < items.lastIndex) 14.dp else 0.dp)) {
+                        x.optString("date").ifBlank { x.optString("time") }.takeIf { it.isNotBlank() }?.let { Text(it, color = C.agent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                        Text(x.optString("title"), color = C.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                        x.optString("detail").takeIf { it.isNotBlank() }?.let { Text(it, color = C.muted, fontSize = 13.5.sp, lineHeight = 19.sp) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UiTable(spec: JSONObject) {
+    val cols = remember(spec) { spec.optJSONArray("columns").strings() }
+    val rows0 = remember(spec) { spec.optJSONArray("rows").let { a -> if (a == null) emptyList() else (0 until a.length()).map { i -> a.optJSONArray(i).strings() } } }
+    var by by remember(spec) { mutableIntStateOf(-1) }; var dir by remember(spec) { mutableIntStateOf(1) }
+    fun num(v: String) = Regex("-?\\d+(\\.\\d+)?").find(v.replace(",", ""))?.value?.toDoubleOrNull()
+    val rows = remember(rows0, by, dir) {
+        if (by < 0) rows0 else rows0.sortedWith { a, b ->
+            val x = a.getOrElse(by) { "" }; val y = b.getOrElse(by) { "" }
+            val nx = num(x); val ny = num(y)
+            (if (nx != null && ny != null) nx.compareTo(ny) else x.compareTo(y, true)) * dir
+        }
+    }
+    Column(Modifier.horizontalScroll(rememberScrollState())) {
+        Row {
+            cols.forEachIndexed { k, c ->
+                Text(c + if (by == k) (if (dir > 0) " ↑" else " ↓") else "", color = C.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.width(128.dp).clickable { dir = if (by == k) -dir else 1; by = k }.padding(vertical = 8.dp, horizontal = 6.dp))
+            }
+        }
+        HorizontalDividerLine()
+        rows.forEach { r ->
+            Row { cols.indices.forEach { k -> Text(r.getOrElse(k) { "" }, color = C.text, fontSize = 13.5.sp, modifier = Modifier.width(128.dp).padding(vertical = 8.dp, horizontal = 6.dp)) } }
+            HorizontalDividerLine()
+        }
+    }
+}
+
+@Composable private fun HorizontalDividerLine() = Box(Modifier.width(2000.dp).height(1.dp).background(C.line))
+
+@Composable
+private fun UiFlashcards(spec: JSONObject) {
+    val cards = remember(spec) { spec.optJSONArray("cards").objects().filter { it.optString("front").isNotBlank() || it.optString("q").isNotBlank() } }
+    if (cards.isEmpty()) return
+    var i by remember(spec) { mutableIntStateOf(0) }; var back by remember(spec) { mutableStateOf(false) }
+    val rot by animateFloatAsState(if (back) 180f else 0f, tween(450), label = "flip")
+    val c = cards[i.coerceIn(0, cards.lastIndex)]
+    Box(Modifier.fillMaxWidth().height(170.dp).graphicsLayer { rotationY = rot; cameraDistance = 12f * density }
+        .clip(RoundedCornerShape(16.dp)).background(if (rot > 90f) C.agentSoft else C.surface2).clickable { back = !back }.padding(18.dp), contentAlignment = Alignment.Center) {
+        Text(if (rot > 90f) c.optString("back").ifBlank { c.optString("a") } else c.optString("front").ifBlank { c.optString("q") },
+            color = C.text, fontSize = 16.sp, fontWeight = if (rot > 90f) FontWeight.Normal else FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.graphicsLayer { rotationY = if (rot > 90f) 180f else 0f })
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("‹ Prev", color = if (i > 0) C.agent else C.faint, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = i > 0) { i--; back = false }.padding(8.dp))
+        Text("${i + 1} / ${cards.size}  ·  tap to flip", color = C.muted, fontSize = 12.sp, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text("Next ›", color = if (i < cards.lastIndex) C.agent else C.faint, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = i < cards.lastIndex) { i++; back = false }.padding(8.dp))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun UiForm(spec: JSONObject) {
+    val fields = remember(spec) { spec.optJSONArray("fields").objects().filter { it.optString("id").isNotBlank() } }
+    val vals = remember(spec) { mutableStateMapOf<String, String>().apply { fields.forEach { f -> put(f.optString("id"), f.optString("value").ifBlank { f.optJSONArray("options").strings().firstOrNull().takeIf { f.optString("kind") == "select" }.orEmpty() }) } } }
+    var sent by remember(spec) { mutableStateOf(false) }
+    fields.forEachIndexed { k, f ->
+        val id = f.optString("id"); val opts = f.optJSONArray("options").strings()
+        Stagger(k) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(f.optString("label").ifBlank { id }, color = C.muted, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                if (opts.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    opts.forEach { o -> val on = vals[id] == o
+                        Text(o, color = if (on) Color.White else C.text, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(if (on) C.agent else C.surface2)
+                            .clickable(enabled = !sent) { vals[id] = o }.padding(horizontal = 12.dp, vertical = 7.dp)) }
+                } else androidx.compose.foundation.text.BasicTextField(vals[id].orEmpty(), { if (!sent) vals[id] = it.take(200) }, singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = C.text), cursorBrush = androidx.compose.ui.graphics.SolidColor(C.agent),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = if (f.optString("kind") == "number") androidx.compose.ui.text.input.KeyboardType.Number else androidx.compose.ui.text.input.KeyboardType.Text),
+                    decorationBox = { inner -> Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.surface2).border(1.dp, C.line, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        if (vals[id].isNullOrEmpty()) Text(f.optString("placeholder"), color = C.faint, fontSize = 14.sp); inner() } })
+            }
+        }
+    }
+    val tpl = spec.optString("template")
+    Text(if (sent) "Sent" else spec.optString("submit").ifBlank { "Send" }, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (sent || Chat.busy) C.faint else C.agent).clickable(enabled = !sent && !Chat.busy) {
+            val text = if (tpl.isNotBlank()) Regex("\\{(\\w+)\\}").replace(tpl) { vals[it.groupValues[1]].orEmpty().ifBlank { "—" } }
+                else fields.joinToString("\n") { "${it.optString("label").ifBlank { it.optString("id") }}: ${vals[it.optString("id")].orEmpty().ifBlank { "—" }}" }
+            sent = true; Chat.send(text)
+        }.padding(vertical = 12.dp))
 }

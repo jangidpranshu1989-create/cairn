@@ -10,8 +10,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PayGateTest {
-    private fun d(page: Double?, ai: Double?, autopay: Boolean = true, limit: Int = 100_000, spent: Int = 0, daily: Int = 200_000) =
-        PayGate.decide(page, ai, autopay, hasUpi = true, kind = "payment", perPaymentLimit = limit, spentToday = spent, dailyLimit = daily)
+    private fun d(page: Double?, ai: Double?, autopay: Boolean = true, limit: Int = 100_000, spent: Int = 0, daily: Int = 200_000, known: Boolean = true) =
+        PayGate.decide(page, ai, autopay, hasUpi = true, kind = "payment", perPaymentLimit = limit, spentToday = spent, dailyLimit = daily, knownMerchant = known)
+
+    @Test fun firstTimeMerchantAlwaysAsks() {
+        val v = d(99.0, 99.0, known = false)
+        assertTrue(v is PayGate.Verdict.Ask)
+        assertEquals(99.0, (v as PayGate.Verdict.Ask).amount!!, 0.0)
+    }
+    @Test fun merchantListRemembersAndMatches() {
+        var list = ""
+        assertFalse(PayGate.isKnown("www.swiggy.com", list))
+        list = PayGate.remember("www.Swiggy.com", list)
+        assertTrue(PayGate.isKnown("swiggy.com", list))
+        assertTrue(PayGate.isKnown("m.swiggy.com", list))
+        assertFalse(PayGate.isKnown("swiggy.com.evil.site", list))
+        assertFalse(PayGate.isKnown("", list))
+        repeat(40) { list = PayGate.remember("shop$it.in", list) }
+        assertEquals(30, list.split(',').size)
+        list = PayGate.remember("shop0.in", list)
+        assertTrue(list.startsWith("shop0.in,")); assertEquals(1, list.split(',').count { it == "shop0.in" })
+    }
 
     @Test fun autoWhenPageAndAiAgree() = assertEquals(PayGate.Verdict.Auto(84490.0), d(84490.0, 84490.0))
     @Test fun autoUsesPageAmountWhenAiSilent() = assertEquals(PayGate.Verdict.Auto(499.0), d(499.0, null))

@@ -52,6 +52,14 @@ export function listThreads(userId, q = '') {
     : db.prepare('SELECT id, title, pinned, updated_at FROM chat_threads WHERE user_id=? ORDER BY pinned DESC, updated_at DESC LIMIT 300').all(userId);
   return rows.map(r => ({ id: r.id, title: r.title, pinned: !!r.pinned, updatedAt: r.updated_at }));
 }
+/** The user's other recent chats (last 7 days): title, when, and what they last said, so Cairn can pick up where they left off. */
+export function recentChats(userId, exceptId, limit = 5) {
+  const since = Date.now() - 7 * 86_400_000;
+  return db.prepare(`SELECT t.id, t.title, t.updated_at,
+      (SELECT content FROM chat_messages m WHERE m.thread_id=t.id AND m.role='user' AND m.content<>'' ORDER BY m.created_at DESC LIMIT 1) AS last
+    FROM chat_threads t WHERE t.user_id=? AND t.id<>? AND t.updated_at>=? ORDER BY t.updated_at DESC LIMIT ?`).all(userId, exceptId || '', since, limit)
+    .filter(r => r.last).map(r => ({ title: r.title, at: r.updated_at, last: String(r.last).replace(/\s+/g, ' ').slice(0, 140) }));
+}
 export function getThread(userId, id) {
   return db.prepare('SELECT * FROM chat_threads WHERE id=? AND user_id=?').get(id, userId) || null;
 }

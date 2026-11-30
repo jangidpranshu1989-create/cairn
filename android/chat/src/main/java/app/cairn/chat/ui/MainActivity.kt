@@ -93,7 +93,24 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
 
-    override fun onStop() { super.onStop(); if (Recorder.active) Recorder.cancel() }
+    override fun onStop() { super.onStop(); Chat.foreground = false; if (Recorder.active) Recorder.cancel() }
+
+    override fun onStart() {
+        super.onStart(); Chat.foreground = true; Replies.clear(this)
+        // Coming back: if the answer was cut off while we were away, pick it up again (or show the saved one).
+        val tid = Chat.threadId
+        if (tid != null && !Chat.busy && !Chat.loading) lifecycleScope.launch { if (Api.liveStatus(tid) >= 0 && !Chat.busy && Chat.threadId == tid && Chat.messages.lastOrNull()?.role == "user") Chat.resume(tid) }
+    }
+
+    private val notifyPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (!ok) Store.notifyReplies = false }
+    /** Asks once (Android 13+) so Cairn can say when an answer is ready. */
+    fun askNotifications(force: Boolean = true) {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        if (!force && Store.askedNotify) return
+        Store.askedNotify = true
+        runCatching { notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+    }
 
     private fun handle(i: Intent?) {
         i ?: return
@@ -115,6 +132,11 @@ class MainActivity : ComponentActivity() {
             ACTION_CAMERA -> window.decorView.post { takePhoto() }
             ACTION_PHOTO -> window.decorView.post { pickPhoto() }
             ACTION_FILE -> window.decorView.post { pickDocument() }
+            ACTION_OPEN_THREAD -> {
+                val tid = i.getStringExtra("thread")
+                if (tid != null && tid != Chat.threadId) Chat.open(tid)
+                if (i.getBooleanExtra("focus", false)) Ui.focusComposer++
+            }
             ACTION_TYPE -> { if (Chat.messages.isNotEmpty()) Chat.newChat(); Ui.focusComposer++ }
             ACTION_VOICE_NOTE -> window.decorView.post { recordVoice() }
             Intent.ACTION_PROCESS_TEXT -> i.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()?.take(8000)?.let { Ui.incoming = Incoming(draft = "\"$it\"\n\n") }
@@ -231,6 +253,7 @@ class MainActivity : ComponentActivity() {
         const val ACTION_PHOTO = "app.cairn.chat.action.PHOTO"
         const val ACTION_FILE = "app.cairn.chat.action.FILE"
         const val ACTION_TYPE = "app.cairn.chat.action.TYPE"
+        const val ACTION_OPEN_THREAD = "app.cairn.chat.action.OPEN_THREAD"
         const val ACTION_VOICE_NOTE = "app.cairn.chat.action.VOICE_NOTE"
     }
 }

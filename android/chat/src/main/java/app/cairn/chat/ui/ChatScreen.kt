@@ -27,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import dev.chrisbanes.haze.haze
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.animation.animateContentSize
@@ -55,21 +57,41 @@ fun ChatScreen() {
             Sidebar(onPick = { scope.launch { drawer.close() } })
         }
     }) {
-        Column(Modifier.fillMaxSize().background(C.bg).systemBarsPadding().imePadding()) {
-            val scrolled by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 4 } }
-            TopBar(divider = scrolled && Chat.messages.isNotEmpty(), onMenu = { Chat.loadThreads(); scope.launch { drawer.open() } })
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                androidx.compose.animation.Crossfade(Chat.messages.isEmpty() && !Chat.loading, label = "home") { home -> if (home) Home() else Conversation(list) }
-                if (Chat.loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp).align(Alignment.TopCenter), color = C.agent, trackColor = androidx.compose.ui.graphics.Color.Transparent)
-            }
-            AnimatedVisibility(Chat.banner != null) {
-                Row(Modifier.padding(horizontal = 14.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.err.copy(alpha = .12f)).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Ic.WarningAmber, null, Modifier.size(16.dp), tint = C.err); Spacer(Modifier.width(10.dp))
-                    Text(Chat.banner.orEmpty(), color = C.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { Chat.banner = null }, modifier = Modifier.size(32.dp)) { Icon(Ic.Close, "Dismiss", Modifier.size(16.dp), tint = C.muted) }
+        // Glass layout: the chat scrolls under a frosted top bar and composer, over soft aurora lights.
+        val haze = remember { dev.chrisbanes.haze.HazeState() }
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        var topH by remember { mutableStateOf(0.dp) }
+        var bottomH by remember { mutableStateOf(0.dp) }
+        CompositionLocalProvider(LocalHaze provides haze) {
+            Box(Modifier.fillMaxSize().background(C.bg)) {
+                Box(Modifier.fillMaxSize().then(if (androidx.compose.ui.platform.LocalInspectionMode.current) Modifier else Modifier.haze(haze))) {
+                    Aurora(Modifier.fillMaxSize())
+                    val pad = PaddingValues(top = topH, bottom = bottomH)
+                    // Inside the blur source, glass is a translucent tint (a blur can't sample its own source).
+                    CompositionLocalProvider(LocalHaze provides null) {
+                        androidx.compose.animation.Crossfade(Chat.messages.isEmpty() && !Chat.loading, label = "home") { home -> if (home) Home(pad) else Conversation(list, pad) }
+                    }
+                }
+                val scrolled by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 4 } }
+                val glassTop = scrolled && Chat.messages.isNotEmpty()
+                Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).then(if (glassTop) Modifier.glass(edge = false) else Modifier)
+                    .onSizeChanged { topH = with(density) { it.height.toDp() } }) {
+                    Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
+                    TopBar(divider = glassTop, onMenu = { Chat.loadThreads(); scope.launch { drawer.open() } })
+                    if (Chat.loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = C.agent, trackColor = androidx.compose.ui.graphics.Color.Transparent)
+                }
+                Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).imePadding().navigationBarsPadding()
+                    .onSizeChanged { bottomH = with(density) { it.height.toDp() } }) {
+                    AnimatedVisibility(Chat.banner != null) {
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 4.dp).fillMaxWidth().glass(RoundedCornerShape(14.dp)).background(C.err.copy(alpha = .12f)).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Ic.WarningAmber, null, Modifier.size(16.dp), tint = C.err); Spacer(Modifier.width(10.dp))
+                            Text(Chat.banner.orEmpty(), color = C.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { Chat.banner = null }, modifier = Modifier.size(32.dp)) { Icon(Ic.Close, "Dismiss", Modifier.size(16.dp), tint = C.muted) }
+                        }
+                    }
+                    Composer()
                 }
             }
-            Composer()
         }
     }
     if (Ui.settings) SettingsSheet { Ui.settings = false }
@@ -99,7 +121,7 @@ private fun TopBar(divider: Boolean, onMenu: () -> Unit) {
             }
             IconButton(onClick = { Chat.newChat(); Ui.editing = null; Ui.draft = ""; Ui.attachments.clear() }) { Icon(Ic.SquarePen, "New chat", Modifier.size(21.dp), tint = C.text) }
         }
-        HorizontalDivider(color = if (divider) C.line else androidx.compose.ui.graphics.Color.Transparent)
+        HorizontalDivider(color = if (divider) C.edge else androidx.compose.ui.graphics.Color.Transparent)
     }
 }
 
@@ -197,11 +219,11 @@ private data class Idea(val icon: androidx.compose.ui.graphics.vector.ImageVecto
 
 /** A quiet, focused start: the mark, a greeting and four starting points. Nothing animated, nothing to scroll past. */
 @Composable
-private fun Home() {
+private fun Home(pad: PaddingValues = PaddingValues()) {
     val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     val hello = when (h) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; in 17..21 -> "Good evening"; else -> "Working late" }
     val name = if (Store.signedIn) Store.firstName() else ""
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.Center) {
+    Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.Center) {
         Spacer(Modifier.height(36.dp))
         Logo(36.dp)
         Spacer(Modifier.height(22.dp))
@@ -214,7 +236,7 @@ private fun Home() {
             Idea(Ic.FileText, "Write a document", "Make a one-page PDF study plan for learning Python in 30 days"),
             Idea(Ic.Lightbulb, "Explain a concept", "Explain how neural networks learn, simply and clearly"),
         )
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.surface).border(1.dp, C.line, RoundedCornerShape(16.dp))) {
+        Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp))) {
             ideas.forEachIndexed { i, it2 ->
                 if (i > 0) HorizontalDivider(color = C.line, modifier = Modifier.padding(start = 52.dp))
                 Row(Modifier.fillMaxWidth().clickable { Chat.send(it2.prompt) }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -233,7 +255,7 @@ private fun Home() {
 // ---------------------------------------------------------------- Conversation
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Conversation(list: androidx.compose.foundation.lazy.LazyListState) {
+private fun Conversation(list: androidx.compose.foundation.lazy.LazyListState, pad: PaddingValues = PaddingValues()) {
     val scope = rememberCoroutineScope()
     val last = Chat.messages.lastOrNull()
     val n = Chat.messages.size
@@ -248,16 +270,16 @@ private fun Conversation(list: androidx.compose.foundation.lazy.LazyListState) {
     }
     val atBottom by remember { derivedStateOf { !list.canScrollForward } }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = pad.calculateTopPadding() + 10.dp, bottom = pad.calculateBottomPadding() + 20.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
             itemsIndexed(Chat.messages, key = { i, m -> "${i}_${m.role}" }) { i, m ->
                 Box(Modifier.animateItem(fadeInSpec = tween(220), placementSpec = null, fadeOutSpec = null)) {
                     if (m.role == "user") UserBubble(m) else AssistantMessage(m, isLast = i == Chat.messages.lastIndex)
                 }
             }
         }
-        androidx.compose.animation.AnimatedVisibility(!atBottom && n > 0, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+        androidx.compose.animation.AnimatedVisibility(!atBottom && n > 0, Modifier.align(Alignment.BottomCenter).padding(bottom = pad.calculateBottomPadding() + 12.dp),
             enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(), exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut()) {
-            Box(Modifier.size(38.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(C.surface).border(1.dp, C.line2, CircleShape)
+            Box(Modifier.size(38.dp).shadow(6.dp, CircleShape).glass(CircleShape, strong = true)
                 .clickable { scope.launch { list.animateScrollToItem((n - 1).coerceAtLeast(0), Int.MAX_VALUE / 2) } }, contentAlignment = Alignment.Center) {
                 Icon(Ic.ArrowDown, "Scroll to bottom", Modifier.size(18.dp), tint = C.text)
             }
@@ -422,7 +444,7 @@ private fun Composer() {
         val focused = remember { mutableStateOf(false) }
         val border by androidx.compose.animation.animateColorAsState(if (focused.value) C.agent.copy(alpha = .55f) else C.line2, label = "b")
         Row(Modifier.fillMaxWidth().shadow(if (C.dark) 0.dp else 12.dp, shape, ambientColor = C.g1.copy(alpha = .10f), spotColor = C.g1.copy(alpha = .12f))
-            .clip(shape).background(C.surface).border(1.dp, border, shape).padding(6.dp).animateContentSize(), verticalAlignment = Alignment.Bottom) {
+            .glass(shape, edge = false, strong = true).border(1.dp, border, shape).padding(6.dp).animateContentSize(), verticalAlignment = Alignment.Bottom) {
             if (Recorder.active) RecordingBar() else {
             Box(Modifier.size(40.dp).clip(CircleShape).background(C.surface2).clickable { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); Ui.attachSheet = true }, contentAlignment = Alignment.Center) {
                 Icon(Ic.Plus, "Add photos, files or voice", Modifier.size(21.dp), tint = C.text)
@@ -448,7 +470,7 @@ private fun Composer() {
                         2 -> Chat.stop()
                         1 -> { val t = Ui.draft.trim(); val att = Ui.attachments.toList(); val edit = Ui.editing
                             Ui.draft = ""; Ui.attachments.clear(); Ui.editing = null
-                            Chat.send(t, att, editFrom = edit) }
+                            Chat.send(t, att, editFrom = edit); Ui.act.askNotifications(force = false) }
                         else -> Ui.act.startLive()
                     }
                 }, contentAlignment = Alignment.Center) {
@@ -467,3 +489,4 @@ private fun Composer() {
         }
     }
 }
+

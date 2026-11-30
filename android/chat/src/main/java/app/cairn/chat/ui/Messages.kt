@@ -66,7 +66,7 @@ fun UserBubble(m: Msg) {
         }
         if (m.content.isNotBlank()) Box {
             Text(m.content, color = C.text, style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.padding(start = 48.dp).widthIn(max = 330.dp).clip(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)).background(C.bubble)
+                modifier = Modifier.padding(start = 48.dp).widthIn(max = 330.dp).glass(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp), strong = true).background(C.agent.copy(alpha = .10f))
                     .combinedClickable(onClick = {}, onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); menu = true }).padding(horizontal = 16.dp, vertical = 11.dp))
             DropdownMenu(menu, { menu = false }, containerColor = C.surface2) {
                 DropdownMenuItem(text = { Text("Copy", color = C.text) }, leadingIcon = { Icon(Ic.Copy, null, tint = C.muted) }, onClick = { menu = false; copyText(ctx, m.content) })
@@ -106,7 +106,7 @@ fun AssistantMessage(m: Msg, isLast: Boolean) {
         }
         m.cards.forEach { LiveCard(it) }
         if (m.streaming && m.content.isEmpty() && m.images.isEmpty() && m.arts.isEmpty()) ThinkingSkeleton()
-        if (m.content.isNotBlank()) Box(if (m.streaming) Modifier.animateContentSize(tween(160)) else Modifier) { Markdown(m.content, m.sources, link, streaming = m.streaming) }
+        if (m.content.isNotBlank()) Box(if (m.streaming) Modifier.animateContentSize(tween(160)) else Modifier) { Markdown(m.content, m.sources, link, streaming = m.streaming, fresh = m.fresh) }
         if (m.streaming && m.content.isNotBlank()) TypingDots()
         if (m.images.isNotEmpty()) ImageGrid(m.images) { viewing = it }
         m.arts.forEach { a -> ArtCard(a) }
@@ -145,7 +145,8 @@ fun AssistantMessage(m: Msg, isLast: Boolean) {
         }
         if (isLast && !m.streaming && !Chat.busy && m.suggestions.isNotEmpty()) Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             m.suggestions.forEachIndexed { i, sg ->
-                val shown = remember(sg) { androidx.compose.animation.core.Animatable(0f) }
+                val stillShot = androidx.compose.ui.platform.LocalInspectionMode.current
+                val shown = remember(sg) { androidx.compose.animation.core.Animatable(if (stillShot) 1f else 0f) }
                 LaunchedEffect(sg) { kotlinx.coroutines.delay(60L * i); shown.animateTo(1f, tween(260)) }
                 Row(Modifier.graphicsLayer { alpha = shown.value; translationY = (1f - shown.value) * 14f }
                     .clip(RoundedCornerShape(16.dp)).border(1.dp, C.line2, RoundedCornerShape(16.dp)).clickable { Chat.send(sg) }.padding(start = 12.dp, end = 14.dp, top = 9.dp, bottom = 9.dp),

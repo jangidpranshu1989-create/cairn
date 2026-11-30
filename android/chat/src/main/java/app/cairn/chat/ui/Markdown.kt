@@ -177,17 +177,45 @@ fun inlineMd(s: String, cites: Map<Int, Source>, link: Color, codeBg: Color, onL
     append(s.substring(i))
 }
 
+/** While streaming, hide half-written markers on the last line (a lone "**", an open "[") so raw syntax never flashes. */
+fun tidyStreaming(md: String): String {
+    var s = md.replace(Regex("(\\n|^)[ \\t]*\\*{1,2}$"), "$1").replace(Regex("\\[[^\\]\\n]*$"), "")
+    val last = s.substring(s.lastIndexOf('\n') + 1)
+    if (Regex("\\*\\*").findAll(last).count() % 2 == 1) s += "**"
+    else if (!s.trimStart().startsWith("```") && last.count { it == '`' } % 2 == 1) s += "`"
+    return s
+}
+
+/** The newest [tail] characters fade in: full ink a few words back, almost clear at the very end (ChatGPT-style). */
+fun fadeTail(a: AnnotatedString, tail: Int, color: Color): AnnotatedString {
+    if (tail <= 0 || a.isEmpty()) return a
+    val n = minOf(tail, a.length); val start = a.length - n
+    return AnnotatedString.Builder(a).apply {
+        val steps = 6
+        for (k in 0 until steps) {
+            val from = start + n * k / steps; val to = start + n * (k + 1) / steps
+            if (to > from) addStyle(SpanStyle(color = color.copy(alpha = color.alpha * (1f - (k + 1) * 0.13f))), from, to)
+        }
+    }.toAnnotatedString()
+}
+
 @Composable
-fun Markdown(md: String, sources: List<Source>, onLink: (String) -> Unit, modifier: Modifier = Modifier, color: Color = C.text, streaming: Boolean = false) {
-    val blocks = remember(md) { parseMd(md) }
+fun Markdown(md: String, sources: List<Source>, onLink: (String) -> Unit, modifier: Modifier = Modifier, color: Color = C.text, streaming: Boolean = false, fresh: Int = 0) {
+    val blocks = remember(md, streaming) { parseMd(if (streaming) tidyStreaming(md) else md) }
     val cites = remember(sources.size) { sources.associateBy { it.n } }
     val link = C.agent; val codeBg = C.surface3
     val body = MaterialTheme.typography.bodyLarge
-    @Composable fun T(s: String, style: TextStyle = body, c: Color = color, mod: Modifier = Modifier) =
-        Text(remember(s, cites, link) { inlineMd(s, cites, link, codeBg, onLink) }, modifier = mod, style = style, color = c)
+    val lastIdx = blocks.lastIndex
+    var cur = -1
+    @Composable fun T(s: String, style: TextStyle = body, c: Color = color, mod: Modifier = Modifier) {
+        val base = remember(s, cites, link) { inlineMd(s, cites, link, codeBg, onLink) }
+        val tail = if (streaming && cur == lastIdx) fresh else 0
+        Text(if (tail > 0) fadeTail(base, tail, c) else base, modifier = mod, style = style, color = c)
+    }
     SelectionContainer {
         Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             blocks.forEachIndexed { idx, b ->
+                cur = idx
                 when (b) {
                     is MdBlock.Heading -> T(b.text, if (b.level <= 1) MaterialTheme.typography.titleLarge else if (b.level == 2) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         mod = Modifier.padding(top = if (idx == 0) 0.dp else 6.dp))

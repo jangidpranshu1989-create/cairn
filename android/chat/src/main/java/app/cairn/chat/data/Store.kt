@@ -71,6 +71,17 @@ object Store {
     var user by mutableStateOf<JSONObject?>(null); private set
     var theme by mutableStateOf("system")
     fun setThemePref(t: String) { theme = t; sp.edit().putString("theme", t).apply() }
+    /** Notify when an answer finishes while the app is in the background. */
+    var notifyReplies: Boolean
+        get() = sp.getBoolean("notify", true)
+        set(v) { sp.edit().putBoolean("notify", v).apply() }
+    var askedNotify: Boolean
+        get() = sp.getBoolean("askedNotify", false)
+        set(v) { sp.edit().putBoolean("askedNotify", v).apply() }
+    /** The newest answer, for the "Last reply" home-screen widget: title, preview, thread id. */
+    var lastReply: Triple<String, String, String>?
+        get() = sp.getString("lastReply", null)?.let { runCatching { JSONObject(it) }.getOrNull() }?.let { Triple(it.optString("title"), it.optString("text"), it.optString("thread")) }
+        set(v) { sp.edit().apply { if (v == null) remove("lastReply") else putString("lastReply", JSONObject().put("title", v.first).put("text", v.second).put("thread", v.third).toString()) }.apply() }
 
     private fun compute(): Mode {
         if (user == null) user = sp.getString("user", null)?.let { runCatching { JSONObject(it) }.getOrNull() }

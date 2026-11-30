@@ -77,6 +77,23 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                     colors = fieldColors(), shape = RoundedCornerShape(12.dp), minLines = 2)
                 OutlinedTextField(instr, { instr = it.take(1500) }, label = { Text("How Cairn should reply") }, placeholder = { Text("Keep it short, use examples") }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                     colors = fieldColors(), shape = RoundedCornerShape(12.dp), minLines = 2)
+                Section("PRIVACY")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Trusted providers only", color = C.text)
+                        Text("Skip the free community AI gateways. Answers may be slower when the main providers are busy.", color = C.faint, fontSize = 12.sp)
+                    }
+                    Switch(p.optBoolean("trustedOnly", false), { save("trustedOnly", it) }, colors = SwitchDefaults.colors(checkedTrackColor = C.agent))
+                }
+                Section("NOTIFICATIONS")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Tell me when Cairn replies", color = C.text)
+                        Text("Send a message and leave the app: Cairn keeps writing and notifies you when the answer is ready.", color = C.faint, fontSize = 12.sp)
+                    }
+                    var notify by remember { mutableStateOf(Store.notifyReplies) }
+                    Switch(notify, { notify = it; Store.notifyReplies = it; if (it) Ui.act.askNotifications() }, colors = SwitchDefaults.colors(checkedTrackColor = C.agent))
+                }
                 if (Store.signedIn) {
                     Section("MEMORY")
                     Row(verticalAlignment = Alignment.CenterVertically) {

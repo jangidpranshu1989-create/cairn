@@ -40,3 +40,20 @@ test('invented widget JSON becomes a real ui block', () => {
   assert.equal(normalizeSpec({ type: 'Chart', labels: [] }).type, 'chart');
   assert.equal(normalizeSpec({ type: 'game', game: 'chess' }), null);
 });
+
+test('Cairn remembers other recent chats and talks warmer in casual chat', async () => {
+  const store = await import('../src/chatbot/store.js');
+  const { systemPrompt, chatTemperature } = await import('../src/chatbot/engine.js');
+  const a = store.createThread('u_recent', 'Home loan EMI');
+  store.addMessage(a.id, 'u_recent', 'user', '20 lakh ka EMI kitna banega?');
+  const b = store.createThread('u_recent', 'New chat');
+  const recent = store.recentChats('u_recent', b.id);
+  assert.equal(recent.length, 1);
+  assert.match(recent[0].last, /EMI/);
+  const sys = systemPrompt({ name: 'Pranshu', prefs: {}, mem: [], recent });
+  assert.match(sys, /RECENT CHATS[\s\S]*Home loan EMI/);
+  assert.doesNotMatch(systemPrompt({ prefs: {}, mem: [] }), /RECENT CHATS/);
+  assert.equal(chatTemperature({ text: 'kya haal h bhai' }), 0.85);
+  assert.equal(chatTemperature({ text: 'fix this bug' }), 0.7);
+  assert.equal(chatTemperature({ build: true, text: 'bana do' }), 0.4);
+});

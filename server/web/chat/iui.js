@@ -3,10 +3,34 @@
 // cards, timeline, table, flashcards, form. Everything interactive runs locally (no model call), like ChatGPT's.
 (() => {
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const TYPES = ['calculator', 'chart', 'compare', 'checklist', 'steps', 'quiz', 'stats', 'choices', 'recipe', 'places', 'cards', 'carousel', 'timeline', 'table', 'flashcards', 'form'];
+  const TYPES = ['calculator', 'chart', 'compare', 'checklist', 'steps', 'quiz', 'stats', 'choices', 'recipe', 'places', 'cards', 'carousel', 'timeline', 'table', 'flashcards', 'form', 'game'];
   const COLORS = ['var(--agent)', '#14B8A6', '#F59E0B', '#EF4444', '#8B5CF6', '#22C55E', '#EC4899'];
   const str = (v) => typeof v === 'string' ? v : v && typeof v === 'object' ? (v.text || v.title || '') : v == null ? '' : String(v);
   const arr = (v) => Array.isArray(v) ? v : [];
+  // Same rules as the server's normalizeSpec(): invented names for a widget ("tic-tac-toe") map to the real one.
+  const GAME_ALIAS = /^(tictactoe|tictac|noughtsandcrosses|xo|xogame|zerokata|zerokaata|zerokatta|zerocross)$/;
+  function normalize(s) {
+    if (!s || typeof s !== 'object' || Array.isArray(s)) return null;
+    const raw = String(s.type || '').toLowerCase(), flat = raw.replace(/[^a-z]/g, '');
+    if (GAME_ALIAS.test(flat)) return { type: 'game', game: 'tictactoe', title: s.title || 'Tic-tac-toe', you: /^o$/i.test(s.player || s.you || '') ? 'O' : 'X', level: s.level };
+    if (raw === 'game') return GAME_ALIAS.test(String(s.game || 'tictactoe').toLowerCase().replace(/[^a-z]/g, '')) ? { ...s, game: 'tictactoe' } : null;
+    return TYPES.includes(raw) ? { ...s, type: raw } : null;
+  }
+  /** True when a ```json block is really a widget spec (so md.js draws it instead of showing raw JSON). */
+  function isSpec(body) { const t = String(body || '').trim(); if (!t.startsWith('{')) return false; try { return !!normalize(JSON.parse(t)); } catch { return false; } }
+
+  // Tic-tac-toe brain: minimax, with a little randomness on easier levels so the user can win.
+  const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+  const winner = (b) => { for (const l of LINES) if (b[l[0]] && b[l[0]] === b[l[1]] && b[l[1]] === b[l[2]]) return { p: b[l[0]], line: l }; return b.every(Boolean) ? { p: 'draw', line: [] } : null; };
+  function best(b, ai, me) {
+    const score = (bb, turn, depth) => { const w = winner(bb); if (w) return w.p === ai ? 10 - depth : w.p === me ? depth - 10 : 0;
+      let v = turn === ai ? -99 : 99;
+      for (let i = 0; i < 9; i++) if (!bb[i]) { bb[i] = turn; const x = score(bb, turn === ai ? me : ai, depth + 1); bb[i] = ''; v = turn === ai ? Math.max(v, x) : Math.min(v, x); }
+      return v; };
+    let top = -99, moves = [];
+    for (let i = 0; i < 9; i++) if (!b[i]) { b[i] = ai; const x = score(b, me, 1); b[i] = ''; if (x > top) { top = x; moves = [i]; } else if (x === top) moves.push(i); }
+    return moves[Math.floor(Math.random() * moves.length)];
+  }
 
   // Safe arithmetic: + - * / % ^, parentheses, variables, a few functions. No eval.
   function evalExpr(src, vars) {
@@ -176,6 +200,29 @@
       };
     },
   };
+  W.game = function (s, box) {
+    const me = s.you === 'O' ? 'O' : 'X', ai = me === 'X' ? 'O' : 'X';
+    const skill = { easy: 0.35, medium: 0.75, hard: 1 }[String(s.level || 'medium').toLowerCase()] ?? 0.75;
+    const score = { me: 0, ai: 0, draw: 0 }; let b, over, round = 0, busy = false;
+    box.insertAdjacentHTML('beforeend', `<div class="iui-ttt"><div class="iui-ttt-status" aria-live="polite"></div><div class="iui-ttt-grid">${Array.from({ length: 9 }, (_, i) => `<button type="button" data-i="${i}" aria-label="Cell ${i + 1}"></button>`).join('')}</div><div class="iui-ttt-foot"><small></small><button type="button" class="iui-ttt-again">Play again</button></div></div>`);
+    const cells = [...box.querySelectorAll('.iui-ttt-grid button')], status = box.querySelector('.iui-ttt-status');
+    const paint = (msg) => {
+      cells.forEach((c, i) => { c.textContent = b[i]; c.className = b[i] ? 'on ' + (b[i] === me ? 'me' : 'ai') : ''; c.disabled = !!b[i] || over || busy; });
+      status.textContent = msg; box.querySelector('.iui-ttt-foot small').textContent = `You ${score.me} · Cairn ${score.ai} · Draw ${score.draw}`;
+    };
+    const end = () => { const w = winner(b); if (!w) return false; over = true;
+      if (w.p === me) score.me++; else if (w.p === ai) score.ai++; else score.draw++;
+      paint(w.p === me ? 'You win. Nice one' : w.p === ai ? 'Cairn wins this round' : "It's a draw");
+      w.line.forEach(i => cells[i].classList.add('win')); return true; };
+    const aiMove = () => { busy = true; paint('Cairn is thinking…');
+      setTimeout(() => { busy = false; const free = b.map((v, i) => v ? -1 : i).filter(i => i >= 0);
+        const i = Math.random() < skill ? best(b, ai, me) : free[Math.floor(Math.random() * free.length)];
+        b[i] = ai; if (!end()) paint('Your turn'); }, 420); };
+    const start = () => { b = Array(9).fill(''); over = false; round++; if (round % 2 === 0) aiMove(); else paint(`Your turn — you're ${me}`); };
+    cells.forEach(c => c.onclick = () => { const i = +c.dataset.i; if (b[i] || over || busy) return; b[i] = me; if (!end()) aiMove(); });
+    box.querySelector('.iui-ttt-again').onclick = start;
+    start();
+  };
   W.carousel = W.cards;
   function img(x) {
     const src = typeof x.img === 'string' && /^https:\/\//.test(x.img) ? x.img : '';
@@ -191,8 +238,8 @@
       if (keep && keep !== el) { el.replaceWith(keep); return; }
     });
     root.querySelectorAll('.iui[data-spec]:not([data-done])').forEach(el => {
-      let s; try { s = JSON.parse(el.dataset.spec); } catch { s = null; }
-      const type = s && String(s.type || '').toLowerCase();
+      let s; try { s = normalize(JSON.parse(el.dataset.spec)); } catch { s = null; }
+      const type = s && s.type;
       if (!s || !TYPES.includes(type)) {
         if (streaming) { el.innerHTML = '<div class="iui-wait">Building an interactive view…</div>'; return; }
         el.outerHTML = `<div class="code"><div class="code-bar"><span>json</span><button class="copy-code" type="button">Copy</button></div><pre><code class="hljs">${esc(el.dataset.spec)}</code></pre></div>`; return;
@@ -204,5 +251,5 @@
       try { W[type](s, el); } catch (e) { el.insertAdjacentHTML('beforeend', `<small class="iui-wait">Couldn't draw this view.</small>`); }
     });
   }
-  window.CairnUI = { hydrate, evalExpr, send: null };
+  window.CairnUI = { hydrate, evalExpr, isSpec, send: null };
 })();

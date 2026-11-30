@@ -92,4 +92,9 @@ class ChatShots {
         """{"type":"table","title":"Phones under ₹30k","columns":["Phone","Price","Battery"],"rows":[["Nothing Phone 3a","₹24,999","5000"],["Pixel 9a","₹29,999","5100"],["OnePlus Nord 5","₹27,999","5200"]]}""")
     @Test fun uiForm() = uiAnswer("Trip plan bana do", "Bas thodi details chahiye.",
         """{"type":"form","title":"Trip details","fields":[{"id":"city","label":"Kahan jaana hai?","kind":"text","placeholder":"Goa"},{"id":"budget","label":"Budget","kind":"chips","options":["Low","Medium","Luxury"]}],"submit":"Plan banao","template":"Plan a trip to {city} on a {budget} budget"}""")
+    @Test fun uiGame() {
+        Chat.messages += Msg("u1", "user", "tic tac toe khelte h")
+        Chat.messages += Msg("a1", "assistant", "Chal, tu X hai, pehli chaal teri.\n\n```json\n{ \"type\":\"tic-tac-toe\", \"title\":\"Tic-Tac-Toe\", \"player\":\"X\", \"board\":[[\"\",\"\"],[\"\",\"\"],[\"\",\"\"]] }\n```")
+        shot { ChatScreen() }
+    }
 }

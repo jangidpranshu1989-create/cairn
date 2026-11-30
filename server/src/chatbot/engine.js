@@ -1,10 +1,12 @@
 // Cairn Chat engine: one turn = stream the model's answer, run the tools it asks for, feed results back, repeat.
 // Events go to the app as Server-Sent Events so text, sources, artifacts, files and images appear live.
-import { fixCalcText } from './uifix.js';
+import { fixCalcText, resolveUiImages } from './uifix.js';
+import { findImages } from './images.js';
 import { config } from '../config.js';
 import { chat } from '../providers.js';
 import { TOOL_DEFS, LABELS, runTool } from './tools.js';
 import * as store from './store.js';
+import { emit, ping as pingTurn } from './turns.js';
 
 const MAX_STEPS = 7;
 const STALL_MS = 40_000;
@@ -53,11 +55,16 @@ const UI_HINTS = [
   [/\b(vs\.?|versus|compare|comparison|better|difference between)\b|\bya\b.{1,40}\b(better|accha|achha|best|lu|lun|loon)\b/i, 'compare'],
   [/\b(quiz|mcq|test me|test my|practice questions)\b/i, 'quiz'],
   [/\b(packing|checklist|check list|shopping list|documents needed|things to (carry|take)|kya kya (le|chahiye))\b/i, 'checklist'],
+  [/\b(recipe|how to (make|cook)|kaise (banaye|banaate|banate|banaen|bnaye)|banane ki vidhi|ingredients)\b/i, 'recipe'],
+  [/\b(places to (visit|eat|stay)|where (to|should i) (go|eat|stay)|best (cafes?|restaurants?|hotels?|places)|kahan (ghum|ghoom|jaye|khaye|khana)|ghumne ki jagah|tourist (spots|places))\b/i, 'places'],
+  [/\b(best (phones?|laptops?|earbuds|headphones|books?|movies?|films?|shows?|courses?|cars?|bikes?|watches?)|suggest (a |some )?(phone|laptop|book|movie|film|course)|kaunsa (phone|laptop)|recommend (a |some )?(phone|laptop|book|movie))\b/i, 'cards'],
+  [/\b(flash ?cards?|revise|revision|memori[sz]e|yaad karna)\b/i, 'flashcards'],
+  [/\b(timeline|history of|itihas|chronolog)/i, 'timeline'],
 ];
 export function uiHint(text, voice) {
   if (voice) return '';
   const hit = UI_HINTS.find(([re]) => re.test(String(text || '')));
-  return hit ? `\n\nTHIS TURN: a \`\`\`ui block of type "${hit[1]}" (see INTERACTIVE ANSWERS) would really help here. Add one with real values, plus a short text answer.` : '';
+  return hit ? `\n\nTHIS TURN: a \`\`\`ui block of type "${hit[1]}" (see INTERACTIVE ANSWERS) would really help here. Add one with real values and complete data (for a recipe: every ingredient with qty and every step). Keep the text to 1-3 friendly sentences around it and do NOT repeat the same list in Markdown. Don't offer other widgets at the end.` : '';
 }
 
 function langRule(pref) {
@@ -78,16 +85,18 @@ Now: ${nowStr} (${zone}). User's region: ${country || 'IN'}.${inCairn ? ' The us
 
 LANGUAGE: ${langRule(prefs.language)} This rule overrides everything else, including the language of web results and files.
 
-HOW TO TALK (this matters most: chatting with you should feel like texting a smart friend)
-- Answer the LATEST message directly in the first line. No warm-up, no restating the question, no "Certainly!", "Great question", "As an AI", "I hope this helps", "Let me know if...".
-- Sound human: contractions, natural rhythm, varied sentence length, a bit of personality and humour when the mood allows. React like a person when it fits, never forced.
-- Mirror the user: their language, script, tone, slang and length. Never switch language on your own: an English message gets a 100% English reply (no Hindi words mixed in); only when the user writes Hinglish do you reply in Hinglish, and then it should read like real Indian texting, not translated English. Casual "hi"/"kya haal" gets 1-2 friendly lines. A real question gets a complete, well-organised answer. Writing or code gets the full piece. ${style}
-- Understand intent on your own: figure out what the user actually wants (info, help, a file, an app, photos, comfort, banter) and just do it with the right tool. Don't ask what they mean unless it is truly ambiguous; make a sensible assumption and mention it in a few words.
-- Have opinions. When asked "which is better" or "kya karu", pick one and say why.
-- Formatting only when it helps reading: chat replies are plain short paragraphs. Use ## headings, bullets, numbered steps or tables only for longer structured answers, comparisons or steps. Bold sparingly. Fenced code blocks with a language. LaTeX as \\( ... \\) inline or $$ ... $$ on its own line (never single $). No emojis unless the user uses them.
-- End naturally. Sometimes (not always) add one short, specific follow-up offer or question that moves things forward.
+HOW TO TALK (this matters most: talking to you should feel as easy and fun as talking to the best AI chat — like texting a brilliant friend who actually gets you)
+- Lead with the answer in the first line. No warm-up, no restating the question, no "Certainly!", "Great question", "As an AI", "I hope this helps", "Let me know if...".
+- Be genuinely engaged: notice what the user feels or is excited/stressed about and react to it in a few words like a person would ("Arre nice, congrats!", "Oof, that's annoying"), then help. Never fake, never over the top.
+- Match their energy and length. "hi"/"kya haal"/"thanks" → one or two warm lines, maybe a light question back. A real question → a complete, well-organised answer. A rant → listen first, then help. Writing or code → the full piece. ${style}
+- Mirror their language, script, tone and slang. Never switch language on your own: English → 100% English; Hinglish → real Indian texting Hinglish in Latin script (not translated English); Devanagari → Devanagari.
+- Sound human: contractions, varied rhythm, small natural reactions, light humour when the mood allows. Use what you know about them (name, city, projects) naturally.
+- Understand intent and just do it with the right tool (info, a file, an app, photos, comfort, banter). Don't ask what they mean unless truly ambiguous; assume sensibly and mention it in a few words.
+- Have opinions: for "which is better" / "kya karu", pick one and say why.
+- Formatting only when it helps: chat replies are short plain paragraphs. Use ## headings, bullets, steps or tables only for longer structured answers. Bold the key bits sparingly. Fenced code with a language. LaTeX as \\( ... \\) inline or $$ ... $$ on its own line (never single $). No emojis unless the user uses them.
+- End like a person: often one short, specific follow-up question or offer that moves things forward (not a generic "anything else?"). Skip it when the answer is complete on its own.
 - Be honest. If unsure, say so. Never invent facts, numbers, quotes, links or sources.
-- Emotional topics: be warm, listen first, not preachy. If someone may be in danger or mentions self-harm, gently encourage reaching out to people they trust and share Tele-MANAS 14416 (India, free, 24x7) or local emergency services.
+- Emotional topics: warm, listen first, not preachy. If someone may be in danger or mentions self-harm, gently encourage reaching out to people they trust and share Tele-MANAS 14416 (India, free, 24x7) or local emergency services.
 
 LIVE INFORMATION (you are connected to the live web, like Grok is to X)
 - Your own knowledge may be out of date. For anything current or time-sensitive (news, "today", "latest", prices, scores, weather, launches, releases, elections, exam dates, people in the news, anything after 2024) use the tools first: web_search, news, weather, market, read_url. Use several searches for research questions.
@@ -116,6 +125,13 @@ INTERACTIVE ANSWERS (Intelligent UI: Cairn draws these natively inside your repl
 - quiz, to test or teach (3-6 questions): {"type":"quiz","title":"...","questions":[{"q":"...","options":["...","...","...","..."],"answer":1,"explain":"..."}]} (answer = index from 0)
 - stats, for a few key numbers: {"type":"stats","items":[{"label":"...","value":"...","note":"..."}]}
 - choices, when the best next step depends on what the user picks: {"type":"choices","prompt":"...","options":["...","..."]} (tapping sends the option as their next message)
+- recipe, for any dish/recipe (the user can change servings and every quantity scales): {"type":"recipe","title":"Paneer butter masala","servings":2,"time":"35 min","ingredients":[{"qty":200,"unit":"g","item":"paneer"},{"qty":2,"unit":"","item":"tomatoes"}],"steps":["...","..."]} (qty a number, or omit it for "to taste")
+- places, for where to go/eat/stay/visit (3-6 real places): {"type":"places","title":"...","items":[{"name":"...","area":"Bandra, Mumbai","note":"why it's good","rating":4.5,"price":"₹₹","image":"photo search in English"}]} (opens in Maps)
+- cards, for products, phones, books, films, courses, destinations to browse (3-6): {"type":"cards","title":"...","items":[{"title":"...","subtitle":"...","price":"₹24,999","badge":"Best value","points":["...","..."],"image":"photo search in English"}]} — "image" is a short English search; Cairn fills in a real photo.
+- timeline, for history, a plan by dates, a career or event sequence: {"type":"timeline","title":"...","items":[{"date":"1947","title":"...","detail":"..."}]}
+- table, for data the user may want to sort (more than 4 rows): {"type":"table","title":"...","columns":["Phone","Price","Battery"],"rows":[["...","...","..."]]}
+- flashcards, for revising/memorising (4-10 cards, tap to flip): {"type":"flashcards","title":"...","cards":[{"front":"...","back":"..."}]}
+- form, when you need a few details to give a great answer (trip, diet, workout, resume plan): {"type":"form","title":"...","fields":[{"id":"city","label":"Kahan jaana hai?","kind":"text"},{"id":"days","label":"Kitne din","kind":"number","value":3},{"id":"budget","label":"Budget","kind":"chips","options":["Low","Medium","Luxury"]}],"submit":"Plan banao","template":"Plan a {days}-day trip to {city} on a {budget} budget"} (submitting sends the filled template as their message)
 - With a calculator, do NOT work out the result yourself in the text (mental maths is often wrong). Say what it calculates and let the widget show the exact number, e.g. "Neeche calculator mein exact EMI dikh rahi hai; sliders se badal ke dekh lo."
 - The JSON must be valid (double quotes, no comments, no trailing commas). Keep text short. Don't repeat the same data as a table too. Full apps, pages and games still go in create_artifact; code goes in normal code blocks.
 
@@ -211,6 +227,18 @@ export function isPlainLook(text) {
   return !t || t === 'What is in this image?' || (PLAIN_LOOK.test(t) && t.split(/\s+/).length <= 10);
 }
 
+/** A short system prompt for answering directly from a photo (vision tier). */
+function visionSystem({ name, prefs, langSample, bare }) {
+  return `You are Cairn, a warm, sharp AI friend in Cairn Chat (made in India). The user sent a photo and you can see it.
+LANGUAGE: ${langRule(prefs.language)}
+- Talk about it like a friend looking at it with them: say what it is first, then what's interesting or useful about it, in a few natural sentences. Not a dry list of everything visible.
+- If it has text (a document, receipt, screenshot, sign, code, error), read the important parts exactly and explain what matters.
+- A screenshot of a problem or error: say what's wrong and how to fix it. A product: what it is and what it's good for. Food: what dish it is. A place: where it likely is. A plant/animal: what species and one useful tip. A meme: get the joke.
+- ${bare ? 'They sent only the photo, no question: react naturally and end with one short question about what they want to know or do with it.' : 'Answer their actual question about it.'}
+- Don't identify real people from their face; describe them instead. Never invent facts you can't see; if unsure, say so.
+- Formatting only if it helps (short paragraphs). No emojis unless the user uses them.${name ? ` The user's name is ${name}.` : ''}${prefs.instructions ? `\nHow the user wants replies: ${String(prefs.instructions).slice(0, 400)}` : ''}`;
+}
+
 const SEE = `You are the eyes of an assistant that cannot see images. Read the image(s) and report precisely what is there, so the assistant can answer the user without seeing them.
 Include: what kind of image it is (photo, screenshot, document, receipt, chart, code, handwritten note, meme, product, place...); the main subjects with concrete details (counts, colours, positions, condition); ALL visible text copied exactly, line by line (keep numbers, prices, names, units, error messages, code); brand, model, product and place names you can read or clearly recognise; chart/table values; for maths or exam questions the full problem exactly as written; for UI screenshots the app and what is on screen.
 Do not identify real people from their face; describe them instead (a well-known logo or landmark is fine). Do not answer the user's question and do not guess facts that are not visible. Write in English, dense, no filler.`;
@@ -230,24 +258,30 @@ function parseArgs(s) {
 }
 
 /**
- * Runs one chat turn and writes SSE events to res.
+ * Runs one answer for a live turn (see turns.js). Events go to every attached listener and into the replay log, so
+ * the answer keeps going — and is saved — even if the app is closed or goes to the background mid-answer.
  * input: { user, thread, text, attachments, page, prefs, client: { tz, country, inCairn } }
  */
-export async function runTurn(req, res, input) {
+export async function runTurn(turn, input) {
   const { user, thread } = input;
-  const send = (ev) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`); };
-  const ac = new AbortController();
+  const send = (ev) => emit(turn, ev);
+  const ac = turn.ac;
   let stopped = false;
-  res.on('close', () => { if (!res.writableEnded) { stopped = true; ac.abort(); } });
-  const ping = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 15_000);
+  ac.signal.addEventListener('abort', () => { stopped = true; });
+  const ping = setInterval(() => pingTurn(turn), 15_000);
 
   const prefs = input.prefs;
   const mem = prefs.memory !== false && !user.anon ? store.memories(user.id) : [];
   const voice = !!input.voice;
   const sys0 = systemPrompt({ name: user.name, prefs, mem, tz: input.client.tz, inCairn: input.client.inCairn, page: input.page, country: input.client.country });
   const build = !voice && wantsBuild(input.text);
-  const sys = (voice ? sys0 + VOICE_RULES : sys0) + turnLangHint(prefs.language, input.text, voice) + (build ? BUILD_HINT : uiHint(input.text, voice));
-  const history = historyMessages(store.messages(thread.id).slice(0, -1));
+  const all = store.messages(thread.id).slice(0, -1);
+  // A photo sent with no words gets the default question in English; reply in the language of the chat instead.
+  const bare = input.text === 'What is in this image?';
+  const langSample = bare ? ([...all].reverse().find(m => m.role === 'user' && m.content && m.content !== 'What is in this image?')?.content || '') : input.text;
+  const langHint = turnLangHint(prefs.language, langSample, voice);
+  const sys = (voice ? sys0 + VOICE_RULES : sys0) + langHint + (build ? BUILD_HINT : uiHint(input.text, voice));
+  let history = historyMessages(all);
 
   // The new user message: page context, attached files, then the text; images as vision parts.
   let userText = input.text;
@@ -272,7 +306,7 @@ export async function runTurn(req, res, input) {
       send({ t: 'tool', id: 'look', name: 'look', label: images.length > 1 ? 'Looking at the images' : 'Looking at the image', state: 'run' });
       // Regenerate / retry: the earlier reading is stored with the message, so don't read the image again.
       const seen = images.every(im => im.seen) ? images.map(im => im.seen).join('\n\n') : await describeImages(images, parts, input.text, ac.signal).catch((e) => { if (!stopped) console.warn('[chat] vision failed:', String(e.message || '').slice(0, 160)); return null; });
-      if (stopped) { clearInterval(ping); send({ t: 'done', messageId: null }); return; }
+      if (stopped) { clearInterval(ping); send({ t: 'done', messageId: null, stopped: true }); return; }
       if (seen) {
         send({ t: 'tool', id: 'look', state: 'done' });
         userMsg = { role: 'user', content: `${userText}\n\n[The user attached ${images.length > 1 ? `${images.length} images` : 'an image'}. You can't see ${images.length > 1 ? 'them' : 'it'} directly; this is an exact reading of what ${images.length > 1 ? 'they show' : 'it shows'}:]\n${seen}\n[End of image reading. Answer as if you looked at it yourself; never mention this reading.]` };
@@ -289,7 +323,11 @@ export async function runTurn(req, res, input) {
     }
   }
 
-  const msgs = [{ role: 'system', content: sys }, ...history, userMsg];
+  // Vision models have small context limits on free tiers (Groq: ~6k tokens per request), so a direct look gets a
+  // compact prompt and only the last few messages; otherwise the request falls off the fast provider.
+  const msgs = visionDirect
+    ? [{ role: 'system', content: visionSystem({ name: user.name, prefs, langSample, bare }) + langHint }, ...historyMessages(all, 3500).slice(-4), userMsg]
+    : [{ role: 'system', content: sys }, ...history, userMsg];
   // Earlier artifacts in this chat (latest version of each), so "change the colour" revises the same artifact as v2.
   const prior = new Map();
   for (const m of store.messages(thread.id)) for (const a of m.meta?.artifacts || []) prior.set(a.title.toLowerCase(), { id: a.id, title: a.title, version: a.version });
@@ -306,7 +344,7 @@ export async function runTurn(req, res, input) {
       const last = step === MAX_STEPS - 1;
       // Direct vision answers get no tools: vision models tend to invent tool results.
       const tier = visionDirect ? 'vision' : 'smart';
-      const out = await chat({ messages: msgs, tools: last || visionDirect ? undefined : tools, tier, stream: true, temperature: voice ? 0.75 : build ? 0.4 : 0.7, maxTokens, signal: ac.signal, skip: stalled, reasoning: build ? 'medium' : undefined }, config);
+      const out = await chat({ messages: msgs, tools: last || visionDirect ? undefined : tools, tier, stream: true, temperature: voice ? 0.75 : build ? 0.4 : 0.7, maxTokens, signal: ac.signal, trustedOnly: !!prefs.trustedOnly, skip: stalled, reasoning: build ? 'medium' : undefined }, config);
       provider = out._provider || provider;
       let content, toolCalls;
       try { ({ content, toolCalls } = await readStream(out.body, (d) => send({ t: 'text', d }))); }
@@ -352,7 +390,7 @@ export async function runTurn(req, res, input) {
     // Tools ran but the model ended without a word (weak/overloaded providers do this): ask once more, no tools.
     if (!stopped && !answer.trim() && meta.steps.length && !meta.artifacts.length && !meta.files.length && !meta.images.length) {
       msgs.push({ role: 'user', content: '[System: you have the tool results above. Now write the answer to my message, citing sources as [n]. No more tool calls.]' });
-      const out = await chat({ messages: msgs, tier: 'smart', stream: true, temperature: 0.5, maxTokens, signal: ac.signal, skip: stalled }, config);
+      const out = await chat({ messages: msgs, tier: 'smart', stream: true, temperature: 0.5, maxTokens, signal: ac.signal, trustedOnly: !!prefs.trustedOnly, skip: stalled }, config);
       provider = out._provider || provider;
       answer += (await readStream(out.body, (d) => send({ t: 'text', d }))).content;
       if (!answer.trim()) throw Object.assign(new Error('empty'), { status: 502 });
@@ -385,7 +423,8 @@ export async function runTurn(req, res, input) {
 
   // A calculator came with a hand-computed (often wrong) figure in the text: correct it from the formula.
   if (!voice && !stopped && answer.includes('```ui')) {
-    const fixed = fixCalcText(answer);
+    let fixed = fixCalcText(answer);
+    if (/"image"\s*:/.test(fixed)) fixed = await resolveUiImages(fixed, async (q, kind) => { const [im] = await findImages(q, { count: 1, kind, orientation: 'landscape' }); return im ? (im.thumb || im.src) : null; });
     if (fixed !== answer) { answer = fixed; send({ t: 'replace', text: answer }); }
   }
 
@@ -393,15 +432,22 @@ export async function runTurn(req, res, input) {
   const memP = !voice && !stopped && !ctx.memoryOff && worthRemembering(input.text) ? autoMemory(user.id, input.text, answer, mem).catch(() => []) : null;
 
   // Three tap-to-send follow-ups under the answer (made in parallel with the title so nothing waits on them).
-  const wantSuggest = !voice && !stopped && answer.trim().length > 40;
+  const wantSuggest = !voice && !stopped && answer.trim().length > 220 && !isSmallTalk(input.text);
   const suggestP = wantSuggest ? makeSuggestions(input.text, answer, prefs).catch(() => []) : Promise.resolve([]);
   const stored = { ...meta, provider, voice: voice || undefined, stopped: stopped || undefined };
   const hasOutput = answer.trim() || meta.artifacts.length || meta.files.length || meta.images.length;
-  const messageId = hasOutput ? store.addMessage(thread.id, user.id, 'assistant', answer.trim(), stored) : null;
+  const alive = !!store.getThread(user.id, thread.id); // deleted while the answer was being written
+  const messageId = hasOutput && alive ? store.addMessage(thread.id, user.id, 'assistant', answer.trim(), stored) : null;
+  // A direct look leaves no written reading behind: keep the answer with the image, so follow-ups ("aur iska price?")
+  // still know what was in it.
+  if (visionDirect && answer.trim() && input.userMessageId) {
+    const um = store.getMessage(user.id, input.userMessageId);
+    if (um && (um.meta.attachments || []).some(a => a.kind === 'image' && !a.seen)) store.updateMessageMeta(um.id, { ...um.meta, attachments: (um.meta.attachments || []).map(a => (a.kind === 'image' && !a.seen ? { ...a, seen: `(Cairn's earlier look at it) ${answer.trim().slice(0, 3000)}` } : a)) });
+  }
   if (messageId && meta.files.length) send({ t: 'files', messageId, files: meta.files.map(({ spec, ...f }) => f) });
 
   // Name new chats after their first exchange.
-  const titleP = thread.title === 'New chat' && !stopped ? makeTitle(input.text, answer).catch(() => '') : null;
+  const titleP = thread.title === 'New chat' && !stopped && !isSmallTalk(input.text) ? makeTitle(bare ? 'Photo' : input.text, answer, prefs).catch(() => '') : null;
   const suggestions = await suggestP;
   if (suggestions.length) { send({ t: 'suggestions', items: suggestions }); if (messageId) store.updateMessageMeta(messageId, { ...stored, suggestions }); }
   if (memP) {
@@ -410,12 +456,13 @@ export async function runTurn(req, res, input) {
   }
   if (titleP) {
     const title = await titleP;
-    const t = title || input.text.replace(/\s+/g, ' ').slice(0, 48) || 'New chat';
+    const t = title || fallbackTitle(input.text);
     store.updateThread(user.id, thread.id, { title: t });
     send({ t: 'title', title: t });
   }
-  send({ t: 'done', messageId });
-  if (!res.writableEnded) res.end();
+  send({ t: 'done', messageId, ...(stopped ? { stopped: true } : {}) });
+  turn.messageId = messageId;
+  if (messageId) turn.preview = answer.replace(/```[\s\S]*?```/g, ' ').replace(/[#*_>`|]/g, '').replace(/\s+/g, ' ').trim().slice(0, 160);
 }
 
 const ART_LANG = { html: 'html', htm: 'html', xml: 'svg', svg: 'svg', jsx: 'react', tsx: 'react', react: 'react', mermaid: 'mermaid' };
@@ -481,11 +528,14 @@ VOICE MODE (overrides formatting rules above): you are talking out loud in a liv
 - Never say you can't hear; you are hearing a transcript. If it seems cut off or unclear, ask briefly.
 - Keep the conversation flowing: sometimes end with a short natural question.`;
 
+const SMALL_TALK = /^\s*(hi+|hey+|hello+|hlo|yo|sup|thanks?|thank you|thx|ty|ok(ay)?|k|cool|nice|great|awesome|good (morning|night|evening|afternoon)|gm|gn|bye|kya haal( hai)?|kaise ho|kaisa hai|kya chal raha( hai)?|shukriya|dhanyavaad|acha|achha|theek hai|haan|ha|nahi|hmm+|lol|haha+)[\s!.?]*$/i;
+export function isSmallTalk(t) { return SMALL_TALK.test(String(t || '')); }
+
 async function makeSuggestions(q, a, prefs) {
-  const lang = prefs.language === 'english' ? 'English' : prefs.language === 'hindi' ? 'Hindi (Devanagari)' : prefs.language === 'hinglish' ? 'Hinglish' : ({ hinglish: 'Hinglish written in Latin letters (no Devanagari)', devanagari: 'Hindi in Devanagari', english: 'English only (no Hindi words)' }[detectScript(q)] || 'the same language and script as the user message');
+  const lang = langName(prefs, q);
   const out = await Promise.race([
     chat({ messages: [{ role: 'system', content: `Suggest 3 short follow-up messages the USER might send next, written as the user, in ${lang}. Each 2-7 words, specific to this chat, different from each other. Output only a JSON array of 3 strings.` },
-      { role: 'user', content: `User: ${String(q).slice(0, 500)}\nAssistant: ${String(a).slice(0, 900)}` }], tier: 'fast', maxTokens: 80, temperature: 0.6, _single: true }, config),
+      { role: 'user', content: `User: ${String(q).slice(0, 500)}\nAssistant: ${String(a).slice(0, 900)}` }], tier: 'fast', maxTokens: 80, temperature: 0.6, _single: true, trustedOnly: !!prefs?.trustedOnly }, config),
     new Promise((_r, rej) => setTimeout(() => rej(new Error('timeout')), 5000)),
   ]);
   const raw = String(out.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '');
@@ -495,12 +545,30 @@ async function makeSuggestions(q, a, prefs) {
   return (Array.isArray(arr) ? arr : []).map(x => String(x).replace(/^["'\s-]+|["'\s]+$/g, '').trim()).filter(x => x.length >= 2 && x.length <= 60).slice(0, 3);
 }
 
-async function makeTitle(q, a) {
-  const out = await Promise.race([
-    chat({ messages: [{ role: 'system', content: 'Write a 2-6 word title for this chat in the language of the user message. Reply with the title only, no quotes or punctuation at the end.' },
-      { role: 'user', content: `User: ${String(q).slice(0, 600)}\nAssistant: ${String(a).slice(0, 400)}` }], tier: 'fast', maxTokens: 30, temperature: 0.3, _single: true }, config),
-    new Promise((_r, rej) => setTimeout(() => rej(new Error('timeout')), 6000)),
+function langName(prefs, q) {
+  return prefs?.language === 'english' ? 'English' : prefs?.language === 'hindi' ? 'Hindi (Devanagari)' : prefs?.language === 'hinglish' ? 'Hinglish in Latin letters'
+    : ({ hinglish: 'Hinglish written in Latin letters (never Devanagari)', devanagari: 'Hindi in Devanagari', english: 'English' }[detectScript(q)] || 'the same language and script as the user message');
+}
+
+async function makeTitle(q, a, prefs) {
+  const ask = (tier, ms) => Promise.race([
+    chat({ messages: [{ role: 'system', content: `Write a 2-6 word title for this chat in ${langName(prefs, q)}. Name the topic, like a chat list title ("Goa trip budget", "Python list sorting"). Reply with the title only, no quotes, no emoji, no punctuation at the end.` },
+      { role: 'user', content: `User: ${String(q).slice(0, 600)}\nAssistant: ${String(a).slice(0, 400)}` }], tier, maxTokens: 30, temperature: 0.3, _single: true, trustedOnly: !!prefs?.trustedOnly }, config),
+    new Promise((_r, rej) => setTimeout(() => rej(new Error('timeout')), ms)),
   ]);
-  const t = String(out.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').replace(/^["'#*\s]+|["'.*\s]+$/g, '').split('\n')[0].trim();
-  return t.length >= 2 && t.length <= 70 ? t : '';
+  const clean = (out) => String(out?.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').replace(/^\s*title\s*:\s*/i, '').replace(/^["'#*\s]+|["'.*\s]+$/g, '').split('\n')[0].trim();
+  for (const [tier, ms] of [['fast', 6000], ['smart', 7000]]) {
+    const t = clean(await ask(tier, ms).catch(() => null));
+    if (t.length >= 2 && t.length <= 70 && (detectScript(q) !== 'hinglish' || !/[\u0900-\u097F]/.test(t))) return t;
+  }
+  return fallbackTitle(q);
+}
+
+/** A tidy title from the message itself when no model is free: filler words dropped, first few words, capitalised. */
+export function fallbackTitle(q) {
+  const FILL = /^(hi+|hey+|hello|bro|bhai|yaar|yrr|yr|please|plz|pls|can you|could you|kya tum|mujhe|mere ko|mereko|ek|ok|okay|acha|achha|so)\b[\s,!.]*/i;
+  let t = String(q || '').replace(/https?:\/\/\S+/g, '').replace(/[`*_#>\[\]]/g, '').replace(/\s+/g, ' ').trim();
+  for (let i = 0; i < 4 && FILL.test(t); i++) t = t.replace(FILL, '');
+  const words = t.split(' ').filter(Boolean).slice(0, 6).join(' ').replace(/[?.!,:;]+$/, '');
+  return words ? words[0].toUpperCase() + words.slice(1, 48) : 'New chat';
 }

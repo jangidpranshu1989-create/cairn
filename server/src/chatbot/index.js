@@ -9,6 +9,7 @@ import { requireAuth, issueTokens, publicUser } from '../auth.js';
 import { aiAuth, quota } from '../ai.js';
 import * as store from './store.js';
 import { runTurn } from './engine.js';
+import { startTurn, getTurn, attach, emit, stopTurn, finishTurn, liveCount } from './turns.js';
 import { render } from './files.js';
 import { readUpload, speechToText, cleanTranscript, MAX_UPLOAD } from './uploads.js';
 import os from 'node:os';
@@ -63,16 +64,25 @@ chatbotRouter.patch('/threads/:id', aiAuth, (req, res) => {
   store.updateThread(req.user.id, t.id, { title: req.body?.title, pinned: req.body?.pinned });
   res.json({ ok: true });
 });
-chatbotRouter.delete('/threads/:id', aiAuth, (req, res) => res.json({ ok: store.deleteThread(req.user.id, req.params.id) }));
+chatbotRouter.delete('/threads/:id', aiAuth, (req, res) => { const lt = getTurn(req.params.id, req.user.id); if (lt) stopTurn(lt); res.json({ ok: store.deleteThread(req.user.id, req.params.id) }); });
 chatbotRouter.delete('/threads', aiAuth, (req, res) => res.json({ ok: true, deleted: store.deleteAllThreads(req.user.id) }));
 
 // ---------- Sending a message (streams Server-Sent Events) ----------
-const pages = new Map(); // contextId -> { userId, url, title, text, selection, t }
-setInterval(() => { for (const [k, v] of pages) if (v.t < Date.now() - 30 * 60_000) pages.delete(k); }, 60_000).unref();
+// Pages shared from the browser live in the challenges table (30 minutes), so they survive restarts and snapshots.
+const pages = {
+  set(id, v) { db.prepare('INSERT OR REPLACE INTO challenges (key, value, expires_at) VALUES (?,?,?)').run(`page:${id}`, JSON.stringify(v), now() + 30 * 60_000); },
+  get(id) {
+    const row = db.prepare('SELECT value, expires_at FROM challenges WHERE key=?').get(`page:${String(id).slice(0, 80)}`);
+    if (!row || row.expires_at < now()) return null;
+    try { return JSON.parse(row.value); } catch { return null; }
+  },
+};
 
 chatbotRouter.post('/threads/:id/messages', aiAuth, quota, async (req, res) => {
   const t = ownThread(req, res); if (!t) return;
   const b = req.body || {};
+  const running = getTurn(t.id, req.user.id);
+  if (liveCount(req.user.id) - (running && !running.done ? 1 : 0) >= 3) return res.status(429).json({ error: 'Three answers are already being written. Wait for one to finish.', code: 'busy' });
   const user = who(req);
   let text = String(b.text || '').slice(0, 60_000);
   let attachments = []; let page = null; let userMessageId = null;
@@ -107,18 +117,38 @@ chatbotRouter.post('/threads/:id/messages', aiAuth, quota, async (req, res) => {
     userMessageId = store.addMessage(t.id, req.user.id, 'user', text, { attachments: attachments.map(a => (a.kind === 'image' ? a : { ...a })), page: page ? { ...page, text: String(page.text || '').slice(0, 40_000) } : undefined });
   }
   // Images go to the vision model as data; only the current message's images are sent.
-  const full = attachments.map(a => (a.kind === 'image' ? { ...a, data: store.getBlob(a.id)?.data } : a)).filter(a => a.kind !== 'image' || a.data);
+  const full = (await Promise.all(attachments.map(async a => (a.kind === 'image' ? { ...a, data: (await store.getBlobFull(a.id))?.data } : a)))).filter(a => a.kind !== 'image' || a.data);
 
-  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-cache, no-transform');
-  res.setHeader('X-Accel-Buffering', 'no');
-  res.flushHeaders?.();
-  res.write(`data: ${JSON.stringify({ t: 'start', threadId: t.id, userMessageId })}\n\n`);
+  const turn = startTurn(t.id, req.user.id, { detach: b.detach === true });
+  emit(turn, { t: 'start', threadId: t.id, userMessageId });
+  attach(turn, res);
   const c = b.client || {};
-  await runTurn(req, res, {
-    user, thread: { id: t.id, title: t.title }, userMessageId, text, attachments: full, page, prefs: store.prefs(req.user.id), voice: b.voice === true,
-    client: { tz: String(c.tz || '').slice(0, 60), country: /^[A-Z]{2}$/.test(c.country) ? c.country : 'IN', inCairn: !!c.inCairn },
-  });
+  try {
+    await runTurn(turn, {
+      user, thread: { id: t.id, title: t.title }, userMessageId, text, attachments: full, page, prefs: store.prefs(req.user.id), voice: b.voice === true,
+      client: { tz: String(c.tz || '').slice(0, 60), country: /^[A-Z]{2}$/.test(c.country) ? c.country : 'IN', inCairn: !!c.inCairn },
+    });
+  } catch (e) {
+    console.warn('[chat] turn crashed:', String(e?.message || e).slice(0, 200));
+    emit(turn, { t: 'error', message: 'Cairn could not finish this answer. Please try again.' });
+    emit(turn, { t: 'done', messageId: null });
+  } finally { finishTurn(turn); }
+});
+
+// A live (or just finished) answer: is one running, and re-attach to it from event [from].
+chatbotRouter.get('/threads/:id/live', aiAuth, (req, res) => {
+  const t = ownThread(req, res); if (!t) return;
+  const turn = getTurn(t.id, req.user.id);
+  if (req.query.status === '1') return res.json(turn ? { live: !turn.done, events: turn.events.length, messageId: turn.messageId, startedAt: turn.startedAt } : { live: false });
+  if (!turn) return res.status(404).json({ error: 'No answer in progress' });
+  attach(turn, res, Math.max(0, parseInt(req.query.from, 10) || 0));
+});
+// Stop the answer that's being written (the app may have been closed in between).
+chatbotRouter.post('/threads/:id/stop', aiAuth, (req, res) => {
+  const t = ownThread(req, res); if (!t) return;
+  const turn = getTurn(t.id, req.user.id);
+  if (turn) stopTurn(turn);
+  res.json({ ok: true, stopped: !!turn && !turn.done });
 });
 
 // ---------- Uploads ----------
@@ -171,21 +201,36 @@ chatbotRouter.post('/stt', aiAuth, rateLimit({ windowMs: 60_000, limit: 50, stan
 });
 
 // Generated and uploaded images. The id is a 128-bit random capability, so <img> tags work without auth headers.
-chatbotRouter.get('/blob/:id', (req, res) => {
-  const b = /^b_[A-Za-z0-9_-]{20,}$/.test(req.params.id) ? store.getBlob(req.params.id) : null;
+chatbotRouter.get('/blob/:id', async (req, res) => {
+  const b = /^b_[A-Za-z0-9_-]{20,}$/.test(req.params.id) ? await store.getBlobFull(req.params.id) : null;
   if (!b) return res.status(404).json({ error: 'Not found' });
   res.set({ 'Content-Type': b.mime, 'Cache-Control': 'private, max-age=31536000, immutable', 'Content-Disposition': `inline; filename="${encodeURIComponent(b.name || 'image')}"`, 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'Cross-Origin-Resource-Policy': 'same-origin' });
   res.send(b.data);
 });
 
 // Files are rendered on download from the spec stored with the message (message id + file id are both random).
-chatbotRouter.get('/file/:mid/:fid', async (req, res) => {
+// Built files are cached (small LRU) so repeated downloads/previews don't re-render documents every time.
+const fileCache = new Map(); // key -> { out, size }
+let fileCacheBytes = 0;
+const FILE_CACHE_MAX = 64 * 1024 * 1024;
+async function renderCached(key, spec) {
+  const hit = fileCache.get(key);
+  if (hit) { fileCache.delete(key); fileCache.set(key, hit); return hit.out; }
+  const out = await render(spec);
+  const size = out.buffer?.length || 0;
+  if (size < FILE_CACHE_MAX / 4) {
+    fileCache.set(key, { out, size }); fileCacheBytes += size;
+    for (const [k, v] of fileCache) { if (fileCacheBytes <= FILE_CACHE_MAX) break; fileCache.delete(k); fileCacheBytes -= v.size; }
+  }
+  return out;
+}
+chatbotRouter.get('/file/:mid/:fid', rateLimit({ windowMs: 60_000, limit: 40, standardHeaders: true, legacyHeaders: false }), async (req, res) => {
   const m = /^m_[A-Za-z0-9_-]{20,}$/.test(req.params.mid) ? db.prepare('SELECT meta FROM chat_messages WHERE id=?').get(req.params.mid) : null;
   let meta = {}; try { meta = JSON.parse(m?.meta || '{}'); } catch {}
   const f = (meta.files || []).find(x => x.id === req.params.fid);
   if (!f) return res.status(404).json({ error: 'File not found' });
   try {
-    const out = await render(f.spec);
+    const out = await renderCached(`${req.params.mid}/${req.params.fid}`, f.spec);
     const inline = req.query.view === '1' && ['pdf'].includes(f.format);
     res.set({ 'Content-Type': out.mime, 'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${out.name.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '')}"; filename*=UTF-8''${encodeURIComponent(out.name)}`, 'Cache-Control': 'private, max-age=3600', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:" });
     res.send(out.buffer);

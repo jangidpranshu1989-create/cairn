@@ -169,15 +169,18 @@ CREATE TABLE IF NOT EXISTS audit (
 
 // Lightweight migrations for databases created by older versions
 const cols = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name);
-if (!cols('sessions').includes('prev_hash')) db.exec('ALTER TABLE sessions ADD COLUMN prev_hash TEXT');
-if (!cols('sessions').includes('auth_at')) db.exec('ALTER TABLE sessions ADD COLUMN auth_at INTEGER');
-if (!cols('sync_meta').includes('kcv')) db.exec('ALTER TABLE sync_meta ADD COLUMN kcv TEXT');
+// Each migration is idempotent and isolated: one that fails (e.g. two instances racing on the same file) never stops
+// the server from starting.
+const addCol = (t, c, def) => { try { if (!cols(t).includes(c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`); } catch (e) { if (!/duplicate column/i.test(e.message)) console.warn(`[db] migration ${t}.${c}:`, e.message); } };
+addCol('sessions', 'prev_hash', 'TEXT');
+addCol('sessions', 'auth_at', 'INTEGER');
+addCol('sync_meta', 'kcv', 'TEXT');
 // Pairing QR secret (256-bit, so QR pairing can't be guessed) and the phone's approval-signing key (Android Keystore,
 // fingerprint/screen-lock bound). Payment approvals from a device with a key must carry a valid signature.
-if (!cols('pair_codes').includes('secret')) db.exec('ALTER TABLE pair_codes ADD COLUMN secret TEXT');
-if (!cols('pair_codes').includes('created_at')) db.exec('ALTER TABLE pair_codes ADD COLUMN created_at INTEGER');
-if (!cols('devices').includes('approval_key')) db.exec('ALTER TABLE devices ADD COLUMN approval_key TEXT');
-if (!cols('devices').includes('approval_legacy')) db.exec('ALTER TABLE devices ADD COLUMN approval_legacy INTEGER NOT NULL DEFAULT 0');
+addCol('pair_codes', 'secret', 'TEXT');
+addCol('pair_codes', 'created_at', 'INTEGER');
+addCol('devices', 'approval_key', 'TEXT');
+addCol('devices', 'approval_legacy', 'INTEGER NOT NULL DEFAULT 0');
 
 export const now = () => Date.now();
 export function audit(userId, action, meta = {}) {

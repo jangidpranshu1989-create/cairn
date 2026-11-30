@@ -1,8 +1,9 @@
 // Intelligent UI for the web chat: ```ui blocks (one JSON object) become live widgets.
-// Same spec as the Android app: calculator, chart, compare, checklist, steps, quiz, stats, choices.
+// Same spec as the Android app: calculator, chart, compare, checklist, steps, quiz, stats, choices, recipe, places,
+// cards, timeline, table, flashcards, form. Everything interactive runs locally (no model call), like ChatGPT's.
 (() => {
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const TYPES = ['calculator', 'chart', 'compare', 'checklist', 'steps', 'quiz', 'stats', 'choices'];
+  const TYPES = ['calculator', 'chart', 'compare', 'checklist', 'steps', 'quiz', 'stats', 'choices', 'recipe', 'places', 'cards', 'carousel', 'timeline', 'table', 'flashcards', 'form'];
   const COLORS = ['var(--agent)', '#14B8A6', '#F59E0B', '#EF4444', '#8B5CF6', '#22C55E', '#EC4899'];
   const str = (v) => typeof v === 'string' ? v : v && typeof v === 'object' ? (v.text || v.title || '') : v == null ? '' : String(v);
   const arr = (v) => Array.isArray(v) ? v : [];
@@ -108,9 +109,87 @@
       box.insertAdjacentHTML('beforeend', `${s.prompt ? `<b class="iui-prompt">${esc(s.prompt)}</b>` : ''}<div class="iui-choices">${arr(s.options).map(str).filter(Boolean).map(o => `<button type="button" data-c="${esc(o)}">${esc(o)}</button>`).join('')}</div>`);
       box.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { if (!window.CairnUI.send) return; box.querySelectorAll('[data-c]').forEach(x => x.disabled = true); b.classList.add('on'); window.CairnUI.send(b.dataset.c); });
     },
+    recipe(s, box) {
+      const base = Math.max(1, +s.servings || 2); let n = base;
+      const ings = arr(s.ingredients).map(x => typeof x === 'object' && x ? x : { item: str(x) });
+      const qty = (q) => { if (!isFinite(+q) || q === '' || q == null) return ''; const v = +q * n / base; const r = v >= 10 ? Math.round(v) : Math.round(v * 4) / 4;
+        const w = Math.floor(r), f = r - w, fr = { 0.25: '¼', 0.5: '½', 0.75: '¾' }[f.toFixed(2) * 1] || (f ? f.toFixed(2).replace(/0+$/, '') : '');
+        return (w || !fr ? w : '') + (fr && w ? ' ' : '') + (fr || ''); };
+      box.insertAdjacentHTML('beforeend', `<div class="iui-rh">${s.time ? `<span class="iui-pill">${esc(s.time)}</span>` : ''}<div class="iui-stepper"><button type="button" data-d="-1" aria-label="Fewer servings">−</button><b></b><button type="button" data-d="1" aria-label="More servings">+</button></div></div>
+        <ul class="iui-ing">${ings.map((x, k) => `<li style="--i:${k}"><label><input type="checkbox"><span><b data-q="${k}"></b> ${esc(x.unit || '')} ${esc(x.item || x.name || '')}</span></label></li>`).join('')}</ul>
+        ${arr(s.steps).length ? `<ol class="iui-steps iui-rsteps">${arr(s.steps).map((x, k) => `<li style="--i:${k}"><p>${esc(str(x))}</p></li>`).join('')}</ol>` : ''}`);
+      const paint = () => { box.querySelector('.iui-stepper b').textContent = `${n} serving${n > 1 ? 's' : ''}`; ings.forEach((x, k) => { box.querySelector(`[data-q="${k}"]`).textContent = qty(x.qty ?? x.amount); }); };
+      box.querySelectorAll('.iui-stepper button').forEach(b => b.onclick = () => { n = Math.min(50, Math.max(1, n + +b.dataset.d)); paint(); });
+      paint();
+    },
+    places(s, box) {
+      box.insertAdjacentHTML('beforeend', `<div class="iui-rail">${arr(s.items).map((x, k) => {
+        const q = encodeURIComponent([x.name, x.area || x.city].filter(Boolean).join(', '));
+        return `<a class="iui-card" style="--i:${k}" href="https://www.google.com/maps/search/?api=1&query=${q}" target="_blank" rel="noopener noreferrer">${img(x)}<div class="iui-cb"><b>${esc(x.name)}</b>${x.area ? `<small>${esc(x.area)}</small>` : ''}<div class="iui-meta">${x.rating ? `<span>★ ${esc(x.rating)}</span>` : ''}${x.price ? `<span>${esc(x.price)}</span>` : ''}</div>${x.note ? `<p>${esc(x.note)}</p>` : ''}<em>Open in Maps ↗</em></div></a>`; }).join('')}</div>`);
+    },
+    cards(s, box) {
+      box.insertAdjacentHTML('beforeend', `<div class="iui-rail">${arr(s.items).map((x, k) => `<${x.url ? `a href="${esc(/^https?:/i.test(x.url) ? x.url : '#')}" target="_blank" rel="noopener noreferrer"` : 'div'} class="iui-card" style="--i:${k}">${img(x)}<div class="iui-cb">${x.badge ? `<span class="iui-badge">${esc(x.badge)}</span>` : ''}<b>${esc(x.title || x.name)}</b>${x.subtitle ? `<small>${esc(x.subtitle)}</small>` : ''}${x.price ? `<strong>${esc(x.price)}</strong>` : ''}${arr(x.points).length ? `<ul>${arr(x.points).slice(0, 4).map(p => `<li>${esc(str(p))}</li>`).join('')}</ul>` : ''}</div></${x.url ? 'a' : 'div'}>`).join('')}</div>`);
+    },
+    timeline(s, box) {
+      box.insertAdjacentHTML('beforeend', `<ol class="iui-tl">${arr(s.items).map((x, k) => `<li style="--i:${k}"><span>${esc(x.date || x.time || '')}</span><b>${esc(x.title || str(x))}</b>${x.detail ? `<p>${esc(x.detail)}</p>` : ''}</li>`).join('')}</ol>`);
+    },
+    table(s, box) {
+      const cols = arr(s.columns).map(str); let rows = arr(s.rows).map(r => arr(r).map(str)); let by = -1, dir = 1;
+      const num = (v) => { const m = String(v).replace(/[,₹$€£]/g, '').match(/-?\d+(\.\d+)?/); return m ? +m[0] : NaN; };
+      const paint = () => {
+        box.querySelector('.iui-tbl')?.remove();
+        box.insertAdjacentHTML('beforeend', `<div class="iui-tbl"><table><thead><tr>${cols.map((c, k) => `<th data-k="${k}">${esc(c)}${by === k ? (dir > 0 ? ' ↑' : ' ↓') : ''}</th>`).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr style="--i:${i}">${cols.map((_, k) => `<td>${esc(r[k] ?? '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
+        box.querySelectorAll('th').forEach(th => th.onclick = () => { const k = +th.dataset.k; dir = by === k ? -dir : 1; by = k;
+          rows = [...rows].sort((a, b) => { const x = num(a[k]), y = num(b[k]); return (isNaN(x) || isNaN(y) ? String(a[k]).localeCompare(String(b[k])) : x - y) * dir; }); paint(); });
+      };
+      paint();
+    },
+    flashcards(s, box) {
+      const cards = arr(s.cards).filter(c => c && (c.front || c.q)); let i = 0;
+      if (!cards.length) return;
+      box.insertAdjacentHTML('beforeend', `<div class="iui-flash" tabindex="0" role="button" aria-label="Flip card"><div class="iui-face front"></div><div class="iui-face back"></div></div><div class="iui-fnav"><button type="button" data-d="-1" aria-label="Previous">‹</button><small></small><button type="button" data-d="1" aria-label="Next">›</button></div>`);
+      const f = box.querySelector('.iui-flash');
+      const paint = () => { f.classList.remove('flip'); f.querySelector('.front').textContent = str(cards[i].front || cards[i].q); f.querySelector('.back').textContent = str(cards[i].back || cards[i].a); box.querySelector('.iui-fnav small').textContent = `${i + 1} / ${cards.length} · tap to flip`; };
+      f.onclick = () => f.classList.toggle('flip'); f.onkeydown = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); f.classList.toggle('flip'); } };
+      box.querySelectorAll('.iui-fnav button').forEach(b => b.onclick = () => { i = (i + +b.dataset.d + cards.length) % cards.length; paint(); });
+      paint();
+    },
+    form(s, box) {
+      const fields = arr(s.fields).filter(x => x && x.id), vals = {};
+      box.insertAdjacentHTML('beforeend', `<form class="iui-form">${fields.map((x, k) => { vals[x.id] = x.value ?? '';
+        const opts = arr(x.options).map(str);
+        if (x.kind === 'chips' || (opts.length && opts.length <= 5 && x.kind !== 'select')) return `<div class="iui-fld" style="--i:${k}"><span>${esc(x.label || x.id)}</span><div class="iui-choices">${opts.map(o => `<button type="button" data-f="${esc(x.id)}" data-c="${esc(o)}">${esc(o)}</button>`).join('')}</div></div>`;
+        if (opts.length) return `<label class="iui-fld" style="--i:${k}"><span>${esc(x.label || x.id)}</span><select data-f="${esc(x.id)}">${opts.map(o => `<option>${esc(o)}</option>`).join('')}</select></label>`;
+        return `<label class="iui-fld" style="--i:${k}"><span>${esc(x.label || x.id)}</span><input data-f="${esc(x.id)}" type="${x.kind === 'number' ? 'number' : 'text'}" value="${esc(x.value ?? '')}" placeholder="${esc(x.placeholder || '')}"></label>`;
+      }).join('')}<button class="iui-submit" type="submit">${esc(s.submit || 'Send')}</button></form>`);
+      const form = box.querySelector('form');
+      form.querySelectorAll('select[data-f]').forEach(el => { vals[el.dataset.f] = el.value; });
+      form.querySelectorAll('button[data-f]').forEach(b => b.onclick = () => { form.querySelectorAll(`button[data-f="${CSS.escape(b.dataset.f)}"]`).forEach(x => x.classList.remove('on')); b.classList.add('on'); vals[b.dataset.f] = b.dataset.c; });
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        form.querySelectorAll('input[data-f],select[data-f]').forEach(el => { vals[el.dataset.f] = el.value.trim(); });
+        const tpl = String(s.template || '');
+        const text = tpl ? tpl.replace(/\{(\w+)\}/g, (_, k) => vals[k] || '—') : fields.map(x => `${x.label || x.id}: ${vals[x.id] || '—'}`).join('\n');
+        if (!window.CairnUI.send) return;
+        form.querySelectorAll('input,select,button').forEach(x => x.disabled = true);
+        window.CairnUI.send(text);
+      };
+    },
   };
+  W.carousel = W.cards;
+  function img(x) {
+    const src = typeof x.img === 'string' && /^https:\/\//.test(x.img) ? x.img : '';
+    return `<div class="iui-img${src ? '' : ' ph'}">${src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" onload="this.parentNode.classList.add('in')" onerror="this.parentNode.classList.add('ph');this.remove()">` : ''}</div>`;
+  }
 
+  // Finished widgets are kept by spec, so repaints (new tokens, follow-up chips) reuse the same live element: what
+  // the user ticked, typed or slid stays, and entry animations play once.
+  const built = new Map();
   function hydrate(root, streaming) {
+    root.querySelectorAll('.iui[data-spec]:not([data-done])').forEach(el => {
+      const keep = built.get(el.dataset.spec);
+      if (keep && keep !== el) { el.replaceWith(keep); return; }
+    });
     root.querySelectorAll('.iui[data-spec]:not([data-done])').forEach(el => {
       let s; try { s = JSON.parse(el.dataset.spec); } catch { s = null; }
       const type = s && String(s.type || '').toLowerCase();
@@ -118,7 +197,8 @@
         if (streaming) { el.innerHTML = '<div class="iui-wait">Building an interactive view…</div>'; return; }
         el.outerHTML = `<div class="code"><div class="code-bar"><span>json</span><button class="copy-code" type="button">Copy</button></div><pre><code class="hljs">${esc(el.dataset.spec)}</code></pre></div>`; return;
       }
-      el.dataset.done = '1'; el.innerHTML = '';
+      el.dataset.done = '1'; el.innerHTML = ''; el.classList.add('iui-' + type, 'iui-enter');
+      built.set(el.dataset.spec, el); if (built.size > 60) built.delete(built.keys().next().value);
       const title = type !== 'choices' && (s.title || '');
       if (title) el.insertAdjacentHTML('beforeend', `<div class="iui-title">${esc(title)}</div>`);
       try { W[type](s, el); } catch (e) { el.insertAdjacentHTML('beforeend', `<small class="iui-wait">Couldn't draw this view.</small>`); }

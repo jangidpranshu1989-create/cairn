@@ -244,6 +244,7 @@ authRouter.delete('/account', requireAuth, async (req, res) => {
   for (const t of db.prepare('SELECT id FROM transfers WHERE user_id=?').all(u.id)) fs.rm(path.join(tdir, path.basename(t.id)), { force: true }, () => {});
   for (const t of ['oauth_codes', 'oauth_refresh', 'oauth_consents']) try { db.prepare(`DELETE FROM ${t} WHERE user_id=?`).run(u.id); } catch {}
   try { db.prepare('DELETE FROM oauth_clients WHERE owner_id=?').run(u.id); } catch {}
+  try { (await import('./chatbot/store.js')).deleteUserData(u.id); } catch (e) { console.warn('[auth] chat data cleanup:', e.message); }
   db.prepare('DELETE FROM users WHERE id=?').run(u.id);
   audit(u.id, 'account_deleted');
   res.json({ ok: true });

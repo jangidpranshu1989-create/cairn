@@ -5,7 +5,7 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
-    "test": "node --test --test-concurrency=1 test/*.test.mjs"
+    "test": "node --import ./test/setup.mjs --test --test-concurrency=1 test/*.test.mjs"
   },
   "keywords": [],
   "author": "",
@@ -30,6 +30,7 @@
     "pdfkit": "^0.21.0",
     "pptxgenjs": "^4.0.1",
     "qrcode": "^1.5.4",
+    "sharp": "^0.34.5",
     "svg-captcha": "^1.4.0",
     "unpdf": "^2.2.3",
     "ws": "^8.23.0",

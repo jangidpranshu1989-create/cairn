@@ -27,6 +27,13 @@
     s = s.replace(/(^|\n)[ \t]*#{1,6}[ \t]*(```)/g, '$1$2');
     // Fenced code (an unclosed fence while streaming still renders as code).
     s = s.replace(/(^|\n)[ \t]*(```|~~~)([^\n`]*)\n([\s\S]*?)(?:\n[ \t]*\2[ \t]*(?=\n|$)|$)/g, (_, pre, _f, lang, body) => `${pre}${hold(code(body, lang))}`);
+    // While streaming, close a half-written **bold** / `code` on the last line so raw markers never flash.
+    if (opts.streaming) {
+      s = s.replace(/(\n|^)[ \t]*\*{1,2}$/, '$1').replace(/\[[^\]\n]*$/, '');
+      const last = s.slice(s.lastIndexOf('\n') + 1);
+      if (((last.match(/\*\*/g) || []).length) % 2) s += '**';
+      else if (((last.replace(/\u0000\d+\u0000/g, '').match(/`/g) || []).length) % 2) s += '`';
+    }
     // Math: $$…$$, \[…\], \(…\). Single $ is left alone so prices like $5 and $10 stay text.
     s = s.replace(/\$\$([\s\S]+?)\$\$/g, (_, m) => hold(`<div class="math">${tex(m.trim(), true)}</div>`))
       .replace(/\\\[([\s\S]+?)\\\]/g, (_, m) => hold(`<div class="math">${tex(m.trim(), true)}</div>`))

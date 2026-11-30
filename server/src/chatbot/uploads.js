@@ -101,6 +101,20 @@ export function cleanTranscript(r) {
   return text;
 }
 
+let sharpLib;
+async function sharp() { if (sharpLib === undefined) sharpLib = await import('sharp').then(m => m.default).catch(() => null); return sharpLib; }
+/** Resizes an image for vision: longest side ≤ 1600 px, EXIF rotation applied, JPEG ~82 (PNG kept for small screenshots). */
+export async function shrinkImage(data, mime = '') {
+  const s = await sharp(); if (!s) return null;
+  const img = s(data, { failOn: 'none', animated: false }).rotate();
+  const m = await img.metadata();
+  const big = Math.max(m.width || 0, m.height || 0);
+  if (/png|webp/.test(mime) && data.length < 1.5 * 1024 * 1024 && big <= 1600) return { data, mime };
+  if (/jpe?g/.test(mime) && data.length < 900 * 1024 && big <= 1600) return { data, mime: 'image/jpeg' };
+  const out = await img.resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 82, mozjpeg: true }).toBuffer();
+  return { data: out, mime: 'image/jpeg' };
+}
+
 /**
  * Reads an uploaded file from disk (multer diskStorage) and returns what the chat needs:
  *   { kind: 'image', ... } for vision images, or { kind: 'text', text, note, fileKind, size } for everything else.
@@ -114,9 +128,12 @@ export async function readUpload(f) {
   const desc = `${name} (${fk === 'file' ? mime : fk}, ${humanSize(size)})`;
   const buf = () => fs.readFile(f.path);
 
-  if (VISION.test(mime)) {
-    if (size > 6 * 1024 * 1024) return { ...meta, text: '', note: `The user sent a large image, ${desc}. It was too big to view; ask them to send a smaller copy if you need to see it.` };
-    return { kind: 'image', name, mime, size, fileKind: 'image', data: await buf() };
+  if (VISION.test(mime) || /^image\/(heic|heif|avif|bmp|tiff)$/.test(mime) || /\.(heic|heif|avif)$/i.test(name)) {
+    // Phone photos are often 5-15 MB: shrink them (longest side 1600 px, JPEG) so vision models can read them fast.
+    const small = await shrinkImage(await buf(), mime).catch(() => null);
+    if (small) return { kind: 'image', name, mime: small.mime, size, fileKind: 'image', data: small.data };
+    if (VISION.test(mime) && size <= 6 * 1024 * 1024) return { kind: 'image', name, mime, size, fileKind: 'image', data: await buf() };
+    return { ...meta, text: '', note: `The user sent an image, ${desc}, that Cairn couldn't open. Ask them to send it as a JPG or PNG.` };
   }
   if (fk === 'audio' || fk === 'video') {
     if (!config.groqKey) return { ...meta, text: '', note: `The user sent ${desc}. Transcription isn't set up on this server, so you can't hear it.` };

@@ -2,6 +2,7 @@
 // Only adds tables; nothing existing is touched. Owner ids are Cairn account ids or anonymous device ids.
 import crypto from 'node:crypto';
 import { db, now } from '../db.js';
+import { supabaseEnabled, putObject, getObject, deleteObjects } from '../supabase.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS chat_threads (
@@ -37,6 +38,10 @@ CREATE TABLE IF NOT EXISTS chat_blobs (
 CREATE INDEX IF NOT EXISTS chat_blobs_user ON chat_blobs(user_id, created_at);
 `);
 
+// Blobs moved to Supabase Storage keep their row (owner, size, name) with empty data and remote=1.
+try { if (!db.prepare('PRAGMA table_info(chat_blobs)').all().some(c => c.name === 'remote')) db.exec('ALTER TABLE chat_blobs ADD COLUMN remote INTEGER NOT NULL DEFAULT 0'); }
+catch (e) { if (!/duplicate column/i.test(e.message)) console.warn('[chat] blob migration:', e.message); }
+
 export const rid = (p) => p + crypto.randomBytes(16).toString('base64url');
 const parse = (s) => { try { return JSON.parse(s || '{}'); } catch { return {}; } };
 
@@ -63,7 +68,7 @@ export function touchThread(id) { db.prepare('UPDATE chat_threads SET updated_at
 export function deleteThread(userId, id) {
   const t = getThread(userId, id); if (!t) return false;
   db.prepare('DELETE FROM chat_messages WHERE thread_id=?').run(id);
-  db.prepare('DELETE FROM chat_blobs WHERE thread_id=? AND user_id=?').run(id, userId);
+  delBlobs('thread_id=? AND user_id=?', id, userId);
   db.prepare('DELETE FROM chat_threads WHERE id=?').run(id);
   return true;
 }
@@ -71,6 +76,13 @@ export function deleteAllThreads(userId) {
   const ids = db.prepare('SELECT id FROM chat_threads WHERE user_id=?').all(userId).map(r => r.id);
   for (const id of ids) deleteThread(userId, id);
   return ids.length;
+}
+
+/** Account deletion: every chat, photo, memory and setting of the user (chat tables have no foreign keys). */
+export function deleteUserData(userId) {
+  deleteAllThreads(userId);
+  delBlobs('user_id=?', userId);
+  for (const t of ['chat_messages', 'chat_threads', 'chat_memory', 'chat_prefs']) try { db.prepare(`DELETE FROM ${t} WHERE user_id=?`).run(userId); } catch {}
 }
 
 export function messages(threadId) {
@@ -96,7 +108,7 @@ export function truncateFrom(threadId, messageId) {
   const later = db.prepare('SELECT id, meta FROM chat_messages WHERE thread_id=? AND (created_at>? OR (created_at=? AND rowid>=?))').all(threadId, m.created_at, m.created_at, m.rowid);
   for (const x of later) {
     const meta = parse(x.meta);
-    for (const im of meta.images || []) db.prepare('DELETE FROM chat_blobs WHERE id=?').run(im.id);
+    for (const im of meta.images || []) delBlobs('id=?', im.id);
     db.prepare('DELETE FROM chat_messages WHERE id=?').run(x.id);
   }
   return true;
@@ -111,19 +123,46 @@ export function putBlob(userId, threadId, kind, mime, name, data) {
     // Make room by dropping the oldest blobs first rather than failing the chat.
     const old = db.prepare('SELECT id, size FROM chat_blobs WHERE user_id=? ORDER BY created_at LIMIT 200').all(userId);
     let free = used + data.length - USER_QUOTA;
-    for (const o of old) { if (free <= 0) break; db.prepare('DELETE FROM chat_blobs WHERE id=?').run(o.id); free -= o.size; }
+    for (const o of old) { if (free <= 0) break; delBlobs('id=?', o.id); free -= o.size; }
   }
   const id = rid('b_');
   db.prepare('INSERT INTO chat_blobs (id, user_id, thread_id, kind, mime, name, size, data, created_at) VALUES (?,?,?,?,?,?,?,?,?)')
     .run(id, userId, threadId || null, kind, mime, String(name || '').slice(0, 120), data.length, data, now());
+  if (supabaseEnabled()) {
+    blobCache.set(id, data);
+    putObject(`chat-blobs/${id}`, data, mime)
+      .then(() => db.prepare("UPDATE chat_blobs SET data=x'', remote=1 WHERE id=?").run(id))
+      .catch(e => console.warn('[chat] blob offload failed (kept in the database):', String(e.message).slice(0, 120)));
+  }
   return id;
 }
+/** Blob row with its bytes (fetched from Supabase Storage when offloaded). Returns null if missing. */
+export async function getBlobFull(id) {
+  const b = getBlob(id); if (!b) return null;
+  if (!b.remote) return b;
+  let data = blobCache.get(id);
+  if (!data) { data = await getObject(`chat-blobs/${id}`).catch(() => null); if (!data) return null; blobCache.set(id, data); }
+  return { ...b, data };
+}
 export function getBlob(id) { return db.prepare('SELECT * FROM chat_blobs WHERE id=?').get(id) || null; }
+function delBlobs(where, ...args) {
+  const remote = db.prepare(`SELECT id FROM chat_blobs WHERE remote=1 AND ${where}`).all(...args).map(r => r.id);
+  db.prepare(`DELETE FROM chat_blobs WHERE ${where}`).run(...args);
+  for (const id of remote) blobCache.delete(id);
+  if (remote.length) deleteObjects(remote.map(id => `chat-blobs/${id}`)).catch(() => {});
+}
+// Recently used photos stay in memory (≤ 48 MB) so a chat full of images doesn't refetch them.
+const blobCache = {
+  m: new Map(), bytes: 0,
+  get(k) { const v = this.m.get(k); if (v) { this.m.delete(k); this.m.set(k, v); } return v; },
+  set(k, v) { this.delete(k); this.m.set(k, v); this.bytes += v.length; for (const [x, y] of this.m) { if (this.bytes <= 48 * 1024 * 1024) break; this.m.delete(x); this.bytes -= y.length; } },
+  delete(k) { const v = this.m.get(k); if (v) { this.m.delete(k); this.bytes -= v.length; } },
+};
 export function claimBlob(userId, id, threadId) { db.prepare('UPDATE chat_blobs SET thread_id=? WHERE id=? AND user_id=? AND thread_id IS NULL').run(threadId, id, userId); }
 
 /** Hourly cleanup: uploads never attached to a chat are dropped after a day. */
 setInterval(() => {
-  try { db.prepare("DELETE FROM chat_blobs WHERE thread_id IS NULL AND created_at<?").run(now() - 24 * 3600_000); } catch { /* db busy */ }
+  try { delBlobs('thread_id IS NULL AND created_at<?', now() - 24 * 3600_000); } catch { /* db busy */ }
 }, 3600_000).unref();
 
 // ---------- Memory and personalisation ----------
@@ -161,13 +200,13 @@ export function forget(userId, idOrText) {
   for (const h of hits) db.prepare('DELETE FROM chat_memory WHERE id=?').run(h.id);
   return hits.length;
 }
-const PREF_KEYS = { instructions: 1500, about: 1500, language: 20, memory: 0, style: 20 };
+const PREF_KEYS = { instructions: 1500, about: 1500, language: 20, memory: 0, style: 20, trustedOnly: 0 };
 export function prefs(userId) { const r = db.prepare('SELECT data FROM chat_prefs WHERE user_id=?').get(userId); return { memory: true, language: 'auto', style: 'balanced', ...parse(r?.data) }; }
 export function setPrefs(userId, patch) {
   const cur = prefs(userId);
   for (const [k, max] of Object.entries(PREF_KEYS)) {
     if (!(k in (patch || {}))) continue;
-    cur[k] = k === 'memory' ? !!patch[k] : String(patch[k] ?? '').slice(0, max);
+    cur[k] = k === 'memory' || k === 'trustedOnly' ? !!patch[k] : String(patch[k] ?? '').slice(0, max);
   }
   if (!['auto', 'english', 'hindi', 'hinglish'].includes(cur.language)) cur.language = 'auto';
   if (!['balanced', 'concise', 'detailed'].includes(cur.style)) cur.style = 'balanced';

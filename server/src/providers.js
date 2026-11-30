@@ -74,6 +74,8 @@ export async function chat(opts, cfg) {
   let order = providerOrder(cfg, tier, opts.preferred);
   // A retry after a provider stalled mid-stream goes to a different provider when there is one.
   if (opts.skip?.length && order.some(p => !opts.skip.includes(p))) order = order.filter(p => !opts.skip.includes(p));
+  // "Trusted providers only" (a Cairn Chat setting): never send the chat to keyless community endpoints.
+  if (opts.trustedOnly && order.some(p => !KEYLESS.includes(p))) order = order.filter(p => !KEYLESS.includes(p));
   if (!order.length) throw Object.assign(new Error(tier === 'vision' ? 'Image understanding is not available on this server yet.' : 'AI is not configured on this server.'), { status: 503 });
   const size = estimateTokens(opts.messages, opts.tools);
   const attempts = [];

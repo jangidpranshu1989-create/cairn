@@ -117,3 +117,24 @@ export function startSnapshots(db) {
 }
 
 export const supabaseEnabled = enabled;
+
+// Chat photos and images live as separate objects (chat-blobs/<id>) instead of inside the database snapshot, so the
+// snapshot stays small and quick to save no matter how many photos people send.
+export async function putObject(name, buf, type = 'application/octet-stream') {
+  const r = await fetch(`${base()}/storage/v1/object/${config.supabaseBucket}/${name}`, {
+    method: 'POST', headers: headers({ 'Content-Type': type, 'x-upsert': 'true' }), body: buf, signal: AbortSignal.timeout(60_000),
+  });
+  if (!r.ok) throw new Error(`object ${r.status}: ${(await r.text()).slice(0, 160)}`);
+}
+export async function getObject(name) {
+  const r = await fetch(`${base()}/storage/v1/object/${config.supabaseBucket}/${name}`, { headers: headers(), signal: AbortSignal.timeout(30_000) });
+  if (!r.ok) throw new Error(`object ${r.status}`);
+  return Buffer.from(await r.arrayBuffer());
+}
+export async function deleteObjects(names) {
+  if (!names.length) return;
+  const r = await fetch(`${base()}/storage/v1/object/${config.supabaseBucket}`, {
+    method: 'DELETE', headers: headers({ 'Content-Type': 'application/json' }), body: JSON.stringify({ prefixes: names }), signal: AbortSignal.timeout(30_000),
+  });
+  if (!r.ok) throw new Error(`delete ${r.status}`);
+}

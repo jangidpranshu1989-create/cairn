@@ -93,3 +93,26 @@ export async function resolveUiImages(text, find, { timeoutMs = 6000 } = {}) {
   });
   return out + text.slice(last);
 }
+
+// Widgets the apps can draw. Models sometimes write a widget as a ```json block, or invent a name for one
+// ("tic-tac-toe"); normalizeUi() turns those into the ```ui block the apps render instead of showing raw JSON.
+export const UI_TYPES = new Set(['calculator', 'chart', 'compare', 'checklist', 'steps', 'quiz', 'stats', 'choices', 'recipe', 'places',
+  'cards', 'carousel', 'timeline', 'table', 'flashcards', 'form', 'game']);
+const GAME_ALIAS = /^(tictactoe|tictac|noughtsandcrosses|xo|xogame|zerokata|zerokaata|zerokatta|zerocross)$/;
+export function normalizeSpec(spec) {
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) return null;
+  const raw = String(spec.type || '').toLowerCase(), flat = raw.replace(/[^a-z]/g, '');
+  if (GAME_ALIAS.test(flat)) return { type: 'game', game: 'tictactoe', title: spec.title || 'Tic-tac-toe', you: /^o$/i.test(spec.player || spec.you || '') ? 'O' : 'X', ...(spec.level ? { level: spec.level } : {}) };
+  if (raw === 'game') return GAME_ALIAS.test(String(spec.game || 'tictactoe').toLowerCase().replace(/[^a-z]/g, '')) ? { ...spec, game: 'tictactoe' } : null;
+  return UI_TYPES.has(raw) ? (raw === spec.type ? spec : { ...spec, type: raw }) : null;
+}
+export function normalizeUi(answer) {
+  const text = String(answer || '');
+  return text.replace(/```(ui|intelligent-ui|json|JSON|)[ \t]*\n(\s*\{[\s\S]*?\}\s*)\n[ \t]*```/g, (all, lang, body) => {
+    let spec; try { spec = JSON.parse(body); } catch { return all; }
+    const n = normalizeSpec(spec);
+    if (!n) return all;
+    if (/^(ui|intelligent-ui)$/.test(lang) && n === spec) return all;
+    return '```ui\n' + JSON.stringify(n) + '\n```';
+  });
+}

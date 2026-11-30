@@ -1,6 +1,6 @@
 // Cairn Chat engine: one turn = stream the model's answer, run the tools it asks for, feed results back, repeat.
 // Events go to the app as Server-Sent Events so text, sources, artifacts, files and images appear live.
-import { fixCalcText, resolveUiImages } from './uifix.js';
+import { fixCalcText, resolveUiImages, normalizeUi } from './uifix.js';
 import { findImages } from './images.js';
 import { config } from '../config.js';
 import { chat } from '../providers.js';
@@ -13,7 +13,10 @@ const STALL_MS = 40_000;
 
 // Common Hindi words written in Latin letters. Words that are also normal English ("par", "pe", "to", "hi") are left out
 // so an English message is never mistaken for Hinglish.
-const HINGLISH = /\b(kya|kaise|kaisa|kaisi|hai|hain|hoon|hu|mujhe|mujhse|mera|meri|mere|tum|tera|teri|aap|aapka|bata|batao|bta|dikha|dikhao|karo|kr|krna|karna|kardo|kar|krde|bana|banao|banade|nahi|nhi|haan|kuch|kyu|kyun|kab|kaha|kahan|wala|wali|waali|acha|accha|achha|achhi|acche|bhai|yaar|yrr|samjha|samjhao|chahiye|sakta|sakte|sakhe|raha|rahi|rha|rhi|aur|bhi|toh|matlab|lekin|abhi|sab|ki|ka|ke|ko|se|mein|isme|usme|jaise|thoda|bahut|bohot|ek|kaun|kyon|apna|apni|hum|humko|tujhe|jab|fir|phir|pe|kitna|kitni|kitne|banega|banegi|banenge|saal|mahina|mahine|hoga|hogi|honge|lagega|lagegi|chalega|milega|milegi|dena|dedo|de\s*do|ye|yeh|wo|woh|iska|iski|uska|uski|liye|kuchh|paisa|paise|rupaye|kaunsa|kaunsi|konsa|konsi|zyada|jyada|kam|sasta|mehenga|accha|bata\s*do|samjha\s*do|chalo|karke|krke|wala|hona|tha|thi)\b/gi;
+const HINGLISH = /\b(kya|kaise|kaisa|kaisi|hai|hain|hoon|hu|mujhe|mujhse|mera|meri|mere|tum|tera|teri|aap|aapka|bata|batao|bta|dikha|dikhao|karo|kr|krna|karna|kardo|kar|krde|bana|banao|banade|nahi|nhi|haan|kuch|kyu|kyun|kab|kaha|kahan|wala|wali|waali|acha|accha|achha|achhi|acche|bhai|yaar|yrr|samjha|samjhao|chahiye|sakta|sakte|sakhe|raha|rahi|rha|rhi|aur|bhi|toh|matlab|lekin|abhi|sab|ki|ka|ke|ko|se|mein|isme|usme|jaise|thoda|bahut|bohot|ek|kaun|kyon|apna|apni|hum|humko|tujhe|jab|fir|phir|pe|kitna|kitni|kitne|banega|banegi|banenge|saal|mahina|mahine|hoga|hogi|honge|lagega|lagegi|chalega|milega|milegi|dena|dedo|de\s*do|ye|yeh|wo|woh|iska|iski|uska|uski|liye|kuchh|paisa|paise|rupaye|kaunsa|kaunsi|konsa|konsi|zyada|jyada|kam|sasta|mehenga|accha|bata\s*do|samjha\s*do|chalo|karke|krke|wala|hona|tha|thi|khel|khele|khelo|khelte|khelna|khelenge|khelein|chal|h|hn|tu|tujhe|tuje|mko|mujhko|bol|bolo|bolna|suno|dekh|dekho|kro|krdo|krdi|kardi|krna|mast|maja|maza|mazaa|maaja|mza|jaldi|dheere|aaj|parso|wahi|yahi|kaam|baat|baate|baatein|batana|samajh|samjhe|pata|pta|kyunki|kyuki|lagta|lagti|rahe|rhe|gaya|gayi|gya|gyi|diya|diye|kiya|kiye|liya|hua|hui|hue|bhut|bht|thik|theek|nai|nahin|kabhi|sabse|apne|unka|unki|inka|inki|kisi|koi|kyaa|hamara|tumhara|khana|chai|bhaiya|dil|pyaar|zindagi|jindagi|logon|yaha|yahan|waha|wahan|idhar|udhar|kar\s*de|sach|jhooth|mazak|dekhte|dekhna|sunao|sunna|likho|likh|padho|padhna|seekhna|sikhao)\b/gi;
+// Plain English glue words: a Latin-script message only counts as English when it has some of these (or is long), so a
+// short Hinglish line full of words we don't know ("tic tac toe khelte h") isn't forced into English.
+const ENGLISH = /\b(the|a|an|is|are|am|was|were|i|i'm|you|me|my|your|we|it|this|that|what|how|why|when|where|who|which|can|could|would|should|will|do|does|did|please|to|of|in|on|for|with|and|or|but|not|yes|about|give|make|tell|show|explain|write|help|want|need|let's|lets|let|play|some|any|from|have|has|get)\b/gi;
 /** What the user's text looks like: 'devanagari', 'hinglish' (Hindi in Latin letters), 'english', or '' (too short / other). */
 export function detectScript(text) {
   const t = String(text || '');
@@ -23,13 +26,29 @@ export function detectScript(text) {
   if (hits >= 2 || (words && hits / words >= 0.25 && hits >= 1)) return 'hinglish';
   // Mostly Latin letters with no Hindi words: English (other languages in Latin script are rare here).
   const latin = (t.match(/[a-z]/gi) || []).length, letters = (t.match(/\p{L}/gu) || []).length;
-  return words >= 2 && letters && latin / letters > 0.9 ? 'english' : '';
+  const en = (t.match(ENGLISH) || []).length;
+  return words >= 2 && letters && latin / letters > 0.9 && (en >= 1 || words >= 6) ? 'english' : '';
 }
-function turnLangHint(pref, text, voice) {
+/** The language the user has been chatting in lately (their last few messages), used when this one is unclear. */
+export function chatScript(texts) {
+  const n = { hinglish: 0, english: 0, devanagari: 0 };
+  for (const t of texts.slice(-4)) { const sc = detectScript(t); if (sc) n[sc]++; }
+  const best = Object.entries(n).sort((a, b) => b[1] - a[1])[0];
+  return best[1] ? best[0] : '';
+}
+/** This turn's language: the message's own when it's clear; a short or unclear one follows the conversation. */
+export function turnScript(text, earlier = []) {
+  const sc = detectScript(text), convo = chatScript(earlier);
+  const words = (String(text || '').match(/[a-z]+/gi) || []).length;
+  if (!sc) return convo;
+  if (sc === 'english' && convo && convo !== 'english' && words <= 4) return convo;
+  return sc;
+}
+function turnLangHint(pref, text, voice, earlier = []) {
   if (pref && pref !== 'auto') return '';
-  const sc = detectScript(text);
+  const sc = turnScript(text, earlier);
   if (sc === 'english') return '\n\nTHIS TURN: the user wrote in English. Reply ONLY in English. Do not use any Hindi or Hinglish words or phrases (no "yaar", "haan", "acha", "bhai", "arre"), even if earlier messages, memories or web results were in Hindi.';
-  if (sc === 'hinglish' && !voice) return '\n\nTHIS TURN: the user wrote Hinglish in Latin letters. Reply in natural Hinglish using Latin letters only. Do not use Devanagari.';
+  if (sc === 'hinglish' && !voice) return '\n\nTHIS TURN: the user is chatting in Hinglish (Hindi in Latin letters). Reply in natural, casual Hinglish in Latin letters from the first word to the last, the way Indian friends text ("Haan bilkul, chal khelte hain"). Do not switch to full English sentences and do not use Devanagari. Keep only common English words (game, app, phone) as people say them.';
   if (sc === 'devanagari' && !voice) return '\n\nTHIS TURN: the user wrote in Devanagari. Reply in Hindi using Devanagari.';
   return '';
 }
@@ -60,6 +79,7 @@ const UI_HINTS = [
   [/\b(best (phones?|laptops?|earbuds|headphones|books?|movies?|films?|shows?|courses?|cars?|bikes?|watches?)|suggest (a |some )?(phone|laptop|book|movie|film|course)|kaunsa (phone|laptop)|recommend (a |some )?(phone|laptop|book|movie))\b/i, 'cards'],
   [/\b(flash ?cards?|revise|revision|memori[sz]e|yaad karna)\b/i, 'flashcards'],
   [/\b(timeline|history of|itihas|chronolog)/i, 'timeline'],
+  [/\b(tic[\s-]?tac[\s-]?toe|tictactoe|zero[\s-]?(kaata|kata|katta|cross)|noughts and crosses|x\s*o game)\b/i, 'game'],
 ];
 export function uiHint(text, voice) {
   if (voice) return '';
@@ -93,6 +113,7 @@ HOW TO TALK (this matters most: talking to you should feel as easy and fun as ta
 - Sound human: contractions, varied rhythm, small natural reactions, light humour when the mood allows. Use what you know about them (name, city, projects) naturally.
 - Understand intent and just do it with the right tool (info, a file, an app, photos, comfort, banter). Don't ask what they mean unless truly ambiguous; assume sensibly and mention it in a few words.
 - Have opinions: for "which is better" / "kya karu", pick one and say why.
+- Be fun when the mood is fun: tease lightly, joke back, play along with banter and role-play. If they want to play or are bored, play right away (no rules lecture): tic-tac-toe via the game widget, or chat games you run turn by turn (20 questions, riddles, antakshari, would-you-rather, word chain, guess the movie from emojis, quick quiz). Keep your turn short and hand it back.
 - Formatting only when it helps: chat replies are short plain paragraphs. Use ## headings, bullets, steps or tables only for longer structured answers. Bold the key bits sparingly. Fenced code with a language. LaTeX as \\( ... \\) inline or $$ ... $$ on its own line (never single $). No emojis unless the user uses them.
 - End like a person: often one short, specific follow-up question or offer that moves things forward (not a generic "anything else?"). Skip it when the answer is complete on its own.
 - Be honest. If unsure, say so. Never invent facts, numbers, quotes, links or sources.
@@ -132,6 +153,7 @@ INTERACTIVE ANSWERS (Intelligent UI: Cairn draws these natively inside your repl
 - table, for data the user may want to sort (more than 4 rows): {"type":"table","title":"...","columns":["Phone","Price","Battery"],"rows":[["...","...","..."]]}
 - flashcards, for revising/memorising (4-10 cards, tap to flip): {"type":"flashcards","title":"...","cards":[{"front":"...","back":"..."}]}
 - form, when you need a few details to give a great answer (trip, diet, workout, resume plan): {"type":"form","title":"...","fields":[{"id":"city","label":"Kahan jaana hai?","kind":"text"},{"id":"days","label":"Kitne din","kind":"number","value":3},{"id":"budget","label":"Budget","kind":"chips","options":["Low","Medium","Luxury"]}],"submit":"Plan banao","template":"Plan a {days}-day trip to {city} on a {budget} budget"} (submitting sends the filled template as their message)
+- game, to PLAY tic-tac-toe with the user right inside the chat (the widget plays Cairn's moves itself, instantly): {"type":"game","game":"tictactoe","title":"Tic-tac-toe","you":"X","level":"medium"} (level: easy, medium or hard). Use exactly this, never your own board JSON, and don't describe the board in text. Say one fun line like "Chal, tu X hai, pehli chaal teri." Other games (snake, 2048, chess, memory, puzzles) go in create_artifact.
 - With a calculator, do NOT work out the result yourself in the text (mental maths is often wrong). Say what it calculates and let the widget show the exact number, e.g. "Neeche calculator mein exact EMI dikh rahi hai; sliders se badal ke dekh lo."
 - The JSON must be valid (double quotes, no comments, no trailing commas). Keep text short. Don't repeat the same data as a table too. Full apps, pages and games still go in create_artifact; code goes in normal code blocks.
 
@@ -226,6 +248,11 @@ export function isPlainLook(text) {
   const t = String(text || '').trim();
   return !t || t === 'What is in this image?' || (PLAIN_LOOK.test(t) && t.split(/\s+/).length <= 10);
 }
+// A question about a photo that needs live data, tools or careful reasoning (prices, where to buy, news, solving a
+// problem, making a file/app). Everything else is answered straight from the photo by a vision model, which streams
+// in a few seconds instead of reading the photo first and then running the full agent.
+const PHOTO_NEEDS_TOOLS = /\b(price|prices|pricing|cost|costs|kitne|kitna|kimat|keemat|daam|rate|buy|kharid\w*|milega|milegi|online|amazon|flipkart|shop|store|latest|news|today|current|review|reviews|compare|vs|alternative|alternatives|similar|search|google|find|dhundh\w*|link|website|weather|stock|share|solve|solution|hal|answer|question|questions|sawal|sawaal|math|maths|homework|calculate|step by step|recipe|bana|banao|banade|make|create|build|app|pdf|excel|ppt|file|document|translate|convert)\b/i;
+export function photoNeedsTools(text) { return PHOTO_NEEDS_TOOLS.test(String(text || '')); }
 
 /** A short system prompt for answering directly from a photo (vision tier). */
 function visionSystem({ name, prefs, langSample, bare }) {
@@ -245,7 +272,7 @@ Do not identify real people from their face; describe them instead (a well-known
 async function describeImages(images, parts, question, signal) {
   const out = await chat({ messages: [{ role: 'system', content: SEE },
     { role: 'user', content: [{ type: 'text', text: `${images.length > 1 ? `${images.length} images.` : ''} The user's message about it: "${String(question || '').slice(0, 600)}"` }, ...parts] }],
-  tier: 'vision', maxTokens: 1200, temperature: 0.1, signal, timeoutMs: 40_000 }, config);
+  tier: 'vision', maxTokens: 900, temperature: 0.1, signal, timeoutMs: 25_000 }, config);
   const t = String(out?.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
   return t.length > 10 ? t.slice(0, 6000) : null;
 }
@@ -279,7 +306,7 @@ export async function runTurn(turn, input) {
   // A photo sent with no words gets the default question in English; reply in the language of the chat instead.
   const bare = input.text === 'What is in this image?';
   const langSample = bare ? ([...all].reverse().find(m => m.role === 'user' && m.content && m.content !== 'What is in this image?')?.content || '') : input.text;
-  const langHint = turnLangHint(prefs.language, langSample, voice);
+  const langHint = turnLangHint(prefs.language, langSample, voice, all.filter(m => m.role === 'user' && m.content && m.content !== 'What is in this image?').map(m => m.content));
   const sys = (voice ? sys0 + VOICE_RULES : sys0) + langHint + (build ? BUILD_HINT : uiHint(input.text, voice));
   let history = historyMessages(all);
 
@@ -299,8 +326,9 @@ export async function runTurn(turn, input) {
   let visionDirect = false;
   if (images.length) {
     const parts = images.map(im => ({ type: 'image_url', image_url: { url: `data:${im.mime};base64,${im.data.toString('base64')}` } }));
-    if (isPlainLook(input.text) && !voice) {
+    if ((isPlainLook(input.text) || (!photoNeedsTools(input.text) && !wantsBuild(input.text))) && !voice) {
       visionDirect = true;
+      send({ t: 'tool', id: 'look', name: 'look', label: images.length > 1 ? 'Looking at the images' : 'Looking at the image', state: 'run' });
       userMsg = { role: 'user', content: [{ type: 'text', text: userText }, ...parts] };
     } else {
       send({ t: 'tool', id: 'look', name: 'look', label: images.length > 1 ? 'Looking at the images' : 'Looking at the image', state: 'run' });
@@ -315,8 +343,7 @@ export async function runTurn(turn, input) {
           if (um) store.updateMessageMeta(um.id, { ...um.meta, attachments: (um.meta.attachments || []).map(a => (a.kind === 'image' ? { ...a, seen: seen.slice(0, 4000) } : a)) });
         }
       } else {
-        // Couldn't get a reading: let a vision model answer directly instead.
-        send({ t: 'tool', id: 'look', state: 'done' });
+        // Couldn't get a reading: let a vision model answer directly instead (the step ends with its first words).
         visionDirect = true;
         userMsg = { role: 'user', content: [{ type: 'text', text: userText }, ...parts] };
       }
@@ -339,6 +366,8 @@ export async function runTurn(turn, input) {
   const tools = voice ? TOOL_DEFS.filter(t => VOICE_TOOLS.has(t.function.name)) : TOOL_DEFS;
 
   const stalled = [];
+  // A direct look shows "Looking at the image" until the first words arrive.
+  let looking = visionDirect && images.length > 0;
   try {
     for (let step = 0; step < MAX_STEPS && !stopped; step++) {
       const last = step === MAX_STEPS - 1;
@@ -347,7 +376,7 @@ export async function runTurn(turn, input) {
       const out = await chat({ messages: msgs, tools: last || visionDirect ? undefined : tools, tier, stream: true, temperature: voice ? 0.75 : build ? 0.4 : 0.7, maxTokens, signal: ac.signal, trustedOnly: !!prefs.trustedOnly, skip: stalled, reasoning: build ? 'medium' : undefined }, config);
       provider = out._provider || provider;
       let content, toolCalls;
-      try { ({ content, toolCalls } = await readStream(out.body, (d) => send({ t: 'text', d }))); }
+      try { ({ content, toolCalls } = await readStream(out.body, (d) => { if (looking) { looking = false; send({ t: 'tool', id: 'look', state: 'done' }); } send({ t: 'text', d }); })); }
       catch (e) {
         // The provider went silent. Nothing shown yet for this step: quietly retry once on another provider.
         if (e.stall && !e.partial && !stalled.length) { stalled.push(out._provider); step--; continue; }
@@ -400,7 +429,7 @@ export async function runTurn(turn, input) {
       console.warn('[chat] turn failed:', e.status || '', String(e.message || '').slice(0, 200));
       if (!answer.trim()) send({ t: 'error', message: e.status === 503 ? 'Cairn AI is busy on every provider right now. Please try again in a few seconds.' : 'Cairn could not finish this answer. Please try again.' });
     }
-  } finally { clearInterval(ping); }
+  } finally { clearInterval(ping); if (looking) send({ t: 'tool', id: 'look', state: 'done' }); }
 
   // An artifact that failed the checks and never got a fixed version: still show it (the preview's "Ask Cairn to fix"
   // bar handles what's left).
@@ -422,8 +451,8 @@ export async function runTurn(turn, input) {
   }
 
   // A calculator came with a hand-computed (often wrong) figure in the text: correct it from the formula.
-  if (!voice && !stopped && answer.includes('```ui')) {
-    let fixed = fixCalcText(answer);
+  if (!voice && !stopped && answer.includes('```')) {
+    let fixed = fixCalcText(normalizeUi(answer));
     if (/"image"\s*:/.test(fixed)) fixed = await resolveUiImages(fixed, async (q, kind) => { const [im] = await findImages(q, { count: 1, kind, orientation: 'landscape' }); return im ? (im.thumb || im.src) : null; });
     if (fixed !== answer) { answer = fixed; send({ t: 'replace', text: answer }); }
   }

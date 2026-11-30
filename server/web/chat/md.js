@@ -11,7 +11,7 @@
   }
   function code(body, lang) {
     lang = String(lang || '').trim().toLowerCase().split(/\s+/)[0];
-    if (lang === 'ui' || lang === 'intelligent-ui') return `<div class="iui" data-spec="${esc(body)}"></div>`;
+    if (lang === 'ui' || lang === 'intelligent-ui' || ((lang === 'json' || !lang) && window.CairnUI?.isSpec(body))) return `<div class="iui" data-spec="${esc(body)}"></div>`;
     let html;
     try { html = window.hljs && lang && hljs.getLanguage(lang) ? hljs.highlight(body, { language: lang, ignoreIllegals: true }).value : esc(body); } catch { html = esc(body); }
     return `<div class="code"><div class="code-bar"><span>${esc(lang || 'text')}</span><button class="copy-code" type="button">Copy</button></div><pre><code class="hljs">${html}</code></pre></div>`;

@@ -230,7 +230,7 @@ fun Markdown(md: String, sources: List<Source>, onLink: (String) -> Unit, modifi
                         T(b.text, mod = Modifier.weight(1f))
                     }
                     is MdBlock.Table -> MdTable(b) { s, st, m -> T(s, st, mod = m) }
-                    is MdBlock.Code -> if (b.lang == "ui" || b.lang == "intelligent-ui") UiBlock(b.code, streaming) { CodeBlock("json", b.code) } else CodeBlock(b.lang, b.code)
+                    is MdBlock.Code -> if (b.lang == "ui" || b.lang == "intelligent-ui" || ((b.lang == "json" || b.lang.isEmpty()) && remember(b.code) { isUiSpec(b.code) })) UiBlock(b.code, streaming) { CodeBlock("json", b.code) } else CodeBlock(b.lang, b.code)
                     is MdBlock.Math -> Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.surface).horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
                         Text(remember(b.tex) { texToText(b.tex) }, color = color, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, fontSize = 17.sp, textAlign = TextAlign.Center)
                     }

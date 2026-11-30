@@ -50,10 +50,11 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun UiBlock(json: String, streaming: Boolean, fallback: @Composable () -> Unit) {
-    val spec = remember(json) { runCatching { JSONObject(json.trim()) }.getOrNull() }
-    if (spec == null) { if (streaming) UiPlaceholder() else fallback(); return }
-    val type = spec.optString("type").lowercase()
-    if (type !in UI_TYPES) { fallback(); return }
+    val raw = remember(json) { runCatching { JSONObject(json.trim()) }.getOrNull() }
+    if (raw == null) { if (streaming) UiPlaceholder() else fallback(); return }
+    val spec = remember(raw) { normalizeUiSpec(raw) }
+    if (spec == null) { fallback(); return }
+    val type = spec.optString("type")
     val shape = RoundedCornerShape(20.dp)
     // Enter once: fade up (like ChatGPT's widgets), then stay put while the answer keeps streaming around it.
     val still = androidx.compose.ui.platform.LocalInspectionMode.current
@@ -86,17 +87,34 @@ fun UiBlock(json: String, streaming: Boolean, fallback: @Composable () -> Unit) 
             "table" -> UiTable(spec)
             "flashcards" -> UiFlashcards(spec)
             "form" -> UiForm(spec)
+            "game" -> UiGame(spec)
         }
     }
 }
 
 private val UI_TYPES = setOf("calculator", "chart", "compare", "checklist", "steps", "quiz", "stats", "choices",
-    "recipe", "places", "cards", "carousel", "timeline", "table", "flashcards", "form")
+    "recipe", "places", "cards", "carousel", "timeline", "table", "flashcards", "form", "game")
+
+private val GAME_ALIAS = Regex("^(tictactoe|tictac|noughtsandcrosses|xo|xogame|zerokata|zerokaata|zerokatta|zerocross)$")
+
+/** Same rules as the server's normalizeSpec(): invented names for a widget ("tic-tac-toe") map to the real one; null = not a widget. */
+fun normalizeUiSpec(s: JSONObject): JSONObject? {
+    val raw = s.optString("type").lowercase(); val flat = raw.replace(Regex("[^a-z]"), "")
+    if (GAME_ALIAS.matches(flat)) return JSONObject().put("type", "game").put("game", "tictactoe")
+        .put("title", s.optString("title").ifBlank { "Tic-tac-toe" })
+        .put("you", if (s.optString("player").ifBlank { s.optString("you") }.equals("O", true)) "O" else "X")
+        .put("level", s.optString("level").ifBlank { "medium" })
+    if (raw == "game") return if (GAME_ALIAS.matches(s.optString("game", "tictactoe").lowercase().replace(Regex("[^a-z]"), ""))) JSONObject(s.toString()).put("game", "tictactoe") else null
+    return if (raw in UI_TYPES) JSONObject(s.toString()).put("type", raw) else null
+}
+
+/** True when a ```json block is really a widget spec, so Markdown draws it instead of showing raw JSON. */
+fun isUiSpec(body: String): Boolean = body.trim().let { t -> t.startsWith("{") && runCatching { normalizeUiSpec(JSONObject(t)) != null }.getOrDefault(false) }
 
 private fun iconFor(type: String) = when (type) {
     "calculator" -> Ic.Tune; "chart" -> Ic.TrendingUp; "compare" -> Ic.Sheet; "checklist" -> Ic.Check; "steps" -> Ic.CornerDownRight
     "quiz" -> Ic.QuestionAnswer; "stats" -> Ic.Zap; "recipe" -> Ic.Check; "places" -> Ic.Globe; "table" -> Ic.Sheet
-    "timeline" -> Ic.CornerDownRight; "flashcards" -> Ic.Lightbulb; "form" -> Ic.Edit; else -> Ic.Sparkle
+    "timeline" -> Ic.CornerDownRight; "flashcards" -> Ic.Lightbulb; "form" -> Ic.Edit; "game" -> Ic.Zap; else -> Ic.Sparkle
 }
 
 @Composable
@@ -679,4 +697,79 @@ private fun UiForm(spec: JSONObject) {
                 else fields.joinToString("\n") { "${it.optString("label").ifBlank { it.optString("id") }}: ${vals[it.optString("id")].orEmpty().ifBlank { "—" }}" }
             sent = true; Chat.send(text)
         }.padding(vertical = 12.dp))
+}
+
+// ---------- Game: tic-tac-toe, played on-device (Cairn's moves are a small minimax, no model call) ----------
+
+private val TTT_LINES = listOf(listOf(0, 1, 2), listOf(3, 4, 5), listOf(6, 7, 8), listOf(0, 3, 6), listOf(1, 4, 7), listOf(2, 5, 8), listOf(0, 4, 8), listOf(2, 4, 6))
+
+/** Winner of a board: "X"/"O" with its line, "draw" with no line, or null while still playing. */
+internal fun tttWinner(b: List<String>): Pair<String, List<Int>>? {
+    for (l in TTT_LINES) if (b[l[0]].isNotEmpty() && b[l[0]] == b[l[1]] && b[l[1]] == b[l[2]]) return b[l[0]] to l
+    return if (b.all { it.isNotEmpty() }) "draw" to emptyList() else null
+}
+
+/** Best move for [ai] by minimax (ties broken at random). */
+internal fun tttBest(board: List<String>, ai: String, me: String): Int {
+    val b = board.toMutableList()
+    fun score(turn: String, depth: Int): Int {
+        tttWinner(b)?.let { (p, _) -> return if (p == ai) 10 - depth else if (p == me) depth - 10 else 0 }
+        var v = if (turn == ai) -99 else 99
+        for (i in 0 until 9) if (b[i].isEmpty()) { b[i] = turn; val x = score(if (turn == ai) me else ai, depth + 1); b[i] = ""; v = if (turn == ai) max(v, x) else minOf(v, x) }
+        return v
+    }
+    var top = -99; val moves = mutableListOf<Int>()
+    for (i in 0 until 9) if (b[i].isEmpty()) { b[i] = ai; val x = score(me, 1); b[i] = ""; if (x > top) { top = x; moves.clear(); moves += i } else if (x == top) moves += i }
+    return moves.random()
+}
+
+@Composable
+private fun UiGame(spec: JSONObject) {
+    val me = if (spec.optString("you") == "O") "O" else "X"; val ai = if (me == "X") "O" else "X"
+    val skill = when (spec.optString("level").lowercase()) { "easy" -> .35; "hard" -> 1.0; else -> .75 }
+    val board = remember(spec) { mutableStateListOf(*Array(9) { "" }) }
+    var round by remember(spec) { mutableIntStateOf(1) }
+    var thinking by remember(spec) { mutableStateOf(false) }
+    var score by remember(spec) { mutableStateOf(Triple(0, 0, 0)) }
+    val result = tttWinner(board)
+    LaunchedEffect(result?.first, round) {
+        result?.first?.let { p -> score = Triple(score.first + if (p == me) 1 else 0, score.second + if (p == ai) 1 else 0, score.third + if (p == "draw") 1 else 0) }
+    }
+    // Cairn moves when it's its turn: after the user's move, or first on even rounds.
+    val aiTurn = result == null && board.count { it == me } > board.count { it == ai } - if (round % 2 == 0) 1 else 0
+    LaunchedEffect(aiTurn, round, board.count { it.isNotEmpty() }) {
+        if (!aiTurn) return@LaunchedEffect
+        thinking = true; kotlinx.coroutines.delay(420)
+        val free = (0 until 9).filter { board[it].isEmpty() }
+        if (free.isNotEmpty()) board[if (Math.random() < skill) tttBest(board, ai, me) else free.random()] = ai
+        thinking = false
+    }
+    val status = when {
+        result?.first == me -> "You win. Nice one"; result?.first == ai -> "Cairn wins this round"; result != null -> "It's a draw"
+        thinking || aiTurn -> "Cairn is thinking…"; board.all { it.isEmpty() } -> "Your turn — you're $me"; else -> "Your turn"
+    }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(status, color = C.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+        Column(Modifier.widthIn(max = 264.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (r in 0 until 3) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (c in 0 until 3) {
+                    val i = r * 3 + c; val v = board[i]; val win = result?.second?.contains(i) == true
+                    val shape = RoundedCornerShape(16.dp)
+                    val pop by animateFloatAsState(if (v.isEmpty()) .4f else 1f, tween(260), label = "pop")
+                    Box(Modifier.weight(1f).aspectRatio(1f).clip(shape).background(if (win) C.accent.copy(alpha = .14f) else C.surface2)
+                        .border(1.dp, if (win) C.accent else C.line2, shape)
+                        .clickable(enabled = v.isEmpty() && result == null && !thinking && !aiTurn) { board[i] = me }, contentAlignment = Alignment.Center) {
+                        if (v.isNotEmpty()) Text(v, color = if (v == me) C.agent else C.accent, fontSize = 34.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.graphicsLayer { scaleX = pop; scaleY = pop })
+                    }
+                }
+            }
+        }
+        Row(Modifier.widthIn(max = 264.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("You ${score.first} · Cairn ${score.second} · Draw ${score.third}", color = C.muted, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+            val shape = RoundedCornerShape(12.dp)
+            Text("Play again", color = C.text, fontSize = 13.sp, modifier = Modifier.clip(shape).background(C.surface2).border(1.dp, C.line2, shape)
+                .clickable { for (k in 0 until 9) board[k] = ""; round++ }.padding(horizontal = 12.dp, vertical = 7.dp))
+        }
+    }
 }

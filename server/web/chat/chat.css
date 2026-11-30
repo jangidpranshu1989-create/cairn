@@ -540,3 +540,18 @@ a.iui-card:hover{text-decoration:none;transform:translateY(-2px);border-color:va
   .md .ink{opacity:1!important}
 }
 .iui-rsteps p{color:var(--text);font-size:14px;line-height:1.5}
+
+/* Tic-tac-toe */
+.iui-ttt{display:flex;flex-direction:column;gap:12px;align-items:center}
+.iui-ttt-status{font-weight:600;font-size:14.5px;color:var(--text);min-height:20px}
+.iui-ttt-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:min(100%,264px)}
+.iui-ttt-grid button{aspect-ratio:1;display:grid;place-items:center;padding:0;border-radius:16px;background:var(--glass-hi);border:1px solid var(--glass-line);font-size:34px;font-weight:700;line-height:1;color:var(--text);transition:transform .15s,background .2s,border-color .2s}
+.iui-ttt-grid button:not(:disabled):hover{border-color:var(--agent);transform:translateY(-1px)}
+.iui-ttt-grid button.on{animation:tttPop .28s cubic-bezier(.2,.9,.3,1.3)}
+.iui-ttt-grid button.me{color:var(--agent)}.iui-ttt-grid button.ai{color:var(--accent)}
+.iui-ttt-grid button.win{background:var(--accent-soft);border-color:var(--accent)}
+.iui-ttt-grid button:disabled{cursor:default}
+.iui-ttt-foot{display:flex;align-items:center;justify-content:space-between;width:min(100%,264px);color:var(--muted);gap:8px}
+.iui-ttt-again{padding:7px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line-2);font-size:13px;color:var(--text)}
+@keyframes tttPop{from{transform:scale(.4);opacity:0}to{transform:scale(1);opacity:1}}
+@media (prefers-reduced-motion:reduce){.iui-ttt-grid button.on{animation:none}}

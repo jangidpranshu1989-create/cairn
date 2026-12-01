@@ -39,6 +39,9 @@ jobs:
         with: { node-version: 22, cache: npm, cache-dependency-path: desktop/package-lock.json }
       - run: npm ci
         working-directory: desktop
+      - name: Unit tests (agent loop guard, price filter, release config)
+        working-directory: desktop
+        run: npm test
       - name: Package
         working-directory: desktop
         shell: bash
@@ -49,11 +52,16 @@ jobs:
         run: |
           # Only hand signing vars to electron-builder when a certificate exists; an empty CSC_LINK breaks the build.
           if [ -n "$SIGN_LINK" ]; then export CSC_LINK="$SIGN_LINK" CSC_KEY_PASSWORD="$SIGN_PASS"; else export CSC_IDENTITY_AUTO_DISCOVERY=false; fi
-          npx electron-builder --publish ${{ startsWith(github.ref, 'refs/tags/v') && 'always' || 'never' }}
+          # Never publish from here: the three OS jobs finish at different times, and electron-builder
+          # skips uploads once the release is no longer a draft (that is how the macOS files went missing).
+          # The release job below attaches every file in one go.
+          npx electron-builder --publish never
       - uses: actions/upload-artifact@v6
         with:
           name: cairn-${{ matrix.os }}
-          path: desktop/dist/*.*
+          path: |
+            desktop/dist/*.*
+            !desktop/dist/builder-*
   android:
     runs-on: ubuntu-latest
     steps:
@@ -95,11 +103,36 @@ jobs:
           url="https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Cairn-Android.apk"
           printf '{"versionCode":%s,"versionName":"%s","url":"%s","sha256":"%s"}\n' "$code" "$name" "$url" "$sha" > app/build/outputs/apk/release/android-update.json
           cat app/build/outputs/apk/release/android-update.json
-      - name: Attach APK to release
+      - uses: actions/upload-artifact@v6
         if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: cairn-android-update
+          path: android/app/build/outputs/apk/release/android-update.json
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [server, desktop, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v6
+        with: { path: dist, merge-multiple: true }
+      - name: Check every platform is present
+        shell: bash
+        run: |
+          ls -la dist
+          for f in Cairn-Setup-x64.exe Cairn-mac-arm64.dmg Cairn-mac-x64.dmg Cairn-mac-arm64.zip Cairn-mac-x64.zip Cairn-linux-x64.AppImage Cairn-linux-x64.deb \
+                   Cairn-Android.apk Cairn-Chat-Android.apk android-update.json latest.yml latest-mac.yml latest-linux.yml; do
+            [ -f "dist/$f" ] || { echo "::error::missing $f"; exit 1; }
+          done
+      - name: Attach all builds to the release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3 (pinned to a commit)
         with:
           files: |
-            android/app/build/outputs/apk/release/*.apk
-            android/chat/build/outputs/apk/release/*.apk
-            android/app/build/outputs/apk/release/android-update.json
+            dist/*.exe
+            dist/*.dmg
+            dist/*.zip
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.blockmap
+            dist/*.apk
+            dist/latest*.yml
+            dist/android-update.json

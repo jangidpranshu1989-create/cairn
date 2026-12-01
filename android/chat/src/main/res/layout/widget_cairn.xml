@@ -1,38 +1,53 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/w_root"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background"
     android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/w_bg"
-    android:orientation="vertical" android:padding="12dp">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="52dp" android:orientation="horizontal" android:gravity="center_vertical">
+    android:orientation="vertical" android:padding="12dp" android:clipToOutline="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="54dp" android:orientation="horizontal" android:gravity="center_vertical">
         <LinearLayout android:id="@+id/w_ask" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@drawable/w_pill"
             android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="14dp" android:contentDescription="Ask Cairn">
-            <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/w_logo" android:importantForAccessibility="no"/>
+            <ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/w_logo" android:importantForAccessibility="no"/>
             <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="10dp" android:text="Ask Cairn anything"
-                android:textColor="#FFA6ABBC" android:textSize="15sp" android:maxLines="1" android:ellipsize="end"/>
+                android:textColor="#FFEDEFF4" android:textSize="15.5sp" android:fontFamily="sans-serif-medium" android:maxLines="1" android:ellipsize="end"/>
         </LinearLayout>
-        <FrameLayout android:id="@+id/w_live" android:layout_width="52dp" android:layout_height="52dp" android:layout_marginStart="8dp" android:background="@drawable/w_aurora" android:contentDescription="Cairn Live">
-            <ImageView android:layout_width="22dp" android:layout_height="22dp" android:layout_gravity="center" android:src="@drawable/w_ic_live" android:importantForAccessibility="no"/>
-        </FrameLayout>
+        <LinearLayout android:id="@+id/w_live" android:layout_width="wrap_content" android:layout_height="match_parent" android:layout_marginStart="8dp" android:background="@drawable/w_aurora"
+            android:gravity="center" android:orientation="horizontal" android:paddingHorizontal="15dp" android:contentDescription="Cairn Live">
+            <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/w_ic_live" android:tint="#FFFFFFFF" android:importantForAccessibility="no"/>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="Live" android:textColor="#FFFFFFFF"
+                android:textSize="14sp" android:textStyle="bold" android:maxLines="1"/>
+        </LinearLayout>
     </LinearLayout>
-    <LinearLayout android:id="@+id/w_row" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:minHeight="56dp" android:layout_marginTop="8dp" android:orientation="horizontal">
+    <LinearLayout android:id="@+id/w_row" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:minHeight="62dp" android:layout_marginTop="9dp" android:orientation="horizontal">
         <LinearLayout android:id="@+id/w_camera" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginHorizontal="3dp"
             android:background="@drawable/w_tile" android:gravity="center" android:orientation="vertical" android:contentDescription="Camera">
-            <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/w_ic_camera" android:importantForAccessibility="no"/>
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="Camera" android:textColor="#FFA6ABBC" android:textSize="11sp" android:maxLines="1"/>
+            <FrameLayout android:layout_width="34dp" android:layout_height="34dp" android:background="@drawable/w_dot_blue">
+                <ImageView android:layout_width="18dp" android:layout_height="18dp" android:layout_gravity="center" android:src="@drawable/w_ic_camera" android:tint="#FF7FA8FF" android:importantForAccessibility="no"/>
+            </FrameLayout>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:text="Camera" android:textColor="#FFD5D8E0"
+                android:textSize="11.5sp" android:fontFamily="sans-serif-medium" android:maxLines="1"/>
         </LinearLayout>
         <LinearLayout android:id="@+id/w_photo" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginHorizontal="3dp"
             android:background="@drawable/w_tile" android:gravity="center" android:orientation="vertical" android:contentDescription="Photos">
-            <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/w_ic_photo" android:importantForAccessibility="no"/>
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="Photos" android:textColor="#FFA6ABBC" android:textSize="11sp" android:maxLines="1"/>
+            <FrameLayout android:layout_width="34dp" android:layout_height="34dp" android:background="@drawable/w_dot_pink">
+                <ImageView android:layout_width="18dp" android:layout_height="18dp" android:layout_gravity="center" android:src="@drawable/w_ic_photo" android:tint="#FFF0A6FB" android:importantForAccessibility="no"/>
+            </FrameLayout>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:text="Photos" android:textColor="#FFD5D8E0"
+                android:textSize="11.5sp" android:fontFamily="sans-serif-medium" android:maxLines="1"/>
         </LinearLayout>
         <LinearLayout android:id="@+id/w_file" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginHorizontal="3dp"
             android:background="@drawable/w_tile" android:gravity="center" android:orientation="vertical" android:contentDescription="Files">
-            <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/w_ic_file" android:importantForAccessibility="no"/>
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="Files" android:textColor="#FFA6ABBC" android:textSize="11sp" android:maxLines="1"/>
+            <FrameLayout android:layout_width="34dp" android:layout_height="34dp" android:background="@drawable/w_dot_green">
+                <ImageView android:layout_width="18dp" android:layout_height="18dp" android:layout_gravity="center" android:src="@drawable/w_ic_file" android:tint="#FF6EE7B7" android:importantForAccessibility="no"/>
+            </FrameLayout>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:text="Files" android:textColor="#FFD5D8E0"
+                android:textSize="11.5sp" android:fontFamily="sans-serif-medium" android:maxLines="1"/>
         </LinearLayout>
         <LinearLayout android:id="@+id/w_voice" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginHorizontal="3dp"
             android:background="@drawable/w_tile" android:gravity="center" android:orientation="vertical" android:contentDescription="Voice">
-            <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/w_ic_mic" android:importantForAccessibility="no"/>
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="Voice" android:textColor="#FFA6ABBC" android:textSize="11sp" android:maxLines="1"/>
+            <FrameLayout android:layout_width="34dp" android:layout_height="34dp" android:background="@drawable/w_dot_amber">
+                <ImageView android:layout_width="18dp" android:layout_height="18dp" android:layout_gravity="center" android:src="@drawable/w_ic_mic" android:tint="#FFFCD34D" android:importantForAccessibility="no"/>
+            </FrameLayout>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:text="Voice" android:textColor="#FFD5D8E0"
+                android:textSize="11.5sp" android:fontFamily="sans-serif-medium" android:maxLines="1"/>
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

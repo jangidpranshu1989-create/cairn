@@ -11,6 +11,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
@@ -97,7 +99,8 @@ val Inter = FontFamily(
     Font(R.font.inter_regular, FontWeight.Normal),
     Font(R.font.inter_medium, FontWeight.Medium),
     Font(R.font.inter_semibold, FontWeight.SemiBold),
-    Font(R.font.inter_semibold, FontWeight.Bold),
+    Font(R.font.inter_bold, FontWeight.Bold),
+    Font(R.font.inter_bold, FontWeight.ExtraBold),
 )
 val InterDisplay = FontFamily(
     Font(R.font.inter_display_semibold, FontWeight.SemiBold),
@@ -111,17 +114,17 @@ private fun t(size: Float, line: Float, w: FontWeight = FontWeight.Normal, track
 
 /** Type scale: tight negative tracking on display sizes, neutral on body, slightly open on micro labels. */
 val CairnType = Typography(
-    displayLarge = t(44f, 48f, FontWeight.SemiBold, -1.6f, InterDisplay),
-    displayMedium = t(36f, 40f, FontWeight.SemiBold, -1.2f, InterDisplay),
-    displaySmall = t(30f, 36f, FontWeight.SemiBold, -0.9f, InterDisplay),
-    headlineMedium = t(26f, 32f, FontWeight.SemiBold, -0.6f, InterDisplay),
-    headlineSmall = t(22f, 28f, FontWeight.SemiBold, -0.45f, InterDisplay),
-    titleLarge = t(19f, 25f, FontWeight.SemiBold, -0.3f),
-    titleMedium = t(16f, 22f, FontWeight.SemiBold, -0.15f),
-    titleSmall = t(14f, 20f, FontWeight.Medium, -0.05f),
-    bodyLarge = t(15.5f, 23f, track = -0.1f),
-    bodyMedium = t(14f, 20f, track = -0.05f),
-    bodySmall = t(12.5f, 17f),
+    displayLarge = t(44f, 48f, FontWeight.Bold, -1.6f, InterDisplay),
+    displayMedium = t(36f, 40f, FontWeight.Bold, -1.2f, InterDisplay),
+    displaySmall = t(30f, 36f, FontWeight.Bold, -0.9f, InterDisplay),
+    headlineMedium = t(26f, 32f, FontWeight.Bold, -0.6f, InterDisplay),
+    headlineSmall = t(22f, 28f, FontWeight.Bold, -0.45f, InterDisplay),
+    titleLarge = t(19f, 26f, FontWeight.Bold, -0.3f),
+    titleMedium = t(16.5f, 23f, FontWeight.Bold, -0.15f),
+    titleSmall = t(14.5f, 20f, FontWeight.SemiBold, -0.05f),
+    bodyLarge = t(16f, 25f, FontWeight.Medium, -0.15f),
+    bodyMedium = t(14.5f, 21f, FontWeight.Medium, -0.08f),
+    bodySmall = t(12.5f, 17f, FontWeight.Medium),
     labelLarge = t(15f, 20f, FontWeight.SemiBold, -0.1f),
     labelMedium = t(13f, 18f, FontWeight.Medium),
     labelSmall = t(11f, 14f, FontWeight.SemiBold, 0.5f),
@@ -200,18 +203,24 @@ fun Modifier.glass(shape: androidx.compose.ui.graphics.Shape = androidx.compose.
 
 /** Soft, slowly drifting lights behind the chat (very low contrast so text stays crisp). */
 @Composable
-fun Aurora(modifier: Modifier = Modifier) {
-    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "aurora")
-    val a by t.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(18000, easing = androidx.compose.animation.core.LinearEasing),
-        androidx.compose.animation.core.RepeatMode.Reverse), label = "a")
-    val b by t.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(23000, easing = androidx.compose.animation.core.LinearEasing),
-        androidx.compose.animation.core.RepeatMode.Reverse), label = "b")
+fun Aurora(modifier: Modifier = Modifier, paused: Boolean = false) {
+    // Driven by Animatables rather than an infinite transition so the drift can freeze while an
+    // answer streams: redrawing a blurred full-screen gradient every frame competes with text layout.
+    val ta = remember { androidx.compose.animation.core.Animatable(0f) }
+    val tb = remember { androidx.compose.animation.core.Animatable(0f) }
+    val still = androidx.compose.ui.platform.LocalInspectionMode.current
+    LaunchedEffect(paused) {
+        if (paused || still) return@LaunchedEffect
+        launch { while (true) ta.animateTo(if (ta.value < .5f) 1f else 0f, androidx.compose.animation.core.tween(18000, easing = androidx.compose.animation.core.LinearEasing)) }
+        launch { while (true) tb.animateTo(if (tb.value < .5f) 1f else 0f, androidx.compose.animation.core.tween(23000, easing = androidx.compose.animation.core.LinearEasing)) }
+    }
     val p = C.p
     Canvas(modifier) {
         val w = size.width; val h = size.height; val r = maxOf(w, h)
         fun blob(c: Color, x: Float, y: Float, rad: Float) = drawCircle(
             androidx.compose.ui.graphics.Brush.radialGradient(listOf(c, c.copy(alpha = 0f)), center = androidx.compose.ui.geometry.Offset(x, y), radius = rad),
             radius = rad, center = androidx.compose.ui.geometry.Offset(x, y))
+        val a = ta.value; val b = tb.value
         blob(p.aur1, w * (0.1f + 0.3f * a), h * (0.08f + 0.1f * b), r * 0.55f)
         blob(p.aur2, w * (0.95f - 0.25f * b), h * (0.35f + 0.2f * a), r * 0.5f)
         blob(p.aur3, w * (0.3f + 0.4f * b), h * (0.95f - 0.15f * a), r * 0.5f)

@@ -1,0 +1,32 @@
+name: Bug report
+description: Something isn't working
+labels: [bug]
+body:
+  - type: dropdown
+    id: app
+    attributes:
+      label: Which app?
+      options: [Cairn Chat (Android), Cairn browser (Android), Desktop - Windows, Desktop - macOS, Desktop - Linux, Web chat, Cairn Cloud / server, Website]
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Settings → About (e.g. 3.9.4 / Cairn Chat 1.6.0)
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Open …\n2. Tap …\n3. See …"
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots, logs, device
+      description: Phone model / OS version, screenshots or screen recordings. Remove any personal information.

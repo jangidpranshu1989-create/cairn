@@ -65,7 +65,7 @@ fun ChatScreen() {
         CompositionLocalProvider(LocalHaze provides haze) {
             Box(Modifier.fillMaxSize().background(C.bg)) {
                 Box(Modifier.fillMaxSize().then(if (androidx.compose.ui.platform.LocalInspectionMode.current) Modifier else Modifier.haze(haze))) {
-                    Aurora(Modifier.fillMaxSize())
+                    Aurora(Modifier.fillMaxSize(), paused = Chat.busy)
                     val pad = PaddingValues(top = topH, bottom = bottomH)
                     // Inside the blur source, glass is a translucent tint (a blur can't sample its own source).
                     CompositionLocalProvider(LocalHaze provides null) {
@@ -215,35 +215,46 @@ private fun group(list: List<ThreadInfo>): List<Pair<String, List<ThreadInfo>>> 
 }
 
 // ---------------------------------------------------------------- Home
-private data class Idea(val icon: androidx.compose.ui.graphics.vector.ImageVector, val title: String, val prompt: String)
+private data class Idea(val icon: androidx.compose.ui.graphics.vector.ImageVector, val title: String, val sub: String, val prompt: String, val tint: androidx.compose.ui.graphics.Color)
 
-/** A quiet, focused start: the mark, a greeting and four starting points. Nothing animated, nothing to scroll past. */
+/** Warm, premium start: a gradient greeting, a mix of fun and useful starters, and a casual "just talk" line. */
 @Composable
 private fun Home(pad: PaddingValues = PaddingValues()) {
     val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-    val hello = when (h) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; in 17..21 -> "Good evening"; else -> "Working late" }
+    val hello = when (h) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; in 17..21 -> "Good evening"; else -> "Up late" }
     val name = if (Store.signedIn) Store.firstName() else ""
+    val sub = remember(h) { listOf("What's on your mind?", "Kya baat karni hai aaj?", "Ask anything. Seriously, anything.", "Let's make something good.")[Calendar.getInstance().get(Calendar.DAY_OF_YEAR) % 4] }
     Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.Center) {
-        Spacer(Modifier.height(36.dp))
-        Logo(36.dp)
+        Spacer(Modifier.height(32.dp))
+        Logo(40.dp)
         Spacer(Modifier.height(22.dp))
-        Text(if (name.isNotBlank()) "$hello, $name" else hello, color = C.text, style = MaterialTheme.typography.headlineMedium)
-        Text("What are we working on today?", color = C.muted, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp))
-        Spacer(Modifier.height(28.dp))
+        Text(if (name.isNotBlank()) "$hello, $name" else hello,
+            style = MaterialTheme.typography.headlineMedium.copy(brush = androidx.compose.ui.graphics.Brush.linearGradient(listOf(C.g1, C.agent, C.g3))))
+        Text(sub, color = C.text, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 2.dp))
+        Spacer(Modifier.height(26.dp))
         val ideas = listOf(
-            Idea(Ic.Code, "Build an app", "Build a clean, modern to-do app with dark mode, categories and local storage"),
-            Idea(Ic.Globe, "Design a landing page", "Create a premium landing page for a fitness coaching brand"),
-            Idea(Ic.FileText, "Write a document", "Make a one-page PDF study plan for learning Python in 30 days"),
-            Idea(Ic.Lightbulb, "Explain a concept", "Explain how neural networks learn, simply and clearly"),
+            Idea(Ic.MessageCircle, "Just talk", "Gupshup, vent, or think out loud", "Hey Cairn, let's just chat for a bit. Ask me something interesting about myself.", C.agent),
+            Idea(Ic.Gamepad, "Play a game", "Quick quiz, riddles or 20 questions", "Let's play 20 questions. You think of something and I'll guess.", androidx.compose.ui.graphics.Color(0xFFE879F9)),
+            Idea(Ic.Code, "Build an app", "A real, working app in minutes", "Build a clean, modern to-do app with dark mode, categories and local storage", androidx.compose.ui.graphics.Color(0xFF34D399)),
+            Idea(Ic.Lightbulb, "Explain simply", "Any topic, like I'm five", "Explain how neural networks learn, simply and clearly, with a fun analogy", androidx.compose.ui.graphics.Color(0xFFFBBF24)),
+            Idea(Ic.Calendar, "Plan my day", "A calm plan that actually works", "Help me plan today. Ask me what I need to get done first.", androidx.compose.ui.graphics.Color(0xFF60A5FA)),
+            Idea(Ic.Image, "Make an image", "Posters, art, wallpapers", "Create a cinematic wallpaper of a mountain cairn at sunrise", androidx.compose.ui.graphics.Color(0xFFFB7185)),
         )
-        Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp))) {
-            ideas.forEachIndexed { i, it2 ->
-                if (i > 0) HorizontalDivider(color = C.line, modifier = Modifier.padding(start = 52.dp))
-                Row(Modifier.fillMaxWidth().clickable { Chat.send(it2.prompt) }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(it2.icon, null, Modifier.size(18.dp), tint = C.agent)
-                    Spacer(Modifier.width(18.dp))
-                    Text(it2.title, color = C.text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Icon(Ic.ChevronRight, null, Modifier.size(16.dp), tint = C.faint)
+        val rows = ideas.chunked(2)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            rows.forEach { r ->
+                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    r.forEach { it2 ->
+                        Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(C.surface).border(1.dp, C.line, RoundedCornerShape(20.dp))
+                            .clickable { Chat.send(it2.prompt) }.padding(14.dp)) {
+                            Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(it2.tint.copy(alpha = .16f)), contentAlignment = Alignment.Center) {
+                                Icon(it2.icon, null, Modifier.size(17.dp), tint = it2.tint)
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Text(it2.title, color = C.text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(it2.sub, color = C.muted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
+                        }
+                    }
                 }
             }
         }
@@ -259,19 +270,25 @@ private fun Conversation(list: androidx.compose.foundation.lazy.LazyListState, p
     val scope = rememberCoroutineScope()
     val last = Chat.messages.lastOrNull()
     val n = Chat.messages.size
-    LaunchedEffect(n) { if (n > 0) list.animateScrollToItem(n - 1) }
-    // Follow the streaming answer while the reader is at the bottom.
-    LaunchedEffect(last?.content?.length, last?.steps?.size, last?.images?.size, last?.suggestions?.size) {
-        if (n > 0) {
-            val info = list.layoutInfo
-            val atEnd = info.visibleItemsInfo.lastOrNull()?.index == n - 1
-            if (atEnd) list.scrollToItem(n - 1, Int.MAX_VALUE / 2)
+    // "follow" stays on while the reader is at the bottom; dragging up pauses it until they return.
+    var follow by remember { mutableStateOf(true) }
+    LaunchedEffect(list) {
+        snapshotFlow { list.isScrollInProgress to list.canScrollForward }.collect { (moving, more) ->
+            if (!more) follow = true else if (moving) follow = false
+        }
+    }
+    LaunchedEffect(n) { if (n > 0) { follow = true; list.animateScrollToItem(n - 1, Int.MAX_VALUE / 2) } }
+    // Follow the streaming answer. Throttled to ~12 fps so long answers don't fight the layout pass.
+    LaunchedEffect(last?.key) {
+        snapshotFlow { listOf(last?.content?.length, last?.steps?.size, last?.sources?.size, last?.images?.size, last?.suggestions?.size, last?.streaming) }.collect {
+            if (n > 0 && follow && !list.isScrollInProgress && list.canScrollForward) list.scrollToItem(n - 1, Int.MAX_VALUE / 2)
+            kotlinx.coroutines.delay(80)
         }
     }
     val atBottom by remember { derivedStateOf { !list.canScrollForward } }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = pad.calculateTopPadding() + 10.dp, bottom = pad.calculateBottomPadding() + 20.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-            itemsIndexed(Chat.messages, key = { i, m -> "${i}_${m.role}" }) { i, m ->
+            itemsIndexed(Chat.messages, key = { _, m -> m.key }) { i, m ->
                 Box(Modifier.animateItem(fadeInSpec = tween(220), placementSpec = null, fadeOutSpec = null)) {
                     if (m.role == "user") UserBubble(m) else AssistantMessage(m, isLast = i == Chat.messages.lastIndex)
                 }

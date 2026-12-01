@@ -92,6 +92,7 @@ fun AssistantMessage(m: Msg, isLast: Boolean) {
             if (m.voice) { Spacer(Modifier.width(6.dp)); Icon(Ic.AudioLines, "Voice", Modifier.size(13.dp), tint = C.faint) }
         }
         ThinkingPanel(m)
+        if (m.pages.isNotEmpty()) BrowsePreview(m, link)
         if (m.sources.isNotEmpty() && !(m.streaming && m.content.isBlank())) LazyRow(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(m.sources.toList()) { s ->
                 Column(Modifier.width(176.dp).clip(RoundedCornerShape(16.dp)).background(C.surface).border(1.dp, C.line, RoundedCornerShape(16.dp)).clickable { link(s.url) }.padding(10.dp)) {

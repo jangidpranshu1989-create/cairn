@@ -17,12 +17,30 @@
     return `<div class="code"><div class="code-bar"><span>${esc(lang || 'text')}</span><button class="copy-code" type="button">Copy</button></div><pre><code class="hljs">${html}</code></pre></div>`;
   }
 
+  // A widget written as bare JSON ({"type":"calculator",…} outside a fence) gets fenced so it renders instead of showing raw.
+  function fenceBare(s) {
+    if (!/(^|\n)[ \t]*\{\s*"type"\s*:/.test(s)) return s;
+    let out = '', i = 0, fenced = false;
+    while (i < s.length) {
+      const nl = s.indexOf('\n', i), end = nl < 0 ? s.length : nl + 1, line = s.slice(i, end);
+      if (/^[ \t]*(```|~~~)/.test(line)) { fenced = !fenced; out += line; i = end; continue; }
+      if (!fenced && /^[ \t]*\{\s*"type"\s*:/.test(line)) {
+        let d = 0, q = false, k = s.indexOf('{', i);
+        for (; k < s.length; k++) { const c = s[k]; if (q) { if (c === '\\') k++; else if (c === '"') q = false; } else if (c === '"') q = true; else if (c === '{') d++; else if (c === '}' && --d === 0) break; }
+        const body = s.slice(s.indexOf('{', i), Math.min(k + 1, s.length));
+        out += '```ui\n' + body + (k < s.length ? '\n```\n' : ''); i = k + 1; if (s[i] === '\n') i++; continue;
+      }
+      out += line; i = end;
+    }
+    return out;
+  }
   function render(src, opts = {}) {
     const sources = new Map((opts.sources || []).map(s => [Number(s.n), s]));
     const keep = opts._keep || []; // placeholders for code and math so inline rules never touch them
     const hold = (html) => `\u0000${keep.push(html) - 1}\u0000`;
     let s = String(src || '').replace(/\r/g, '').replace(/【(\d{1,2})(?:†[^】]*)?】/g, '[$1]');
 
+    s = fenceBare(s);
     // Weak models sometimes write "## ```ui"; treat it as a normal fence.
     s = s.replace(/(^|\n)[ \t]*#{1,6}[ \t]*(```)/g, '$1$2');
     // Fenced code (an unclosed fence while streaming still renders as code).

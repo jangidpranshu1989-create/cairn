@@ -29,7 +29,9 @@ Useful `.env` values for local work:
 - `CAPTCHA_DEV_ANSWER=1` — accept a fixed CAPTCHA answer in tests.
 - `DATA_DIR=/tmp/cairn-data` — throwaway SQLite database.
 - `GROQ_API_KEY` — fastest answers and photo understanding. Without any key the server uses keyless gateways.
-- `ELEVENLABS_API_KEY` — natural, multilingual voice for Cairn Live and read-aloud.
+- `ELEVENLABS_API_KEY` — natural, multilingual voice for Cairn Live and read-aloud. Optional since 3.9.5: without it the server speaks through a free cloud voice (Hindi/Hinglish converted to Devanagari first so it sounds natural).
+- `CAIRN_BROWSER_PATH` (or `CHROME_PATH`) — path to a Chromium/Chrome binary. Enables live browsing with real clicks, site search and page screenshots. Without it, the `browse` tool still opens pages and follows links over plain HTTP. The Docker image installs one with `--build-arg WITH_BROWSER=1`.
+- `JINA_API_KEY` — optional. Reader fallback for JavaScript-only pages that return no text over plain HTTP.
 
 Tests:
 
@@ -75,7 +77,7 @@ cd website && python3 -m http.server 8080
 
 1. Bump versions: `desktop/package.json` (+ `package-lock.json`), `android/app/build.gradle.kts` (browser) and, if Cairn Chat changed, `android/chat/build.gradle.kts`. The desktop test checks that the desktop and Android browser versions match.
 2. Add an entry to [CHANGELOG.md](../CHANGELOG.md) and the README "What's new".
-3. Merge to `main`, then tag: `git tag v3.9.4 && git push origin v3.9.4`.
+3. Merge to `main`, then tag: `git tag v3.9.5 && git push origin v3.9.5`.
 4. CI builds every platform and the `release` job attaches all files (Windows, macOS, Linux, both APKs, update manifests) to the GitHub release. It fails loudly if any platform is missing.
 
 Signing secrets (optional): `CSC_LINK` / `CSC_KEY_PASSWORD` for Windows/macOS, `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` for Android.

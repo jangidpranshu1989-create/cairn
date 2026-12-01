@@ -15,7 +15,8 @@ import { readUpload, speechToText, cleanTranscript, MAX_UPLOAD } from './uploads
 import os from 'node:os';
 import fsp from 'node:fs/promises';
 import { readPage, trending, hostOf } from './live.js';
-import { elevenTTS, elevenSTT, speakable } from './eleven.js';
+import { elevenSTT } from './eleven.js';
+import { synthesize } from './speech.js';
 import { Readable } from 'node:stream';
 
 export const chatbotRouter = express.Router();
@@ -43,7 +44,8 @@ chatbotRouter.get('/status', (_req, res) => res.json({
   ai: !!(config.groqKey || config.nvidiaKey || config.geminiKey || config.openrouterKey || config.freeFallback),
   images: config.pollinationsKey || config.nvidiaKey || config.geminiKey ? 'server' : 'browser',
   voice: !!(config.groqKey || config.elevenKey),
-  tts: config.elevenKey ? 'elevenlabs' : '',
+  // Cloud voice is always on: ElevenLabs when configured, Google's keyless voice otherwise.
+  tts: config.elevenKey ? 'elevenlabs' : 'google',
 }));
 
 // Live "what's happening" cards for the home screen (public, cached for 10 minutes).
@@ -172,20 +174,19 @@ chatbotRouter.post('/upload', aiAuth, rateLimit({ windowMs: 60_000, limit: 30, s
 
 // Cairn Live: one spoken turn (a short WAV/M4A clip) to text. Quiet or noisy clips come back as ''.
 // Natural voice (ElevenLabs): streams MP3 for one sentence or reply. Clients fall back to the phone's voice on 503.
-chatbotRouter.post('/tts', aiAuth, rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false }), async (req, res) => {
-  if (!config.elevenKey) return res.status(503).json({ error: 'Natural voice is not set up on the server', code: 'no_tts' });
-  const text = speakable(req.body?.text);
-  if (!text) return res.status(400).json({ error: 'text required' });
+chatbotRouter.post('/tts', aiAuth, rateLimit({ windowMs: 60_000, limit: 150, standardHeaders: true, legacyHeaders: false }), async (req, res) => {
   const ac = new AbortController();
   res.on('close', () => { if (!res.writableEnded) ac.abort(); });
   try {
-    const r = await elevenTTS(text, { voice: req.body?.voice, signal: ac.signal });
-    res.set({ 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' });
-    Readable.fromWeb(r.body).on('error', () => res.end()).pipe(res);
+    const out = await synthesize(req.body?.text, { lang: typeof req.body?.lang === 'string' ? req.body.lang.slice(0, 12) : undefined, voice: req.body?.voice, signal: ac.signal });
+    res.set({ 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store', 'X-Voice': out.provider });
+    if (out.stream) Readable.fromWeb(out.stream).on('error', () => res.end()).pipe(res);
+    else res.end(out.buffer);
   } catch (e) {
     if (ac.signal.aborted) return;
+    if (e.status === 400) return res.status(400).json({ error: 'text required' });
     console.warn('[chat] tts failed:', e.status || '', String(e.message).slice(0, 200));
-    res.status(e.status === 401 || e.status === 429 ? 503 : 502).json({ error: 'Voice unavailable', code: 'tts_failed' });
+    res.status(503).json({ error: 'Voice unavailable', code: 'tts_failed' });
   }
 });
 

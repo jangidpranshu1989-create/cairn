@@ -2,6 +2,13 @@
 
 All notable changes to Cairn (browser for desktop and Android, Cairn Chat and Cairn Cloud). Versions follow the browser release tag; Cairn Chat has its own version in brackets where it changed. Full notes and downloads are on [GitHub Releases](https://github.com/jangidpranshu1989-create/cairn/releases).
 
+## [3.9.5] — 2026-12-01 (Cairn Chat 1.7.0)
+
+- Live browsing: share any link and Cairn opens it, clicks links and buttons, uses the site's search and goes back, reading the live page each step. A Gemini-style preview card shows a screenshot of the page and what it just did. Runs with a real Chromium when `CAIRN_BROWSER_PATH` is set (Docker: `--build-arg WITH_BROWSER=1`), otherwise over plain HTTP.
+- Flashcards for any topic, A to Z: progress bar, flip, swipe right/left (or Know it / Again), hints, examples, pronunciation with a speaker button, shuffle, a final score and "review missed".
+- Widget JSON written without a code fence now renders as the widget instead of raw text (server, web and Android). Calculators support sin/cos/tan (radians and degrees), inverse trig, cbrt and hypot.
+- Voice: works without an ElevenLabs key through a free cloud voice; Hinglish is converted to Devanagari so it is pronounced naturally; retries a dropped sentence and recovers after a bad minute instead of going silent; the phone's voice picks the best installed Indian voice; Cairn Live shows word-by-word captions.
+
 ## [3.9.4] — 2026-12-01 (Cairn Chat 1.6.0)
 
 - Answers no longer vanish or look frozen: streams resume at the exact event after a dropped connection, and a turn-level heartbeat keeps slow finishes alive.

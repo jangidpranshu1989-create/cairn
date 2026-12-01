@@ -277,7 +277,7 @@
   // Builds (or rebuilds) one assistant message. Returns { el, update(meta, text, streaming) }.
   function botEl(m) {
     const el = document.createElement('div'); el.className = 'm bot'; el.dataset.id = m.id || '';
-    el.innerHTML = `<div class="who">${ICON.logo}Cairn</div><div class="steps"></div><div class="src-row"></div><div class="cards"></div><div class="imgs"></div><div class="arts"></div><div class="files"></div><div class="md"></div><div class="err"></div><div class="m-actions"></div><div class="sugg"></div>`;
+    el.innerHTML = `<div class="who">${ICON.logo}Cairn</div><div class="steps"></div><div class="pages"></div><div class="src-row"></div><div class="cards"></div><div class="imgs"></div><div class="arts"></div><div class="files"></div><div class="md"></div><div class="err"></div><div class="m-actions"></div><div class="sugg"></div>`;
     el._m = m;
     const q = (c) => el.querySelector('.' + c);
     const state = { text: m.content || '', meta: m.meta || {}, streaming: false };
@@ -286,6 +286,15 @@
       const steps = meta.liveSteps || (meta.steps || []).map(s => ({ ...s, state: 'done' }));
       q('steps').innerHTML = steps.map(s => `<div class="step ${s.state}"><span class="dot"></span>${esc(s.label || s.name)}${s.error ? ' · ' + esc(s.error) : ''}</div>`).join('');
       q('steps').style.display = steps.length ? '' : 'none';
+      // Gemini-style live page card: what Cairn is looking at right now on the site.
+      const pg = (meta.pages || []).at(-1);
+      if (pg) {
+        const act = { click: pg.target ? `Clicked “${pg.target}”` : 'Followed a link', search: `Searched “${pg.target}”`, back: 'Went back' }[pg.action] || 'Opened';
+        const shot = pg.shot ? (/^blob\//.test(pg.shot) ? blobUrl(pg.shot) : pg.shot) : '';
+        const live = state.streaming && !state.text;
+        q('pages').innerHTML = `<a class="page-live" href="${esc(pg.url)}" target="_blank" rel="noopener noreferrer"><div class="shot">${shot ? `<img src="${esc(shot)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}<span class="tag ${live ? 'on' : ''}">${live ? 'Live' : 'Visited'}</span></div><div class="cap"><img src="${esc(fav(pg.url))}" alt=""><span><b>${esc(pg.title || site(pg.url))}</b><small>${esc(act)} · ${esc(site(pg.url))}</small></span></div></a>`;
+      }
+      q('pages').style.display = pg ? '' : 'none';
       const src = meta.sources || [];
       q('src-row').innerHTML = src.map(s => `<a class="src" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" title="${esc(s.title)}"><b>${esc(s.title || s.url)}</b><small><img src="${esc(fav(s.url))}" alt="" loading="lazy" referrerpolicy="no-referrer">${esc(s.site || site(s.url))}<em>${s.n}</em></small></a>`).join('');
       q('src-row').style.display = src.length ? '' : 'none';
@@ -498,6 +507,7 @@
           if (st) { st.state = ev.state; if (ev.error) st.error = ev.error; } else meta.liveSteps.push({ id: ev.id, name: ev.name, label: ev.label, state: ev.state });
           pace.paint(); break;
         }
+        case 'page': (meta.pages ||= []).push(ev.page); pace.paint(); break;
         case 'sources': (meta.sources ||= []).push(...ev.items); pace.paint(); break;
         case 'card': (meta.cards ||= []).push(ev.card); pace.paint(); break;
         case 'image': (meta.images ||= []).push(ev.image); pace.paint(); break;

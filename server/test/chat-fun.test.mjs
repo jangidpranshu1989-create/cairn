@@ -1,7 +1,7 @@
 // Chat stays in the user's language, photos take the fast path, and invented widget JSON still renders.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { detectScript, turnScript, photoNeedsTools, uiHint, wantsBuild } from '../src/chatbot/engine.js';
+import { detectScript, turnScript, photoNeedsTools, uiHint, wantsBuild, fakeAction } from '../src/chatbot/engine.js';
 import { normalizeUi, normalizeSpec } from '../src/chatbot/uifix.js';
 
 test('Hinglish without the usual words is not mistaken for English', () => {
@@ -56,4 +56,35 @@ test('Cairn remembers other recent chats and talks warmer in casual chat', async
   assert.equal(chatTemperature({ text: 'kya haal h bhai' }), 0.85);
   assert.equal(chatTemperature({ text: 'fix this bug' }), 0.7);
   assert.equal(chatTemperature({ build: true, text: 'bana do' }), 0.4);
+});
+
+test('New interactive styles get routed, explain asks for widgets, files get made now', () => {
+  assert.match(uiHint('class 10 maths formula sheet'), /"formulas"/);
+  assert.match(uiHint('match the following capitals'), /"match"/);
+  assert.match(uiHint('fill in the blanks on cells'), /"fill"/);
+  assert.match(uiHint('photosynthesis ka mind map'), /"mindmap"/);
+  assert.match(uiHint('put the steps of digestion in correct order'), /"order"/);
+  assert.match(uiHint('mujhe gravity samjhao'), /mindmap/);
+  assert.match(uiHint('Class 10 maths ke formulas ki pdf bana de'), /create_file NOW/);
+  for (const type of ['formulas', 'match', 'order', 'mindmap', 'fill']) {
+    const out = normalizeUi('Here:\n```json\n{"type":"' + type + '","title":"x"}\n```');
+    assert.match(out, /```ui/);
+  }
+});
+
+test('Fake progress and file promises are caught, real answers are not', async () => {
+  assert.equal(fakeAction('[Searching web for Class 10 Maths NCERT formulas...]\nRuk ja.', 'class 10 formulas'), 'search');
+  assert.equal(fakeAction('Chahe toh main abhi ye PDF bana ke de dunga?', 'formulas ki pdf de'), 'file');
+  assert.equal(fakeAction('Done, PDF attached.', 'pdf de', { files: [{ id: 1 }] }), null);
+  assert.equal(fakeAction('Pythagoras: a² + b² = c².', 'pythagoras kya hai'), null);
+  const { askClient, clientCan, clientResult } = await import('../src/chatbot/clientbridge.js');
+  const sent = [];
+  const ctx = { userId: 'u1', clientBrowser: true, send: (e) => sent.push(e) };
+  assert.equal(clientCan(ctx), true);
+  const p = askClient(ctx, 'search', { query: 'x' }, 2000);
+  assert.equal(sent[0].t, 'client');
+  assert.equal(clientResult('someone-else', sent[0].id, { result: {} }), false);
+  assert.equal(clientResult('u1', sent[0].id, { result: { results: [] } }), true);
+  assert.deepEqual(await p, { results: [] });
+  assert.equal(clientCan({ ...ctx, clientBrowser: false }), false);
 });

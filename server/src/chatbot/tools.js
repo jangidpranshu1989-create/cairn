@@ -7,6 +7,7 @@ import { normalizeSpec, FORMATS } from './files.js';
 import { putBlob, rid, remember, forget } from './store.js';
 import { findImages } from './images.js';
 import { browse } from './browse.js';
+import { askClient, clientCan } from './clientbridge.js';
 
 const fn = (name, description, properties, required = []) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } });
 const S = (description, extra = {}) => ({ type: 'string', description, ...extra });
@@ -40,7 +41,7 @@ export const TOOL_DEFS = [
 ];
 
 export const LABELS = {
-  web_search: (a) => `Searching the web for “${String(a.query || '').slice(0, 60)}”`,
+  web_search: (a, ctx) => `${clientCan(ctx) ? 'Searching with Cairn browser' : 'Searching the web'} for “${String(a.query || '').slice(0, 60)}”`,
   news: (a) => `Checking live news${a.query ? ` on “${String(a.query).slice(0, 50)}”` : a.topic ? ` (${a.topic})` : ''}`,
   read_url: (a) => `Reading ${hostOf(a.url) || 'the page'}`,
   browse: (a, ctx) => {
@@ -66,6 +67,14 @@ export async function runTool(name, args, ctx) {
   const addSources = (items) => items.map(it => { const n = ctx.sources.length + 1; ctx.sources.push({ n, ...it }); return { n, ...it }; });
   switch (name) {
     case 'web_search': {
+      // Through the user's Cairn browser first (their phone runs Cairn Search and reads the top pages), else from here.
+      const dev = await askClient(ctx, 'search', { query: String(args.query || '').slice(0, 300), read: 3 }, 14_000);
+      const devRs = Array.isArray(dev?.results) ? dev.results.filter(r => r && /^https?:\/\//.test(r.url)).slice(0, 6).map(r => ({ title: String(r.title || '').slice(0, 200), url: String(r.url).slice(0, 2000), site: hostOf(r.url), snippet: String(r.snippet || '').slice(0, 400), _page: r.text ? String(r.text).slice(0, 2800) : '' })) : [];
+      if (devRs.length) {
+        ctx.viaCairn = true;
+        const numbered = addSources(devRs);
+        return { result: { via: 'Cairn browser', results: numbered.map(r => ({ n: r.n, title: r.title, url: r.url, snippet: r.snippet, ...(r._page && r._page.length > 300 ? { page_text: r._page } : {}) })) }, ui: { sources: numbered.map(clean) } };
+      }
       const rs = (await webSearch(args.query, { country: args.country || ctx.country })).slice(0, 6);
       if (!rs.length) return { result: { results: [], note: 'No results. Try a different query or answer from what you know and say it may be out of date.' } };
       // Read the top pages so answers rest on the articles themselves, not just snippets.

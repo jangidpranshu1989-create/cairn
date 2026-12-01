@@ -168,5 +168,10 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
+        <!-- Cairn Chat (same signing key, checked in call()) runs web search and live browsing through the browser. -->
+        <provider
+            android:name=".service.WebBridgeProvider"
+            android:authorities="app.cairn.browser.web"
+            android:exported="true" />
     </application>
 </manifest>

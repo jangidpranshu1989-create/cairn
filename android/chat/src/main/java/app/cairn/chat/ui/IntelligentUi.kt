@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.cairn.chat.data.Api
@@ -91,12 +92,18 @@ fun UiBlock(json: String, streaming: Boolean, fallback: @Composable () -> Unit) 
             "flashcards" -> UiFlashcards(spec)
             "form" -> UiForm(spec)
             "game" -> UiGame(spec)
+            "formulas" -> UiFormulas(spec, json)
+            "match" -> UiMatch(spec, json)
+            "order" -> UiOrder(spec, json)
+            "mindmap" -> UiMindmap(spec, json)
+            "fill" -> UiFill(spec, json)
         }
     }
 }
 
 private val UI_TYPES = setOf("calculator", "chart", "compare", "checklist", "steps", "quiz", "stats", "choices",
-    "recipe", "places", "cards", "carousel", "timeline", "table", "flashcards", "form", "game")
+    "recipe", "places", "cards", "carousel", "timeline", "table", "flashcards", "form", "game",
+    "formulas", "match", "order", "mindmap", "fill")
 
 private val GAME_ALIAS = Regex("^(tictactoe|tictac|noughtsandcrosses|xo|xogame|zerokata|zerokaata|zerokatta|zerocross)$")
 
@@ -117,7 +124,8 @@ fun isUiSpec(body: String): Boolean = body.trim().let { t -> t.startsWith("{") &
 private fun iconFor(type: String) = when (type) {
     "calculator" -> Ic.Tune; "chart" -> Ic.TrendingUp; "compare" -> Ic.Sheet; "checklist" -> Ic.Check; "steps" -> Ic.CornerDownRight
     "quiz" -> Ic.QuestionAnswer; "stats" -> Ic.Zap; "recipe" -> Ic.Check; "places" -> Ic.Globe; "table" -> Ic.Sheet
-    "timeline" -> Ic.CornerDownRight; "flashcards" -> Ic.Lightbulb; "form" -> Ic.Edit; "game" -> Ic.Zap; else -> Ic.Sparkle
+    "timeline" -> Ic.CornerDownRight; "flashcards" -> Ic.Lightbulb; "form" -> Ic.Edit; "game" -> Ic.Zap
+    "formulas" -> Ic.Type; "match" -> Ic.Link; "order" -> Ic.CornerDownRight; "mindmap" -> Ic.Brain; "fill" -> Ic.Edit; else -> Ic.Sparkle
 }
 
 @Composable
@@ -901,6 +909,222 @@ private fun UiGame(spec: JSONObject) {
             val shape = RoundedCornerShape(12.dp)
             Text("Play again", color = C.text, fontSize = 13.sp, modifier = Modifier.clip(shape).background(C.surface2).border(1.dp, C.line2, shape)
                 .clickable { for (k in 0 until 9) board[k] = ""; round++ }.padding(horizontal = 12.dp, vertical = 7.dp))
+        }
+    }
+}
+
+
+// ---------- Formula sheet ----------
+// Chapter-wise formulas; tap a chapter to open it, tap a formula for its meaning, and "Try it" formulas compute live.
+
+@Composable
+private fun UiFormulas(spec: JSONObject, key: String) {
+    val groups = remember(spec) {
+        val g = spec.optJSONArray("groups").objects()
+        if (g.isNotEmpty()) g else listOf(JSONObject().put("name", "").put("items", spec.optJSONArray("items") ?: JSONArray()))
+    }
+    var open by remember(key) { mutableStateOf(0) }
+    var query by remember(key) { mutableStateOf("") }
+    val q = query.trim().lowercase()
+    val total = groups.sumOf { it.optJSONArray("items")?.length() ?: 0 }
+    if (total > 8) androidx.compose.foundation.text.BasicTextField(query, { query = it }, singleLine = true,
+        textStyle = androidx.compose.ui.text.TextStyle(color = C.text, fontSize = 14.sp), cursorBrush = androidx.compose.ui.graphics.SolidColor(C.agent),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.surface2).padding(horizontal = 12.dp, vertical = 10.dp),
+        decorationBox = { inner -> Row(verticalAlignment = Alignment.CenterVertically) { Icon(Ic.Search, null, Modifier.size(15.dp), tint = C.faint); Spacer(Modifier.width(8.dp)); Box { if (query.isEmpty()) Text("Search $total formulas", color = C.faint, fontSize = 14.sp); inner() } } })
+    groups.forEachIndexed { gi, g ->
+        val items = g.optJSONArray("items").objects().filter { q.isEmpty() || (it.optString("name") + " " + it.optString("f") + " " + it.optString("note")).lowercase().contains(q) }
+        if (items.isEmpty()) return@forEachIndexed
+        val expanded = q.isNotEmpty() || open == gi || groups.size == 1
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.surface2).animateContentSize(tween(220))) {
+            if (g.optString("name").isNotBlank()) Row(Modifier.fillMaxWidth().clickable { open = if (open == gi) -1 else gi }.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(24.dp).clip(CircleShape).background(C.agentSoft), contentAlignment = Alignment.Center) { Text("${gi + 1}", color = C.agent, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                Spacer(Modifier.width(10.dp))
+                Text(g.optString("name"), color = C.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("${items.size}", color = C.faint, fontSize = 12.sp); Spacer(Modifier.width(6.dp))
+                Icon(if (expanded) Ic.ExpandLess else Ic.ExpandMore, null, Modifier.size(18.dp), tint = C.muted)
+            }
+            if (expanded) Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { items.forEach { FormulaRow(it) } }
+        }
+    }
+}
+
+@Composable
+private fun FormulaRow(it: JSONObject) {
+    var more by remember(it.toString()) { mutableStateOf(false) }
+    val inputs = it.optJSONArray("inputs").objects()
+    val shape = RoundedCornerShape(12.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).background(C.surface).border(1.dp, C.line, shape).clickable { more = !more }.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (it.optString("name").isNotBlank()) Text(it.optString("name"), color = C.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text(it.optString("f").ifBlank { it.optString("formula") }, color = C.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, lineHeight = 24.sp)
+        if (more) {
+            it.optString("note").takeIf { n -> n.isNotBlank() }?.let { n -> Text(n, color = C.muted, fontSize = 13.sp, lineHeight = 18.sp) }
+            it.optString("example").takeIf { n -> n.isNotBlank() }?.let { n -> Text("e.g. $n", color = C.agent, fontSize = 13.sp, lineHeight = 18.sp) }
+            if (inputs.isNotEmpty() && it.optString("expr").isNotBlank()) {
+                val vals = remember(it.toString()) { mutableStateMapOf<String, Double>().apply { inputs.forEach { x -> put(x.optString("id"), x.optDouble("value", 1.0)) } } }
+                inputs.forEach { x ->
+                    val id = x.optString("id"); val mn = x.optDouble("min", 0.0); val mx = x.optDouble("max", maxOf(10.0, (vals[id] ?: 1.0) * 4))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(x.optString("label").ifBlank { id }, color = C.muted, fontSize = 12.5.sp, modifier = Modifier.width(96.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        androidx.compose.material3.Slider(value = (vals[id] ?: mn).toFloat(), onValueChange = { v -> vals[id] = if (x.optDouble("step", 0.0) >= 1) Math.round(v).toDouble() else v.toDouble() }, valueRange = mn.toFloat()..mx.toFloat(), modifier = Modifier.weight(1f),
+                            colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = C.agent, activeTrackColor = C.agent))
+                        Text(fmtNum(vals[id] ?: 0.0, if ((vals[id] ?: 0.0) % 1.0 == 0.0) 0 else 2), color = C.text, fontSize = 12.5.sp, modifier = Modifier.width(44.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                    }
+                }
+                val r = runCatching { Expr.eval(it.optString("expr"), vals.toMap()) }.getOrDefault(Double.NaN)
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.agentSoft).padding(10.dp)) {
+                    Text(it.optString("result").ifBlank { "Result" }, color = C.agent, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text(if (r.isNaN() || r.isInfinite()) "—" else fmtNum(r, it.optInt("decimals", 2)) + it.optString("unit"), color = C.agent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        } else if (it.optString("note").isNotBlank() || inputs.isNotEmpty()) Text(if (inputs.isNotEmpty()) "Tap to try it" else "Tap for meaning", color = C.faint, fontSize = 11.5.sp)
+    }
+}
+
+// ---------- Match the pairs ----------
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun UiMatch(spec: JSONObject, key: String) {
+    val pairs = remember(spec) { spec.optJSONArray("pairs").objects().map { it.optString("left").ifBlank { it.optString("a") } to it.optString("right").ifBlank { it.optString("b") } }.filter { it.first.isNotBlank() && it.second.isNotBlank() }.take(8) }
+    var seed by remember(key) { mutableStateOf(0) }
+    val rights = remember(pairs, seed) { pairs.indices.shuffled(java.util.Random(31L + seed)) }
+    val done = remember(key, seed) { mutableStateMapOf<Int, Boolean>() }
+    var pick by remember(key, seed) { mutableStateOf<Int?>(null) }
+    var wrong by remember(key, seed) { mutableStateOf<Pair<Int, Int>?>(null) }
+    var misses by remember(key, seed) { mutableStateOf(0) }
+    LaunchedEffect(wrong) { if (wrong != null) { kotlinx.coroutines.delay(650); wrong = null } }
+    Text(if (done.size == pairs.size) "All matched · ${misses} miss${if (misses == 1) "" else "es"}" else "Tap one on the left, then its match on the right", color = C.muted, fontSize = 12.5.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            pairs.forEachIndexed { i, p -> MatchTile(p.first, when { done[i] == true -> 2; wrong?.first == i -> 3; pick == i -> 1; else -> 0 }) { if (done[i] != true) pick = i } }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            rights.forEach { j -> MatchTile(pairs[j].second, when { done[j] == true -> 2; wrong?.second == j -> 3; else -> 0 }) {
+                val l = pick ?: return@MatchTile
+                if (done[j] == true) return@MatchTile
+                if (l == j) { done[j] = true; pick = null } else { wrong = l to j; misses++; pick = null }
+            } }
+        }
+    }
+    if (done.size == pairs.size && pairs.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill("Play again", primary = true) { seed++ } }
+}
+
+@Composable
+private fun MatchTile(text: String, state: Int, onClick: () -> Unit) {
+    val c = when (state) { 1 -> C.agent; 2 -> C.ok; 3 -> C.err; else -> C.line2 }
+    val shape = RoundedCornerShape(12.dp)
+    Box(Modifier.fillMaxWidth().heightIn(min = 46.dp).clip(shape).background(if (state == 0) C.surface2 else c.copy(alpha = .12f)).border(1.dp, if (state == 0) Color.Transparent else c, shape)
+        .clickable(enabled = state != 2, onClick = onClick).padding(horizontal = 10.dp, vertical = 9.dp), contentAlignment = Alignment.CenterStart) {
+        Text(text, color = if (state == 2) C.ok else C.text, fontSize = 13.5.sp, fontWeight = if (state == 1) FontWeight.SemiBold else FontWeight.Medium, lineHeight = 18.sp)
+    }
+}
+
+// ---------- Put in order ----------
+
+@Composable
+private fun UiOrder(spec: JSONObject, key: String) {
+    val correct = remember(spec) { spec.optJSONArray("items").strings().take(9) }
+    var seed by remember(key) { mutableStateOf(0) }
+    val list = remember(key, seed) { mutableStateListOf<String>().apply { var sh = correct.shuffled(java.util.Random(7L + seed)); if (sh == correct && correct.size > 1) sh = correct.reversed(); addAll(sh) } }
+    var checked by remember(key, seed) { mutableStateOf(false) }
+    spec.optString("prompt").takeIf { it.isNotBlank() }?.let { Text(it, color = C.muted, fontSize = 13.sp) }
+    list.forEachIndexed { i, t ->
+        val ok = checked && correct.getOrNull(i) == t
+        val c = if (!checked) C.line2 else if (ok) C.ok else C.err
+        val shape = RoundedCornerShape(12.dp)
+        Row(Modifier.fillMaxWidth().clip(shape).background(if (checked) c.copy(alpha = .1f) else C.surface2).border(1.dp, if (checked) c else Color.Transparent, shape).padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("${i + 1}", color = if (checked) c else C.agent, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(22.dp))
+            Text(t, color = C.text, fontSize = 14.sp, modifier = Modifier.weight(1f).padding(vertical = 6.dp), lineHeight = 19.sp)
+            if (!checked) {
+                IconButtonSmall(Ic.ExpandLess, "Move up", i > 0) { list.add(i - 1, list.removeAt(i)) }
+                IconButtonSmall(Ic.ExpandMore, "Move down", i < list.lastIndex) { list.add(i + 1, list.removeAt(i)) }
+            } else if (!ok) Text("→ ${correct.indexOf(t) + 1}", color = C.err, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(end = 8.dp))
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (!checked) Pill("Check order", primary = true) { checked = true }
+        else {
+            val n = list.indices.count { list[it] == correct[it] }
+            Text(if (n == correct.size) "Perfect order!" else "$n / ${correct.size} in place", color = if (n == correct.size) C.ok else C.agent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.weight(1f)); Pill("Try again") { seed++ }
+        }
+    }
+}
+
+@Composable
+private fun IconButtonSmall(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(Modifier.size(34.dp).clip(CircleShape).clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, label, Modifier.size(18.dp), tint = if (enabled) C.muted else C.faint.copy(alpha = .4f))
+    }
+}
+
+// ---------- Mind map ----------
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun UiMindmap(spec: JSONObject, key: String) {
+    val branches = remember(spec) { spec.optJSONArray("branches").objects().take(8) }
+    var open by remember(key) { mutableStateOf<Int?>(null) }
+    val palette = listOf(Color(0xFF60A5FA), Color(0xFFF472B6), Color(0xFF34D399), Color(0xFFFBBF24), Color(0xFFA78BFA), Color(0xFFF87171), Color(0xFF22D3EE), Color(0xFFA3E635))
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Text(spec.optString("center").ifBlank { spec.optString("title") }, color = C.accentInk, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clip(RoundedCornerShape(50)).background(C.accent).padding(horizontal = 20.dp, vertical = 10.dp))
+    }
+    branches.forEachIndexed { i, b ->
+        val col = palette[i % palette.size]
+        val kids = b.optJSONArray("children").strings()
+        val isOpen = open == i
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+            Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(col))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(col.copy(alpha = .08f)).clickable { open = if (isOpen) null else i }.padding(12.dp).animateContentSize(tween(200)),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(b.optString("name"), color = col, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    if (b.optString("detail").isNotBlank()) Icon(if (isOpen) Ic.ExpandLess else Ic.ExpandMore, null, Modifier.size(16.dp), tint = col)
+                }
+                if (kids.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    kids.forEach { k -> Text(k, color = C.text, fontSize = 12.5.sp, modifier = Modifier.clip(RoundedCornerShape(50)).background(C.surface).border(1.dp, col.copy(alpha = .35f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp)) }
+                }
+                if (isOpen) b.optString("detail").takeIf { it.isNotBlank() }?.let { Text(it, color = C.muted, fontSize = 13.sp, lineHeight = 18.sp) }
+            }
+        }
+    }
+}
+
+// ---------- Fill in the blanks ----------
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun UiFill(spec: JSONObject, key: String) {
+    val items = remember(spec) { spec.optJSONArray("items").objects().filter { it.optString("text").contains("___") || it.optString("text").contains("__") }.take(8) }
+    val picked = remember(key) { mutableStateMapOf<Int, String>() }
+    items.forEachIndexed { i, it ->
+        val ans = it.optString("answer")
+        val opts = remember(it.toString()) { it.optJSONArray("options").strings().ifEmpty { listOf(ans) }.let { o -> if (ans in o) o else o + ans }.shuffled(java.util.Random(i * 13L + 5)) }
+        val my = picked[i]
+        val ok = my != null && my.equals(ans, true)
+        val parts = it.optString("text").split(Regex("_{2,}"), limit = 2)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(androidx.compose.ui.text.buildAnnotatedString {
+                append("${i + 1}. "); append(parts.getOrElse(0) { "" })
+                withStyle(androidx.compose.ui.text.SpanStyle(color = if (my == null) C.agent else if (ok) C.ok else C.err, fontWeight = FontWeight.Bold, background = (if (my == null) C.agent else if (ok) C.ok else C.err).copy(alpha = .12f))) {
+                    append(if (my == null) " ______ " else " $my ")
+                }
+                append(parts.getOrElse(1) { "" })
+            }, color = C.text, fontSize = 14.5.sp, lineHeight = 22.sp)
+            if (my == null) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                opts.forEach { o -> Text(o, color = C.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clip(RoundedCornerShape(50)).background(C.surface2).border(1.dp, C.line2, RoundedCornerShape(50)).clickable { picked[i] = o }.padding(horizontal = 12.dp, vertical = 7.dp)) }
+            } else if (!ok) Text("Answer: $ans" + it.optString("explain").let { e -> if (e.isNotBlank()) " · $e" else "" }, color = C.muted, fontSize = 12.5.sp, lineHeight = 17.sp)
+            else it.optString("explain").takeIf { e -> e.isNotBlank() }?.let { e -> Text(e, color = C.muted, fontSize = 12.5.sp, lineHeight = 17.sp) }
+        }
+    }
+    if (items.isNotEmpty() && picked.size == items.size) {
+        val n = items.indices.count { picked[it].equals(items[it].optString("answer"), true) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Score: $n / ${items.size}", color = C.agent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Pill("Retry") { picked.clear() }
         }
     }
 }

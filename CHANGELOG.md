@@ -2,6 +2,12 @@
 
 All notable changes to Cairn (browser for desktop and Android, Cairn Chat and Cairn Cloud). Versions follow the browser release tag; Cairn Chat has its own version in brackets where it changed. Full notes and downloads are on [GitHub Releases](https://github.com/jangidpranshu1989-create/cairn/releases).
 
+## [3.9.6] — 2026-12-01 (Cairn Chat 1.8.0)
+
+- Cairn browser integration: when Cairn Chat and the Cairn browser (same signing key) are on the same phone, web_search and browse run on the phone through the browser — Cairn Search plus the top articles, and a real background WebView for open/click/site search/back with a screenshot. Only public sites are opened; the server falls back to its own search and browser if the phone is slow or offline.
+- New interactive widgets on Android and web: formulas (grouped sheet, search, try-it sliders), match (pairs game), order (sequence puzzle), mindmap (expandable branches) and fill (fill in the blanks with options and explanations). "Explain / samjhao / teach me" questions now get a short explanation plus 1-2 fitting widgets.
+- Fixed: Cairn no longer writes fake progress like "[Searching the web…]" or offers "Chahe toh main PDF bana du?" without doing it. Such replies are caught, discarded and redone with the real tool; file requests call create_file straight away.
+
 ## [3.9.5] — 2026-12-01 (Cairn Chat 1.7.0)
 
 - Live browsing: share any link and Cairn opens it, clicks links and buttons, uses the site's search and goes back, reading the live page each step. A Gemini-style preview card shows a screenshot of the page and what it just did. Runs with a real Chromium when `CAIRN_BROWSER_PATH` is set (Docker: `--build-arg WITH_BROWSER=1`), otherwise over plain HTTP.

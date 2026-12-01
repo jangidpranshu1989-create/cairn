@@ -214,7 +214,7 @@ object Chat {
             val tid = try { threadId ?: Api.newThread().getString("id").also { threadId = it; Store.lastThread = it } }
                 catch (e: Exception) { answer.error = friendly(e); answer.streaming = false; markBusy(false); return@launch }
             val body = JSONObject().put("text", text)
-                .put("client", JSONObject().put("tz", TimeZone.getDefault().id).put("country", country()).put("inCairn", false))
+                .put("client", JSONObject().put("tz", TimeZone.getDefault().id).put("country", country()).put("inCairn", false).put("browser", BrowserBridge.available()))
             if (voice) body.put("voice", true)
             if (regenerate != null) body.put("regenerate", regenerate)
             if (editFrom != null) body.put("editFrom", editFrom)
@@ -331,6 +331,7 @@ object Chat {
                 else { s.state = ev.optString("state"); ev.optString("error").ifBlank { null }?.let { s.error = it } }
             }
             "page" -> ev.optJSONObject("page")?.let { p -> if (p.optString("url").isNotBlank()) a.pages += pageView(p) }
+            "client" -> BrowserBridge.handle(ev)
             "sources" -> ev.optJSONArray("items").objs().forEach { o -> val s = src(o); if (a.sources.none { it.url == s.url }) a.sources += s }
             "card" -> ev.optJSONObject("card")?.let { a.cards += it }
             "artifact" -> ev.optJSONObject("artifact")?.let { val x = art(it); a.arts.removeAll { o -> o.id == x.id }; a.arts += x; openArt = x }

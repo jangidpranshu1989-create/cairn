@@ -11,6 +11,7 @@ import dns from 'node:dns/promises';
 import { safeGet, checkUrl, isPrivateIp, getText } from './net.js';
 import { htmlToText, ent, hostOf } from './live.js';
 import { putBlob } from './store.js';
+import { askClient, clientCan } from './clientbridge.js';
 
 const MAX_LINKS = 60;
 const TEXT_MAX = 9000;
@@ -189,12 +190,35 @@ async function chromiumSearch(session, query, ctx) {
   return digest(await snapshot(session, ctx));
 }
 
+async function onDevice(s, action, args, ctx) {
+  const a = { action, url: '', target: String(args.target || '').slice(0, 200), query: String(args.query || args.target || '').slice(0, 200), session: ctx.threadId || '' };
+  if (action === 'open' || !s.cur) {
+    let url = String(args.url || '').trim(); if (!/^https?:\/\//i.test(url)) url = 'https://' + url.replace(/^\/+/, '');
+    // Same rule as the server: public websites only, never the phone's local network.
+    try { const u = checkUrl(url); if (!(await hostIsPublic(u.hostname.replace(/^\[|\]$/g, '')))) return null; a.url = u.href; a.action = 'open'; } catch { return null; }
+  }
+  const r = await askClient(ctx, 'browse', a, 25_000);
+  if (!r || !/^https?:\/\//.test(String(r.url || ''))) return null;
+  let shot = '';
+  if (typeof r.shot === 'string' && r.shot.length > 1000 && r.shot.length < 1_400_000) {
+    try { shot = 'blob/' + putBlob(ctx.userId, ctx.threadId, 'image', 'image/jpeg', `Screenshot of ${hostOf(r.url)}`, Buffer.from(r.shot, 'base64')); } catch {}
+  }
+  const links = (Array.isArray(r.links) ? r.links : []).filter(l => l && /^https?:\/\//.test(l.url) && l.text).slice(0, 200).map(l => ({ text: String(l.text).slice(0, 90), url: String(l.url).slice(0, 2000) }));
+  return { url: String(r.url).slice(0, 2000), title: String(r.title || hostOf(r.url)).slice(0, 200), description: '', text: String(r.text || '').slice(0, TEXT_MAX), links, form: null, canSearch: !!r.canSearch, shot: shot || shotUrl(r.url), engine: 'cairn' };
+}
+
 /** One browsing step. args: { action: open|click|search|back, url, target, query }. */
 export async function browse(args, ctx) {
   const s = (ctx.browse ||= { cur: null, history: [], steps: 0 });
   if (++s.steps > 12) throw new Error('Enough browsing for this answer. Answer from what you have seen.');
   const action = String(args.action || (args.url ? 'open' : args.query ? 'search' : 'click')).toLowerCase();
   let page;
+  // On the user's phone through the Cairn browser (a real WebView, their network). Falls back to the server below.
+  if (clientCan(ctx) && (s.device || action === 'open' || !s.cur)) {
+    const dev = await onDevice(s, action, args, ctx);
+    if (dev) { if (s.cur && s.cur.url !== dev.url) s.history.push(s.cur.url); s.cur = dev; s.device = true; return out(dev, action, args, s); }
+    s.device = false;
+  }
   if (action === 'open' || (!s.cur && args.url)) {
     let url = String(args.url || '').trim();
     if (!/^https?:\/\//i.test(url)) url = 'https://' + url.replace(/^\/+/, '');
@@ -234,7 +258,8 @@ function out(page, action, args) {
       url: page.url, title: page.title, ...(page.description ? { description: page.description } : {}),
       text: page.text,
       links: page.links.slice(0, MAX_LINKS).map((l, i) => `${i + 1}. ${l.text} → ${l.url}`),
-      can_search: !!page.form || page.engine === 'chromium',
+      can_search: !!page.form || page.engine === 'chromium' || !!page.canSearch,
+      ...(page.engine === 'cairn' ? { via: "the user's Cairn browser" } : {}),
       note: 'This is the live page right now. To go deeper call browse again: action "click" with target = a link text or its number, action "search" with query, or action "back". Cite this page as [n].',
     },
     view: { url: page.url, title: page.title, shot: page.shot, action, target: String(args.target || args.query || '').slice(0, 80), engine: page.engine },

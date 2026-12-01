@@ -101,7 +101,7 @@ export async function resolveUiImages(text, find, { timeoutMs = 6000 } = {}) {
 // Widgets the apps can draw. Models sometimes write a widget as a ```json block, or invent a name for one
 // ("tic-tac-toe"); normalizeUi() turns those into the ```ui block the apps render instead of showing raw JSON.
 export const UI_TYPES = new Set(['calculator', 'chart', 'compare', 'checklist', 'steps', 'quiz', 'stats', 'choices', 'recipe', 'places',
-  'cards', 'carousel', 'timeline', 'table', 'flashcards', 'form', 'game']);
+  'cards', 'carousel', 'timeline', 'table', 'flashcards', 'form', 'game', 'formulas', 'match', 'order', 'mindmap', 'fill']);
 const GAME_ALIAS = /^(tictactoe|tictac|noughtsandcrosses|xo|xogame|zerokata|zerokaata|zerokatta|zerocross)$/;
 export function normalizeSpec(spec) {
   if (!spec || typeof spec !== 'object' || Array.isArray(spec)) return null;

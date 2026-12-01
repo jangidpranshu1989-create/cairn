@@ -61,6 +61,7 @@ Base URL: your `PUBLIC_URL` (the hosted instance is `https://cairn-cloud-zzhe.on
 | POST | `/tts` | `{ text, voice? }` → `audio/mpeg` (ElevenLabs, multilingual). `503 no_tts` when not configured |
 | POST | `/stt` | One spoken turn → text |
 | POST / GET | `/context`, `/context/:id` | Share a browser page into chat |
+| POST | `/client/:id` | Cairn Chat returns the result of a search/browse its Cairn browser ran for the current answer (`{result}` or `{error}`); answers a `{t:"client"}` stream event |
 | POST | `/link`, `/link/redeem`, `/claim` | Sign Cairn Chat in from the browser; move guest chats into an account |
 | GET / PUT | `/prefs` | Custom instructions, style, memory list |
 | DELETE | `/memory/:id` | Forget one memory |

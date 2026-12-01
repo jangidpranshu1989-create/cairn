@@ -77,7 +77,7 @@ cd website && python3 -m http.server 8080
 
 1. Bump versions: `desktop/package.json` (+ `package-lock.json`), `android/app/build.gradle.kts` (browser) and, if Cairn Chat changed, `android/chat/build.gradle.kts`. The desktop test checks that the desktop and Android browser versions match.
 2. Add an entry to [CHANGELOG.md](../CHANGELOG.md) and the README "What's new".
-3. Merge to `main`, then tag: `git tag v3.9.5 && git push origin v3.9.5`.
+3. Merge to `main`, then tag: `git tag v3.9.6 && git push origin v3.9.6`.
 4. CI builds every platform and the `release` job attaches all files (Windows, macOS, Linux, both APKs, update manifests) to the GitHub release. It fails loudly if any platform is missing.
 
 Signing secrets (optional): `CSC_LINK` / `CSC_KEY_PASSWORD` for Windows/macOS, `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` for Android.

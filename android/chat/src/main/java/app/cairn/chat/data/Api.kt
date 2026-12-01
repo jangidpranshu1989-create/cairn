@@ -180,6 +180,11 @@ object Api {
     }
 
     /** Natural voice (ElevenLabs on the server): MP3 bytes for [text], or null when the server has no voice set up. */
+    /** Result of a search/browse the Cairn browser ran on this phone for the answer being written. */
+    fun clientResult(id: String, body: JSONObject) {
+        authed { url(ep("/chatbot/client/" + java.net.URLEncoder.encode(id, "UTF-8"))).post(body.toString().toRequestBody(JSON)) }.close()
+    }
+
     fun tts(text: String, lang: String? = null): ByteArray? {
         val body = JSONObject().put("text", text.take(2500)).apply { if (!lang.isNullOrBlank()) put("lang", lang) }.toString().toRequestBody(JSON)
         return authed { url(ep("/chatbot/tts")).post(body) }.use { r -> if (r.isSuccessful) r.body?.bytes()?.takeIf { it.size > 200 } else null }

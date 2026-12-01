@@ -3,7 +3,7 @@
 // cards, timeline, table, flashcards, form. Everything interactive runs locally (no model call), like ChatGPT's.
 (() => {
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const TYPES = ['calculator', 'chart', 'compare', 'checklist', 'steps', 'quiz', 'stats', 'choices', 'recipe', 'places', 'cards', 'carousel', 'timeline', 'table', 'flashcards', 'form', 'game'];
+  const TYPES = ['calculator', 'chart', 'compare', 'checklist', 'steps', 'quiz', 'stats', 'choices', 'recipe', 'places', 'cards', 'carousel', 'timeline', 'table', 'flashcards', 'form', 'game', 'formulas', 'match', 'order', 'mindmap', 'fill'];
   const COLORS = ['var(--agent)', '#14B8A6', '#F59E0B', '#EF4444', '#8B5CF6', '#22C55E', '#EC4899'];
   const str = (v) => typeof v === 'string' ? v : v && typeof v === 'object' ? (v.text || v.title || '') : v == null ? '' : String(v);
   const arr = (v) => Array.isArray(v) ? v : [];
@@ -261,6 +261,114 @@
     cells.forEach(c => c.onclick = () => { const i = +c.dataset.i; if (b[i] || over || busy) return; b[i] = me; if (!end()) aiMove(); });
     box.querySelector('.iui-ttt-again').onclick = start;
     start();
+  };
+
+  // Formula sheet: search, collapsible groups, and "try it" sliders that run the formula locally.
+  W.formulas = function (s, box) {
+    const groups = arr(s.groups).filter(g => g && arr(g.items).length);
+    if (!groups.length) return;
+    const nf = (v, d) => isFinite(v) ? v.toLocaleString(undefined, { maximumFractionDigits: d ?? (Math.abs(v) >= 100 ? 0 : 2) }) : '—';
+    box.insertAdjacentHTML('beforeend', `<input class="iui-fsearch" type="search" placeholder="Search formulas">${groups.map((g, gi) => `<details class="iui-fgroup" ${gi < 2 ? 'open' : ''}><summary>${esc(g.name || 'Formulas')}<small>${arr(g.items).length}</small></summary>${arr(g.items).map((x, k) => `
+      <div class="iui-fx" data-g="${gi}" data-k="${k}" data-q="${esc((str(x.name) + ' ' + str(x.f) + ' ' + str(g.name)).toLowerCase())}">
+        <div class="iui-fxh"><span>${esc(x.name || '')}</span>${arr(x.inputs).length && x.expr ? '<button type="button" class="iui-try">Try it</button>' : ''}</div>
+        <div class="iui-fxf">${esc(x.f || x.formula || '')}</div>
+        ${x.note ? `<small>${esc(x.note)}</small>` : ''}${x.example ? `<div class="iui-fxe">${esc(x.example)}</div>` : ''}
+        <div class="iui-fxt" hidden>${arr(x.inputs).filter(i => i && i.id).map(i => `<label class="iui-in"><span>${esc(i.label || i.id)}</span><b></b><input type="range" data-id="${esc(i.id)}" min="${+i.min || 0}" max="${+i.max || 100}" step="${+i.step || ((+i.max || 100) - (+i.min || 0) > 20 ? 1 : 0.1)}" value="${+i.value || 0}"></label>`).join('')}<div class="iui-fxr"><span>${esc(x.result || 'Result')}</span><b></b></div></div>
+      </div>`).join('')}</details>`).join('')}<div class="iui-wait iui-fnone" hidden>No formula matches.</div>`);
+    const run = (el) => {
+      const x = arr(groups[+el.dataset.g].items)[+el.dataset.k], vars = {};
+      el.querySelectorAll('input[data-id]').forEach(r => { vars[r.dataset.id] = +r.value; r.previousElementSibling.textContent = nf(+r.value, 2); });
+      let v; try { v = evalExpr(x.expr, vars); } catch { v = NaN; }
+      el.querySelector('.iui-fxr b').textContent = nf(v, x.decimals) + (x.unit ? ' ' + x.unit : '');
+    };
+    box.querySelectorAll('.iui-fx').forEach(el => {
+      el.querySelector('.iui-try')?.addEventListener('click', (e) => { const t = el.querySelector('.iui-fxt'); t.hidden = !t.hidden; e.target.textContent = t.hidden ? 'Try it' : 'Hide'; run(el); });
+      el.querySelectorAll('input[data-id]').forEach(r => r.oninput = () => run(el));
+    });
+    box.querySelector('.iui-fsearch').oninput = (e) => {
+      const q = e.target.value.trim().toLowerCase(); let any = false;
+      box.querySelectorAll('.iui-fgroup').forEach(g => { let n = 0; g.querySelectorAll('.iui-fx').forEach(x => { const ok = !q || x.dataset.q.includes(q); x.hidden = !ok; if (ok) n++; }); g.hidden = !n; if (q && n) g.open = true; any ||= n > 0; });
+      box.querySelector('.iui-fnone').hidden = any;
+    };
+  };
+  const shuffle = (a) => { const b = a.slice(); for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
+  // Match the pairs: tap a left tile, then its partner on the right.
+  W.match = function (s, box) {
+    const pairs = arr(s.pairs).filter(p => p && p.left && p.right).slice(0, 10).map((p, i) => ({ i, l: str(p.left), r: str(p.right) }));
+    if (pairs.length < 2) return;
+    let pick = null, done = new Set(), tries = 0;
+    const paint = () => {
+      const right = shuffle(pairs);
+      box.querySelector('.iui-mgrid').innerHTML = `<div>${pairs.map(p => `<button type="button" data-s="l" data-i="${p.i}">${esc(p.l)}</button>`).join('')}</div><div>${right.map(p => `<button type="button" data-s="r" data-i="${p.i}">${esc(p.r)}</button>`).join('')}</div>`;
+    };
+    box.insertAdjacentHTML('beforeend', `<div class="iui-prog">Tap a term, then its match</div><div class="iui-mgrid"></div><div class="iui-mfoot"><small></small><button type="button" class="iui-mre">Play again</button></div>`);
+    const status = () => { box.querySelector('.iui-mfoot small').textContent = done.size === pairs.length ? `All ${pairs.length} matched in ${tries} tries` : `${done.size} / ${pairs.length} matched`; };
+    box.querySelector('.iui-mgrid').addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b || b.classList.contains('done')) return;
+      if (!pick || pick.dataset.s === b.dataset.s) { pick?.classList.remove('on'); pick = b; b.classList.add('on'); return; }
+      tries++;
+      if (pick.dataset.i === b.dataset.i) { [pick, b].forEach(x => { x.classList.remove('on'); x.classList.add('done'); x.disabled = true; }); done.add(b.dataset.i); }
+      else { const a = pick; [a, b].forEach(x => x.classList.add('bad')); setTimeout(() => [a, b].forEach(x => x.classList.remove('bad', 'on')), 550); }
+      pick = null; status();
+    });
+    box.querySelector('.iui-mre').onclick = () => { done = new Set(); tries = 0; pick = null; paint(); status(); };
+    paint(); status();
+  };
+  // Put in order: move items up/down, then check.
+  W.order = function (s, box) {
+    const items = arr(s.items).map(str).filter(Boolean).slice(0, 10);
+    if (items.length < 2) return;
+    let cur = shuffle(items.map((t, i) => ({ t, i }))); if (cur.every((x, k) => x.i === k)) cur.reverse();
+    let checked = false;
+    box.insertAdjacentHTML('beforeend', `${s.prompt ? `<div class="iui-prompt">${esc(s.prompt)}</div>` : ''}<ol class="iui-olist"></ol><div class="iui-mfoot"><small></small><button type="button" class="iui-ocheck">Check order</button></div>`);
+    const list = box.querySelector('.iui-olist');
+    const paint = () => {
+      list.innerHTML = cur.map((x, k) => `<li class="${checked ? (x.i === k ? 'right' : 'wrong') : ''}"><span>${esc(x.t)}</span><button type="button" data-m="-1" data-k="${k}" aria-label="Move up" ${k === 0 ? 'disabled' : ''}>↑</button><button type="button" data-m="1" data-k="${k}" aria-label="Move down" ${k === cur.length - 1 ? 'disabled' : ''}>↓</button></li>`).join('');
+      const ok = cur.filter((x, k) => x.i === k).length;
+      box.querySelector('.iui-mfoot small').textContent = checked ? (ok === cur.length ? 'Perfect order' : `${ok} of ${cur.length} in the right place`) : 'Use the arrows to reorder';
+      box.querySelector('.iui-ocheck').textContent = checked && ok !== cur.length ? 'Show answer' : checked ? 'Shuffle again' : 'Check order';
+    };
+    list.addEventListener('click', (e) => { const b = e.target.closest('button[data-m]'); if (!b) return; const k = +b.dataset.k, j = k + +b.dataset.m; [cur[k], cur[j]] = [cur[j], cur[k]]; checked = false; paint(); });
+    box.querySelector('.iui-ocheck').onclick = (e) => {
+      const t = e.target.textContent;
+      if (t === 'Show answer') cur = items.map((t, i) => ({ t, i }));
+      else if (t === 'Shuffle again') { cur = shuffle(cur); checked = false; return paint(); }
+      checked = true; paint();
+    };
+    paint();
+  };
+  // Mind map: the topic in the middle, branches you can open.
+  W.mindmap = function (s, box) {
+    const br = arr(s.branches).filter(b => b && b.name).slice(0, 8);
+    if (!br.length) return;
+    box.insertAdjacentHTML('beforeend', `<div class="iui-mm"><div class="iui-mmc">${esc(s.center || s.title || '')}</div><div class="iui-mmb">${br.map((b, k) => `
+      <button type="button" class="iui-mmn" style="--h:${(k * 360 / br.length + 210) % 360}" aria-expanded="false"><b>${esc(b.name)}</b>${b.detail ? `<small>${esc(b.detail)}</small>` : ''}
+      ${arr(b.children).length ? `<span class="iui-mmk" hidden>${arr(b.children).map(c => `<i>${esc(str(c))}</i>`).join('')}</span>` : ''}</button>`).join('')}</div></div><small class="iui-prog">Tap a branch to open it</small>`);
+    box.querySelectorAll('.iui-mmn').forEach(n => n.onclick = () => { const k = n.querySelector('.iui-mmk'); if (!k) return; k.hidden = !k.hidden; n.setAttribute('aria-expanded', String(!k.hidden)); n.classList.toggle('open', !k.hidden); });
+  };
+  // Fill in the blanks: tap an option (or type), see the explanation.
+  W.fill = function (s, box) {
+    const items = arr(s.items).filter(x => x && x.text && x.answer).slice(0, 10);
+    if (!items.length) return;
+    let score = 0, answered = 0;
+    const norm = (v) => String(v).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+    box.insertAdjacentHTML('beforeend', `${items.map((x, k) => { const parts = str(x.text).split(/_{2,}/); const opts = arr(x.options).map(str);
+      return `<div class="iui-fl" data-k="${k}"><p>${esc(parts[0])}<span class="iui-blank">&nbsp;</span>${esc(parts.slice(1).join('____'))}</p>
+        ${opts.length ? `<div class="iui-choices">${shuffle(opts).map(o => `<button type="button" data-o="${esc(o)}">${esc(o)}</button>`).join('')}</div>` : `<form class="iui-flf"><input placeholder="Your answer"><button>Check</button></form>`}
+        <small hidden></small></div>`; }).join('')}<div class="iui-score"></div>`);
+    const answer = (el, val) => {
+      if (el.dataset.done) return; el.dataset.done = '1'; answered++;
+      const x = items[+el.dataset.k], ok = norm(val) === norm(x.answer); if (ok) score++;
+      const blank = el.querySelector('.iui-blank'); blank.textContent = str(x.answer); blank.classList.add(ok ? 'right' : 'wrong');
+      el.querySelectorAll('button[data-o]').forEach(b => { b.disabled = true; if (norm(b.dataset.o) === norm(x.answer)) b.classList.add('on'); else if (b.dataset.o === val) b.classList.add('bad'); });
+      el.querySelectorAll('.iui-flf input,.iui-flf button').forEach(i => i.disabled = true);
+      const ex = el.querySelector('small'); ex.textContent = (ok ? '✓ ' : `✗ You said “${val}”. `) + str(x.explain || ''); ex.hidden = false;
+      if (answered === items.length) box.querySelector('.iui-score').textContent = `Score: ${score} / ${items.length}`;
+    };
+    box.querySelectorAll('.iui-fl').forEach(el => {
+      el.querySelectorAll('button[data-o]').forEach(b => b.onclick = () => answer(el, b.dataset.o));
+      const f = el.querySelector('.iui-flf'); if (f) f.onsubmit = (e) => { e.preventDefault(); const v = f.querySelector('input').value.trim(); if (v) answer(el, v); };
+    });
   };
   W.carousel = W.cards;
   function img(x) {

@@ -17,6 +17,7 @@ import fsp from 'node:fs/promises';
 import { readPage, trending, hostOf } from './live.js';
 import { elevenSTT } from './eleven.js';
 import { synthesize } from './speech.js';
+import { clientResult } from './clientbridge.js';
 import { Readable } from 'node:stream';
 
 export const chatbotRouter = express.Router();
@@ -128,7 +129,7 @@ chatbotRouter.post('/threads/:id/messages', aiAuth, quota, async (req, res) => {
   try {
     await runTurn(turn, {
       user, thread: { id: t.id, title: t.title }, userMessageId, text, attachments: full, page, prefs: store.prefs(req.user.id), voice: b.voice === true,
-      client: { tz: String(c.tz || '').slice(0, 60), country: /^[A-Z]{2}$/.test(c.country) ? c.country : 'IN', inCairn: !!c.inCairn },
+      client: { tz: String(c.tz || '').slice(0, 60), country: /^[A-Z]{2}$/.test(c.country) ? c.country : 'IN', inCairn: !!c.inCairn, browser: c.browser === true },
     });
   } catch (e) {
     console.warn('[chat] turn crashed:', String(e?.message || e).slice(0, 200));
@@ -170,6 +171,11 @@ chatbotRouter.post('/upload', aiAuth, rateLimit({ windowMs: 60_000, limit: 30, s
     console.warn('[chat] upload failed:', String(e.message).slice(0, 160));
     res.status(e.status === 413 ? 413 : 422).json({ error: e.status === 413 ? e.message : "Couldn't read this file" });
   } finally { fsp.unlink(f.path).catch(() => {}); }
+});
+
+// The Cairn browser's answer to a search/browse request it ran on the user's phone during an answer.
+chatbotRouter.post('/client/:id', aiAuth, rateLimit({ windowMs: 60_000, limit: 240, standardHeaders: true, legacyHeaders: false }), (req, res) => {
+  res.status(clientResult(req.user.id, req.params.id, req.body) ? 204 : 404).end();
 });
 
 // Cairn Live: one spoken turn (a short WAV/M4A clip) to text. Quiet or noisy clips come back as ''.

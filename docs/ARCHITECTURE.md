@@ -59,3 +59,7 @@ Cairn is one product made of four parts that share a single backend, Cairn Cloud
 ## CI and releases
 
 `.github/workflows/build.yml` runs server tests and smoke tests, desktop unit tests and installers on Windows, macOS and Linux, and Android unit tests plus APKs. On a `v*` tag a final `release` job downloads every build and attaches them to the GitHub release in one step, after checking that each platform's files are present.
+
+## Cairn Chat × Cairn browser bridge
+
+When Cairn Chat sends `client.browser: true` (the Cairn browser with the same signing key is installed and exposes the `app.cairn.browser.web` provider), the server's `web_search` and `browse` tools first ask the phone. The answer stream carries a `{t:"client", id, tool, args, until}` event; Cairn Chat calls the browser's `WebBridgeProvider` (signature-checked) which runs Cairn Search or a background WebView, and posts the result to `POST /api/chatbot/client/:id`. If the phone doesn't answer in time (14 s search, 25 s browse) or fails twice, the server does the work itself. Only public http(s) sites are opened on the phone.

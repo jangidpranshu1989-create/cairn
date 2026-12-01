@@ -6,7 +6,7 @@
 
 **Just say it. Cairn gets it done.** Ask in English, Hindi, Hinglish or any language. Cairn browses, compares prices across trusted stores, fills your cart and stops at payment so you approve it with your fingerprint.
 
-[![Download Android APK](https://img.shields.io/badge/Download%20Android%20APK-v3.9.5%20·%2010%20MB-D9C3A0?style=for-the-badge&logo=android&logoColor=161618&labelColor=EEEDEA)](https://github.com/jangidpranshu1989-create/cairn/releases/latest/download/Cairn-Android.apk)
+[![Download Android APK](https://img.shields.io/badge/Download%20Android%20APK-v3.9.6%20·%2010%20MB-D9C3A0?style=for-the-badge&logo=android&logoColor=161618&labelColor=EEEDEA)](https://github.com/jangidpranshu1989-create/cairn/releases/latest/download/Cairn-Android.apk)
 [![Download Cairn Chat APK](https://img.shields.io/badge/Download%20Cairn%20Chat%20APK-v1.7.0-D9C3A0?style=for-the-badge&logo=android&logoColor=161618&labelColor=EEEDEA)](https://github.com/jangidpranshu1989-create/cairn/releases/latest/download/Cairn-Chat-Android.apk)
 [![Download Desktop](https://img.shields.io/badge/Download%20Desktop-Windows%20·%20macOS%20·%20Linux-EEEDEA?style=for-the-badge&logo=googlechrome&logoColor=161618&labelColor=D9C3A0)](https://jangidpranshu1989-create.github.io/cairn/download.html#desktop)
 
@@ -22,6 +22,7 @@ Full 30-second demos (1080x1920): [Home and answers](https://github.com/jangidpr
 
 Full history: [CHANGELOG.md](CHANGELOG.md).
 
+- **Cairn Chat 1.8.0 (3.9.6)** — Cairn Chat and the Cairn browser now work as one: with both installed, web searches and live browsing run through the Cairn browser on your phone (your network and region, real JavaScript sites). Five new interactive styles: formula sheets with try-it sliders, match the pairs, put in order, mind maps and fill in the blanks; "explain/samjhao" answers mix short text with hands-on widgets. Asked for a PDF or file? Cairn makes it right away instead of promising it, and never shows fake "[Searching…]" text.
 - **Cairn Chat 1.7.0 (3.9.5)** — Cairn can now browse any site live: give it a link and it opens the page, clicks through, searches the site and shows a Gemini-style live preview of what it is looking at. Flashcards for any topic A to Z (flip, swipe to grade, hints, examples, pronunciation, score). Calculators understand trig, and widget JSON never shows as raw text. Voice is more reliable with a free fallback, natural Hinglish pronunciation and word-by-word live captions.
 - **Cairn Chat 1.6.0 (3.9.4)** — answers no longer vanish or look frozen mid-reply: streams resume exactly where they left off after a dropped connection, and a slow finish keeps the connection alive. A Gemini-style live thinking panel shows each step, the elapsed time and the sites being read, then folds into "Thought for 8s". Bolder Inter type, a warmer home screen with fun starters (just talk, play a game), thumbs up/down on answers, redesigned premium widgets, and a chattier, less scripted Cairn.
 - **Cairn Chat 1.5.1 (3.9.3)** — photo answers start much faster, Hinglish chats stay in Hinglish instead of slipping into English, and you can play tic-tac-toe right inside the chat. Cairn is also more playful: riddles, 20 questions, antakshari and quick quizzes.

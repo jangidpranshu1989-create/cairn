@@ -22,6 +22,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -221,6 +224,11 @@ object Expr {
                     "round" -> if (args.size > 1) (a * 10.0.pow(args[1])).let { Math.round(it) / 10.0.pow(args[1]) } else Math.round(a).toDouble()
                     "floor" -> kotlin.math.floor(a); "ceil" -> kotlin.math.ceil(a); "abs" -> abs(a); "sqrt" -> kotlin.math.sqrt(a)
                     "pow" -> a.pow(args.getOrElse(1) { 1.0 }); "log", "log10" -> kotlin.math.log10(a); "ln" -> kotlin.math.ln(a); "exp" -> kotlin.math.exp(a)
+                    "sin" -> kotlin.math.sin(a); "cos" -> kotlin.math.cos(a); "tan" -> kotlin.math.tan(a)
+                    "asin" -> kotlin.math.asin(a); "acos" -> kotlin.math.acos(a); "atan" -> kotlin.math.atan(a); "atan2" -> kotlin.math.atan2(a, args.getOrElse(1) { 1.0 })
+                    "sind" -> kotlin.math.sin(Math.toRadians(a)); "cosd" -> kotlin.math.cos(Math.toRadians(a)); "tand" -> kotlin.math.tan(Math.toRadians(a))
+                    "asind" -> Math.toDegrees(kotlin.math.asin(a)); "acosd" -> Math.toDegrees(kotlin.math.acos(a)); "atand" -> Math.toDegrees(kotlin.math.atan(a))
+                    "rad" -> Math.toRadians(a); "deg" -> Math.toDegrees(a); "cbrt" -> kotlin.math.cbrt(a); "hypot" -> kotlin.math.hypot(a, args.getOrElse(1) { 0.0 }); "sign" -> kotlin.math.sign(a)
                     else -> error("Unknown function $name")
                 }
             }
@@ -647,24 +655,147 @@ private fun UiTable(spec: JSONObject) {
 
 @Composable private fun HorizontalDividerLine() = Box(Modifier.width(2000.dp).height(1.dp).background(C.line))
 
+/** One flashcard: front/back plus the optional hint, example and pronunciation the model can add. */
+internal data class Flash(val front: String, val back: String, val hint: String, val example: String, val say: String, val lang: String)
+
+internal fun flashCards(spec: JSONObject): List<Flash> = spec.optJSONArray("cards").objects().mapNotNull { c ->
+    val f = c.optString("front").ifBlank { c.optString("q").ifBlank { c.optString("term").ifBlank { c.optString("question") } } }
+    val b = c.optString("back").ifBlank { c.optString("a").ifBlank { c.optString("definition").ifBlank { c.optString("answer") } } }
+    if (f.isBlank() && b.isBlank()) null else Flash(f, b, c.optString("hint"), c.optString("example"), c.optString("say").ifBlank { c.optString("pronunciation") }, c.optString("lang").ifBlank { spec.optString("lang") })
+}
+
+/**
+ * Flashcards like a study app: tap to flip (3D), swipe right = know it, left = again (or use the buttons), a hint
+ * before you flip, an example and pronunciation on the back, a speaker that reads the side you are looking at, a
+ * progress bar, shuffle, and a score at the end with "review the ones I missed".
+ */
 @Composable
 private fun UiFlashcards(spec: JSONObject) {
-    val cards = remember(spec) { spec.optJSONArray("cards").objects().filter { it.optString("front").isNotBlank() || it.optString("q").isNotBlank() } }
-    if (cards.isEmpty()) return
-    var i by remember(spec) { mutableIntStateOf(0) }; var back by remember(spec) { mutableStateOf(false) }
-    val rot by animateFloatAsState(if (back) 180f else 0f, tween(450), label = "flip")
-    val c = cards[i.coerceIn(0, cards.lastIndex)]
-    Box(Modifier.fillMaxWidth().height(170.dp).graphicsLayer { rotationY = rot; cameraDistance = 12f * density }
-        .clip(RoundedCornerShape(16.dp)).background(if (rot > 90f) C.agentSoft else C.surface2).clickable { back = !back }.padding(18.dp), contentAlignment = Alignment.Center) {
-        Text(if (rot > 90f) c.optString("back").ifBlank { c.optString("a") } else c.optString("front").ifBlank { c.optString("q") },
-            color = C.text, fontSize = 16.sp, fontWeight = if (rot > 90f) FontWeight.Normal else FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.graphicsLayer { rotationY = if (rot > 90f) 180f else 0f })
+    val all = remember(spec) { flashCards(spec) }
+    if (all.isEmpty()) return
+    var deck by remember(spec) { mutableStateOf(all.indices.toList()) }
+    var pos by remember(spec) { mutableIntStateOf(0) }
+    var back by remember(spec) { mutableStateOf(false) }
+    var hint by remember(spec) { mutableStateOf(false) }
+    val known = remember(spec) { mutableStateListOf<Int>() }
+    val again = remember(spec) { mutableStateListOf<Int>() }
+    val scope = rememberCoroutineScope()
+    val dx = remember(spec) { androidx.compose.animation.core.Animatable(0f) }
+    val rot by animateFloatAsState(if (back) 180f else 0f, tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "flip")
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val done = pos >= deck.size
+
+    fun grade(ok: Boolean) {
+        if (done) return
+        val id = deck[pos]
+        known.remove(id); again.remove(id)
+        if (ok) known += id else again += id
+        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+        Speaker.stop()
+        scope.launch {
+            dx.animateTo(if (ok) 900f else -900f, tween(200))
+            back = false; hint = false; pos++
+            dx.snapTo(0f)
+        }
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("‹ Prev", color = if (i > 0) C.agent else C.faint, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = i > 0) { i--; back = false }.padding(8.dp))
-        Text("${i + 1} / ${cards.size}  ·  tap to flip", color = C.muted, fontSize = 12.sp, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        Text("Next ›", color = if (i < cards.lastIndex) C.agent else C.faint, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = i < cards.lastIndex) { i++; back = false }.padding(8.dp))
+
+    // Progress
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (done) "Deck complete" else "Card ${pos + 1} of ${deck.size}", color = C.muted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text("✓ ${known.size}", color = C.ok, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(10.dp))
+            Text("↺ ${again.size}", color = C.warn, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+        }
+        Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(50)).background(C.surface3)) {
+            val f by animateFloatAsState((pos.toFloat() / deck.size).coerceIn(0f, 1f), tween(300), label = "p")
+            Box(Modifier.fillMaxWidth(f).fillMaxHeight().clip(RoundedCornerShape(50)).background(C.agent))
+        }
     }
+
+    if (done) {
+        val score = known.count { it in deck }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.surface2).padding(vertical = 22.dp, horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(92.dp), contentAlignment = Alignment.Center) {
+                val pct = score.toFloat() / deck.size
+                val track = C.surface3; val ring = if (pct >= .8f) C.ok else if (pct >= .5f) C.agent else C.warn
+                Canvas(Modifier.fillMaxSize()) {
+                    drawArc(track, 0f, 360f, false, style = Stroke(9.dp.toPx(), cap = StrokeCap.Round))
+                    drawArc(ring, -90f, 360f * pct, false, style = Stroke(9.dp.toPx(), cap = StrokeCap.Round))
+                }
+                Text("$score/${deck.size}", color = C.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(when { score == deck.size -> "Perfect. You know this deck."; score * 2 >= deck.size -> "Nice. A few more rounds and it sticks."; else -> "Good start. Let's go over the tricky ones." },
+                color = C.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val missed = deck.filter { it !in known }
+                if (missed.isNotEmpty()) Pill("Review ${missed.size} missed", primary = true) { deck = missed; pos = 0; again.clear(); back = false }
+                Pill("Restart") { deck = all.indices.toList(); pos = 0; known.clear(); again.clear(); back = false }
+            }
+        }
+        return
+    }
+
+    val c = all[deck[pos]]
+    val showBack = rot > 90f
+    val shape = RoundedCornerShape(20.dp)
+    Box(Modifier.fillMaxWidth().heightIn(min = 200.dp)
+        .graphicsLayer { translationX = dx.value; rotationZ = dx.value / 60f; alpha = 1f - (kotlin.math.abs(dx.value) / 1400f) }
+        .pointerInput(spec, pos) {
+            detectHorizontalDragGestures(
+                onDragEnd = { val v = dx.value; if (v > 220f) grade(true) else if (v < -220f) grade(false) else scope.launch { dx.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = .7f)) } },
+                onDragCancel = { scope.launch { dx.animateTo(0f) } },
+            ) { ch, d -> ch.consume(); scope.launch { dx.snapTo(dx.value + d) } }
+        }) {
+        Box(Modifier.matchParentSize().graphicsLayer { rotationY = rot; cameraDistance = 14f * density }
+            .clip(shape).background(if (showBack) C.agentSoft else C.surface2).border(1.dp, if (showBack) C.agent.copy(alpha = .35f) else C.line2, shape))
+        Column(Modifier.fillMaxWidth().heightIn(min = 200.dp).clip(shape).clickable { back = !back; Speaker.stop() }.padding(horizontal = 18.dp, vertical = 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (showBack) "ANSWER" else "QUESTION", color = if (showBack) C.agent else C.faint, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, modifier = Modifier.weight(1f))
+                val speakText = if (showBack) listOf(c.back, c.example).filter { it.isNotBlank() }.joinToString(". ") else c.front
+                val sid = "flash-${spec.hashCode()}-${deck[pos]}-$showBack"
+                Box(Modifier.size(32.dp).clip(CircleShape).background(if (Speaker.speakingId == sid) C.agent else C.surface3).clickable { Speaker.toggle(sid, speakText, c.lang.ifBlank { null }) }, contentAlignment = Alignment.Center) {
+                    Icon(Ic.Volume, "Read aloud", Modifier.size(16.dp), tint = if (Speaker.speakingId == sid) Color.White else C.text)
+                }
+            }
+            Spacer(Modifier.weight(1f, fill = false).heightIn(min = 10.dp))
+            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(if (showBack) c.back else c.front, color = C.text, fontSize = if ((if (showBack) c.back else c.front).length > 80) 16.sp else 20.sp,
+                    lineHeight = 27.sp, fontWeight = if (showBack) FontWeight.SemiBold else FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                if (!showBack && c.say.isNotBlank()) Text("/ ${c.say} /", color = C.muted, fontSize = 13.5.sp, modifier = Modifier.padding(top = 6.dp))
+                if (showBack && c.example.isNotBlank()) Text(c.example, color = C.muted, fontSize = 13.5.sp, lineHeight = 19.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.padding(top = 10.dp).clip(RoundedCornerShape(12.dp)).background(C.surface).padding(horizontal = 12.dp, vertical = 8.dp))
+                if (!showBack && hint && c.hint.isNotBlank()) Text("Hint: ${c.hint}", color = C.agent, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 10.dp))
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (!showBack && c.hint.isNotBlank() && !hint) Text("Show hint", color = C.agent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { hint = true }.padding(vertical = 4.dp, horizontal = 2.dp))
+                Spacer(Modifier.weight(1f))
+                Text(if (showBack) "Tap to see the question" else "Tap to flip", color = C.faint, fontSize = 11.5.sp)
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        GradeButton("Again", C.warn, Modifier.weight(1f)) { grade(false) }
+        GradeButton("Know it", C.ok, Modifier.weight(1f)) { grade(true) }
+        Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(C.surface2).clickable {
+            deck = deck.take(pos) + deck.drop(pos).shuffled(); back = false; hint = false
+        }, contentAlignment = Alignment.Center) { Icon(Ic.Refresh, "Shuffle", Modifier.size(17.dp), tint = C.muted) }
+    }
+}
+
+@Composable
+private fun GradeButton(label: String, tint: Color, modifier: Modifier, onClick: () -> Unit) {
+    Box(modifier.height(42.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = .14f)).border(1.dp, tint.copy(alpha = .35f), RoundedCornerShape(12.dp)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center) { Text(label, color = tint, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+}
+
+@Composable
+private fun Pill(label: String, primary: Boolean = false, onClick: () -> Unit) {
+    Text(label, color = if (primary) C.accentInk else C.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (primary) C.accent else C.surface3).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 9.dp))
 }
 
 @OptIn(ExperimentalLayoutApi::class)

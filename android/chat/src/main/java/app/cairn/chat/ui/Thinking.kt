@@ -186,3 +186,73 @@ fun Favicon(url: String, size: androidx.compose.ui.unit.Dp) {
     else NetImage("https://www.google.com/s2/favicons?domain=$host&sz=64", Modifier.size(size).clip(CircleShape).background(C.surface2),
         placeholder = fallback, failed = fallback)
 }
+
+
+/**
+ * Gemini-style "Cairn is on the page" card: a live screenshot of the latest page it opened or clicked,
+ * with the site, title and what it just did ("Clicked “Pricing”"). Earlier pages sit as small chips.
+ */
+@Composable
+fun BrowsePreview(m: Msg, open: (String) -> Unit) {
+    val pages = m.pages.toList()
+    val cur = pages.lastOrNull() ?: return
+    val live = m.streaming && m.content.isBlank()
+    val shape = RoundedCornerShape(20.dp)
+    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(shape).background(C.surface).border(1.dp, C.line, shape).clickable { open(cur.url) }) {
+        Box(Modifier.fillMaxWidth().height(186.dp).background(C.surface3)) {
+            if (cur.shot.isNotBlank()) androidx.compose.runtime.key(cur.shot) {
+                NetImage(app.cairn.chat.data.Api.abs(cur.shot), Modifier.matchParentSize(), scale = androidx.compose.ui.layout.ContentScale.Crop,
+                    alignment = Alignment.TopCenter, placeholder = { ShimmerBox() }, failed = { PageFallback(cur) })
+            } else PageFallback(cur)
+            // Soft fade so the caption reads on any page.
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(56.dp).background(Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color.Transparent, C.surface))))
+            Row(Modifier.align(Alignment.TopStart).padding(10.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .62f)).padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                if (live) {
+                    val a = rememberInfiniteTransition(label = "dot").animateFloat(.35f, 1f, infiniteRepeatable(tween(650), RepeatMode.Reverse), label = "d").value
+                    Box(Modifier.size(7.dp).graphicsLayer { alpha = a }.clip(CircleShape).background(androidx.compose.ui.graphics.Color(0xFF4ADE80)))
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(if (live) "Live" else "Visited", color = androidx.compose.ui.graphics.Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Favicon(cur.url, 18.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(cur.title.ifBlank { siteName(cur.url) }, color = C.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(actionLine(cur), color = C.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Ic.OpenInNew, "Open page", Modifier.size(16.dp), tint = C.faint)
+        }
+        if (pages.size > 1) LazyRow(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(pages.dropLast(1).asReversed()) { p ->
+                Row(Modifier.clip(CircleShape).background(C.surface2).clickable { open(p.url) }.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Favicon(p.url, 12.dp); Spacer(Modifier.width(6.dp))
+                    Text(p.title.ifBlank { siteName(p.url) }.take(28), color = C.muted, fontSize = 11.sp, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+private fun actionLine(p: app.cairn.chat.data.PageView): String {
+    val host = siteName(p.url)
+    return when (p.action) {
+        "click" -> if (p.target.isNotBlank()) "Clicked “${p.target}” · $host" else "Followed a link · $host"
+        "search" -> if (p.target.isNotBlank()) "Searched “${p.target}” · $host" else "Searched · $host"
+        "back" -> "Went back · $host"
+        else -> "Opened $host"
+    }
+}
+
+@Composable
+private fun PageFallback(p: app.cairn.chat.data.PageView) {
+    Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(C.surface2, C.surface3))), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Favicon(p.url, 34.dp)
+            Spacer(Modifier.height(8.dp))
+            Text(siteName(p.url), color = C.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}

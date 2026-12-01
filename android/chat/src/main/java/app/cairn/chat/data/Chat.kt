@@ -34,6 +34,10 @@ fun fileRef(o: JSONObject) = FileRef(o.optString("id"), o.optString("name"), o.o
 fun img(o: JSONObject) = Img(o.optString("id"), o.optString("src"), o.optBoolean("external"), o.optString("prompt"), o.optInt("width", 1024).coerceAtLeast(1), o.optInt("height", 1024).coerceAtLeast(1),
     o.optString("credit"), o.optString("link"), o.optString("license"), o.optBoolean("found"))
 
+/** A page Cairn opened or clicked through while browsing (shown as a live preview card). */
+data class PageView(val url: String, val title: String, val shot: String, val action: String, val target: String)
+fun pageView(o: JSONObject) = PageView(o.optString("url"), o.optString("title"), o.optString("shot"), o.optString("action", "open"), o.optString("target"))
+
 class Msg(id: String?, val role: String, content: String = "") {
     var id by mutableStateOf(id)
     var content by mutableStateOf(content)
@@ -45,6 +49,7 @@ class Msg(id: String?, val role: String, content: String = "") {
     val files = mutableStateListOf<FileRef>()
     val images = mutableStateListOf<Img>()
     val steps = mutableStateListOf<Step>()
+    val pages = mutableStateListOf<PageView>()
     val suggestions = mutableStateListOf<String>()
     /** Facts Cairn saved to memory during this answer (shown as a small chip). */
     val memories = mutableStateListOf<String>()
@@ -75,6 +80,7 @@ class Msg(id: String?, val role: String, content: String = "") {
             meta.optJSONArray("images").objs().forEach { m.images += img(it) }
             meta.optJSONArray("suggestions")?.let { a -> for (i in 0 until a.length()) a.optString(i).takeIf { it.isNotBlank() }?.let { m.suggestions += it } }
             m.voice = meta.optBoolean("voice")
+            meta.optJSONArray("pages").objs().forEach { if (it.optString("url").isNotBlank()) m.pages += pageView(it) }
             meta.optJSONArray("steps").objs().forEachIndexed { i, s -> m.steps += Step("s$i", s.optString("label"), "done") }
             m.attachments = meta.optJSONArray("attachments").objs().map { Attach(it.optString("kind"), it.optString("name"), it.optString("id").ifBlank { null }, it.optString("mime").ifBlank { null },
                 text = it.optString("text").ifBlank { null }, fileKind = it.optString("fileKind").ifBlank { if (it.optString("kind") == "image") "image" else "file" }, size = it.optLong("size", -1), duration = it.optInt("duration")) }
@@ -324,6 +330,7 @@ object Chat {
                 if (s == null) a.steps += Step(id, ev.optString("label").ifBlank { ev.optString("name") }, ev.optString("state", "run"))
                 else { s.state = ev.optString("state"); ev.optString("error").ifBlank { null }?.let { s.error = it } }
             }
+            "page" -> ev.optJSONObject("page")?.let { p -> if (p.optString("url").isNotBlank()) a.pages += pageView(p) }
             "sources" -> ev.optJSONArray("items").objs().forEach { o -> val s = src(o); if (a.sources.none { it.url == s.url }) a.sources += s }
             "card" -> ev.optJSONObject("card")?.let { a.cards += it }
             "artifact" -> ev.optJSONObject("artifact")?.let { val x = art(it); a.arts.removeAll { o -> o.id == x.id }; a.arts += x; openArt = x }

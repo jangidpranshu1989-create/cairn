@@ -1,5 +1,7 @@
 package app.cairn.chat.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import app.cairn.chat.ChatApp
@@ -31,24 +33,39 @@ object NaturalVoice {
     private var failures = 0
     private var file = 0
 
-    /** The server has ElevenLabs set up (and it hasn't failed repeatedly in this session). */
-    val enabled: Boolean get() = Chat.status?.optString("tts") == "elevenlabs" && failures < 3
+    private var failedAt = 0L
+
+    /** Cloud voice is on (ElevenLabs or Google through Cairn Cloud). After 3 failures in a row it rests for a minute,
+     *  using the phone's voice meanwhile, then tries again — one bad minute never turns it off for the whole session. */
+    val enabled: Boolean get() {
+        if (failures >= 3 && System.currentTimeMillis() - failedAt > 60_000) failures = 0
+        val tts = Chat.status?.optString("tts")
+        return (tts == null || tts.isNotBlank()) && failures < 3
+    }
+
+    /** Word-by-word captions: the sentence being spoken right now and how far into it the voice is (0..1). */
+    var nowText by androidx.compose.runtime.mutableStateOf("")
+    var progress by androidx.compose.runtime.mutableFloatStateOf(0f)
 
     /** Queues [text]. [onStart] runs when its audio starts, [onDone] when it finishes, [onFail] if it couldn't be spoken. */
-    fun enqueue(text: String, onStart: () -> Unit = {}, onDone: () -> Unit = {}, onFail: () -> Unit = {}) {
+    fun enqueue(text: String, onStart: () -> Unit = {}, onDone: () -> Unit = {}, onFail: () -> Unit = {}, lang: String? = null) {
         val my = gen
-        val fetch: Deferred<ByteArray?> = scope.async(Dispatchers.IO) { runCatching { Api.tts(text) }.getOrNull() }
+        // One quick retry before giving up on a sentence: most failures are a single dropped request.
+        val fetch: Deferred<ByteArray?> = scope.async(Dispatchers.IO) {
+            runCatching { Api.tts(text, lang) }.getOrNull() ?: run { kotlinx.coroutines.delay(350); runCatching { Api.tts(text, lang) }.getOrNull() }
+        }
         val prev = tail
         val job = scope.launch {
             prev?.join()
             if (my != gen) return@launch
             val bytes = fetch.await()
             if (my != gen) return@launch
-            if (bytes == null) { failures++; onFail(); return@launch }
+            if (bytes == null) { failures++; failedAt = System.currentTimeMillis(); onFail(); return@launch }
             failures = 0
             onStart()
+            nowText = text; progress = 0f
             play(bytes)
-            if (my == gen) onDone()
+            if (my == gen) { progress = 1f; onDone() }
         }
         pending += fetch; pending += job
         tail = job
@@ -59,6 +76,7 @@ object NaturalVoice {
         gen++
         pending.forEach { it.cancel() }; pending.clear(); tail = null
         runCatching { player?.stop() }; runCatching { player?.release() }; player = null
+        nowText = ""; progress = 0f
     }
 
     val speaking: Boolean get() = player != null
@@ -76,7 +94,11 @@ object NaturalVoice {
                 mp.setDataSource(f.absolutePath)
                 mp.setOnCompletionListener { finish() }
                 mp.setOnErrorListener { _, _, _ -> finish(); true }
-                mp.setOnPreparedListener { it.start() }
+                mp.setOnPreparedListener {
+                    it.start()
+                    // Drive the captions from the real playback position.
+                    scope.launch { while (player === mp) { runCatching { if (mp.duration > 0) progress = (mp.currentPosition.toFloat() / mp.duration).coerceIn(0f, 1f) }; kotlinx.coroutines.delay(60) } }
+                }
                 mp.prepareAsync()
             }.onFailure { finish() }
             cont.invokeOnCancellation { scope.launch { if (player === mp) player = null; runCatching { mp.stop() }; runCatching { mp.release() } } }

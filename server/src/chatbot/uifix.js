@@ -6,7 +6,11 @@ export function evalExpr(src, vars) {
   const s = String(src || '').replace(/\*\*/g, '^').replace(/×/g, '*').replace(/÷/g, '/'); let i = 0;
   const ws = () => { while (i < s.length && /\s/.test(s[i])) i++; };
   const eat = (c) => { ws(); if (s[i] === c) { i++; return true; } return false; };
+  const D = Math.PI / 180;
   const FN = { min: Math.min, max: Math.max, floor: Math.floor, ceil: Math.ceil, abs: Math.abs, sqrt: Math.sqrt, pow: Math.pow, log: Math.log10, log10: Math.log10, ln: Math.log, exp: Math.exp,
+    sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, atan2: Math.atan2,
+    sind: (a) => Math.sin(a * D), cosd: (a) => Math.cos(a * D), tand: (a) => Math.tan(a * D), asind: (a) => Math.asin(a) / D, acosd: (a) => Math.acos(a) / D, atand: (a) => Math.atan(a) / D,
+    rad: (a) => a * D, deg: (a) => a / D, cbrt: Math.cbrt, hypot: Math.hypot, sign: Math.sign,
     round: (a, d) => d ? Math.round(a * 10 ** d) / 10 ** d : Math.round(a) };
   const expr = () => { let v = term(); for (;;) { if (eat('+')) v += term(); else if (eat('-')) v -= term(); else return v; } };
   const term = () => { let v = unary(); for (;;) { if (eat('*')) v *= unary(); else if (eat('/')) v /= unary(); else if (eat('%')) v %= unary(); else return v; } };
@@ -106,8 +110,40 @@ export function normalizeSpec(spec) {
   if (raw === 'game') return GAME_ALIAS.test(String(spec.game || 'tictactoe').toLowerCase().replace(/[^a-z]/g, '')) ? { ...spec, game: 'tictactoe' } : null;
   return UI_TYPES.has(raw) ? (raw === spec.type ? spec : { ...spec, type: raw }) : null;
 }
-export function normalizeUi(answer) {
+/** End index (exclusive) of the JSON object starting at s[i] === '{', string-aware; -1 when it never closes. */
+function objectEnd(s, i) {
+  let depth = 0, str = false, esc = false;
+  for (let k = i; k < s.length; k++) {
+    const c = s[k];
+    if (str) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') str = false; continue; }
+    if (c === '"') str = true; else if (c === '{') depth++; else if (c === '}' && --depth === 0) return k + 1;
+  }
+  return -1;
+}
+/** A widget written as bare JSON in the prose (no fence) becomes a proper ```ui block. Code blocks are left alone. */
+export function fenceBareUi(answer) {
   const text = String(answer || '');
+  if (!/(^|\n)[ \t]*\{\s*"type"\s*:/.test(text)) return text;
+  return text.split(/(```[\s\S]*?(?:```|$))/g).map((part, k) => {
+    if (k % 2) return part;
+    let out = '', i = 0;
+    for (;;) {
+      const m = /(^|\n)([ \t]*)\{\s*"type"\s*:/g; m.lastIndex = i;
+      const hit = m.exec(part); if (!hit) { out += part.slice(i); break; }
+      const start = hit.index + hit[1].length + hit[2].length;
+      const end = objectEnd(part, start);
+      if (end < 0) { out += part.slice(i); break; }
+      let spec = null; try { spec = normalizeSpec(JSON.parse(part.slice(start, end))); } catch {}
+      if (!spec) { out += part.slice(i, end); i = end; continue; }
+      const before = part.slice(i, hit.index + hit[1].length);
+      out += before + (before && !before.endsWith('\n') ? '\n' : '') + '```ui\n' + JSON.stringify(spec) + '\n```' + (part[end] && part[end] !== '\n' ? '\n' : '');
+      i = end;
+    }
+    return out;
+  }).join('');
+}
+export function normalizeUi(answer) {
+  const text = fenceBareUi(String(answer || ''));
   return text.replace(/```(ui|intelligent-ui|json|JSON|)[ \t]*\n(\s*\{[\s\S]*?\}\s*)\n[ \t]*```/g, (all, lang, body) => {
     let spec; try { spec = JSON.parse(body); } catch { return all; }
     const n = normalizeSpec(spec);

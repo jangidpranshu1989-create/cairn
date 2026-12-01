@@ -38,7 +38,11 @@
     const ws = () => { while (i < s.length && /\s/.test(s[i])) i++; };
     const eat = (c) => { ws(); if (s[i] === c) { i++; return true; } return false; };
     const FN = { min: Math.min, max: Math.max, floor: Math.floor, ceil: Math.ceil, abs: Math.abs, sqrt: Math.sqrt, pow: Math.pow, log: Math.log10, log10: Math.log10, ln: Math.log, exp: Math.exp,
-      round: (a, d) => d ? Math.round(a * 10 ** d) / 10 ** d : Math.round(a) };
+      round: (a, d) => d ? Math.round(a * 10 ** d) / 10 ** d : Math.round(a),
+      sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, atan2: Math.atan2, cbrt: Math.cbrt, hypot: Math.hypot, sign: Math.sign,
+      sind: (a) => Math.sin(a * Math.PI / 180), cosd: (a) => Math.cos(a * Math.PI / 180), tand: (a) => Math.tan(a * Math.PI / 180),
+      asind: (a) => Math.asin(a) / (Math.PI / 180), acosd: (a) => Math.acos(a) / (Math.PI / 180), atand: (a) => Math.atan(a) / (Math.PI / 180),
+      rad: (a) => a * Math.PI / 180, deg: (a) => a / (Math.PI / 180) };
     function expr() { let v = term(); for (;;) { if (eat('+')) v += term(); else if (eat('-')) v -= term(); else return v; } }
     function term() { let v = unary(); for (;;) { if (eat('*')) v *= unary(); else if (eat('/')) v /= unary(); else if (eat('%')) v %= unary(); else return v; } }
     function unary() { return eat('-') ? -unary() : eat('+') ? unary() : power(); }
@@ -169,13 +173,48 @@
       paint();
     },
     flashcards(s, box) {
-      const cards = arr(s.cards).filter(c => c && (c.front || c.q)); let i = 0;
-      if (!cards.length) return;
-      box.insertAdjacentHTML('beforeend', `<div class="iui-flash" tabindex="0" role="button" aria-label="Flip card"><div class="iui-face front"></div><div class="iui-face back"></div></div><div class="iui-fnav"><button type="button" data-d="-1" aria-label="Previous">‹</button><small></small><button type="button" data-d="1" aria-label="Next">›</button></div>`);
-      const f = box.querySelector('.iui-flash');
-      const paint = () => { f.classList.remove('flip'); f.querySelector('.front').textContent = str(cards[i].front || cards[i].q); f.querySelector('.back').textContent = str(cards[i].back || cards[i].a); box.querySelector('.iui-fnav small').textContent = `${i + 1} / ${cards.length} · tap to flip`; };
-      f.onclick = () => f.classList.toggle('flip'); f.onkeydown = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); f.classList.toggle('flip'); } };
-      box.querySelectorAll('.iui-fnav button').forEach(b => b.onclick = () => { i = (i + +b.dataset.d + cards.length) % cards.length; paint(); });
+      // Study mode: flip, grade yourself (Know it / Again), hints, examples, pronunciation, shuffle, and a score at the end.
+      const all = arr(s.cards).filter(c => c && (c.front || c.q)).map(c => ({ front: str(c.front || c.q), back: str(c.back || c.a), hint: str(c.hint || ''), example: str(c.example || ''), say: str(c.say || ''), lang: str(c.lang || s.lang || '') }));
+      if (!all.length) return;
+      let deck = all.slice(), i = 0, known = new Set(), again = new Set();
+      box.insertAdjacentHTML('beforeend', `<div class="iui-fbar"><i></i></div><div class="iui-fstat"><span class="ok">✓ <b>0</b></span><small></small><span class="no">↺ <b>0</b></span></div>
+        <div class="iui-flash" tabindex="0" role="button" aria-label="Flip card"><div class="iui-face front"></div><div class="iui-face back"></div></div>
+        <div class="iui-fhint"></div>
+        <div class="iui-fnav"><button type="button" data-a="prev" aria-label="Previous">‹</button><button type="button" class="again" data-a="again">Again</button><button type="button" class="know" data-a="know">Know it</button><button type="button" data-a="next" aria-label="Next">›</button></div>
+        <div class="iui-ftools"><button type="button" data-a="shuffle">Shuffle</button><button type="button" data-a="hint">Hint</button><button type="button" data-a="say">Listen</button></div>
+        <div class="iui-fdone" hidden></div>`);
+      const f = box.querySelector('.iui-flash'), done = box.querySelector('.iui-fdone'), hintEl = box.querySelector('.iui-fhint');
+      const speak = (c) => { try { const u = new SpeechSynthesisUtterance(c.front); if (c.lang) u.lang = c.lang; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch {} };
+      const paint = () => {
+        const c = deck[i]; f.classList.remove('flip'); hintEl.textContent = ''; hintEl.hidden = true;
+        f.querySelector('.front').innerHTML = `<div><b>${esc(c.front)}</b>${c.say ? `<em>/${esc(c.say)}/</em>` : ''}</div>`;
+        f.querySelector('.back').innerHTML = `<div><span>${esc(c.back)}</span>${c.example ? `<small>“${esc(c.example)}”</small>` : ''}</div>`;
+        box.querySelector('.iui-fstat small').textContent = `${i + 1} / ${deck.length} · tap to flip`;
+        box.querySelector('.iui-fstat .ok b').textContent = known.size; box.querySelector('.iui-fstat .no b').textContent = again.size;
+        box.querySelector('.iui-fbar i').style.width = `${(known.size + again.size) / all.length * 100}%`;
+        box.querySelector('[data-a=hint]').hidden = !c.hint; box.querySelector('[data-a=say]').hidden = !(window.speechSynthesis);
+      };
+      const finish = () => {
+        const pct = Math.round(known.size / all.length * 100);
+        f.hidden = true; hintEl.hidden = true; box.querySelectorAll('.iui-fnav,.iui-ftools,.iui-fstat').forEach(x => x.hidden = true); done.hidden = false;
+        done.innerHTML = `<div class="ring" style="--p:${pct}"><b>${pct}%</b></div><p>${known.size} of ${all.length} known</p><div>${again.size ? `<button type="button" data-a="review">Review ${again.size} missed</button>` : ''}<button type="button" data-a="restart">Restart</button></div>`;
+      };
+      const restart = (cards) => { deck = cards; i = 0; if (cards === all) { known = new Set(); again = new Set(); } else cards.forEach(c => again.delete(c)); f.hidden = false; done.hidden = true; box.querySelectorAll('.iui-fnav,.iui-ftools,.iui-fstat').forEach(x => x.hidden = false); paint(); };
+      const grade = (ok) => { const c = deck[i]; (ok ? known : again).add(c); (ok ? again : known).delete(c); if (i + 1 >= deck.length) finish(); else { i++; paint(); } };
+      const flip = () => f.classList.toggle('flip');
+      f.onclick = flip;
+      f.onkeydown = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); flip(); } else if (e.key === 'ArrowRight') grade(true); else if (e.key === 'ArrowLeft') grade(false); };
+      let x0 = null; f.addEventListener('pointerdown', e => { x0 = e.clientX; }); f.addEventListener('pointerup', e => { if (x0 != null && Math.abs(e.clientX - x0) > 60) { e.stopPropagation(); grade(e.clientX > x0); } x0 = null; });
+      box.addEventListener('click', (e) => {
+        const a = e.target.closest('button[data-a]')?.dataset.a; if (!a) return;
+        if (a === 'prev') { i = (i - 1 + deck.length) % deck.length; paint(); } else if (a === 'next') { i = (i + 1) % deck.length; paint(); }
+        else if (a === 'know') grade(true); else if (a === 'again') grade(false);
+        else if (a === 'shuffle') { deck = deck.slice().sort(() => Math.random() - .5); i = 0; paint(); }
+        else if (a === 'hint') { hintEl.textContent = deck[i].hint; hintEl.hidden = false; }
+        else if (a === 'say') speak(deck[i]);
+        else if (a === 'review') restart(all.filter(c => again.has(c)));
+        else if (a === 'restart') restart(all);
+      });
       paint();
     },
     form(s, box) {

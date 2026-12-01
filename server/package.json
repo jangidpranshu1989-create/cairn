@@ -41,7 +41,8 @@
     "node": ">=20"
   },
   "optionalDependencies": {
-    "libsql": "^0.5.29"
+    "libsql": "^0.5.29",
+    "playwright-core": "^1.65.1"
   },
   "overrides": {
     "image-size": "^2.0.3",

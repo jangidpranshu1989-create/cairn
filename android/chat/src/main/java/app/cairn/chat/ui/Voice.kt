@@ -1,5 +1,6 @@
 package app.cairn.chat.ui
 
+import androidx.compose.ui.text.withStyle
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -278,14 +279,24 @@ object Voice {
         deviceSpeak(text)
     }
 
-    private fun deviceSpeak(text: String) {
+    private fun deviceSpeak(text: String, tries: Int = 0) {
         val t = tts
-        if (t == null || !ttsReady) { main.postDelayed({ if (open) deviceSpeak(text) }, 300); return }
+        if (t == null || !ttsReady) {
+            // The phone's engine is still starting; give it ~6 s, then move on instead of waiting forever.
+            if (tries < 20) main.postDelayed({ if (open) deviceSpeak(text, tries + 1) }, 300) else { error = "Couldn't speak that — check your phone's text-to-speech"; checkDone() }
+            return
+        }
         val dev = text.count { it in '\u0900'..'\u097F' } > text.length / 6
         pickVoice(t, dev)
         queued++
-        t.speak(text, TextToSpeech.QUEUE_ADD, Bundle(), "u${++utter}")
+        val id = "u${++utter}"
+        utterText[id] = text
+        t.speak(text, TextToSpeech.QUEUE_ADD, Bundle(), id)
     }
+    private val utterText = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** Word-by-word captions for the phone's voice (the engine reports each word as it says it). */
+    var deviceNow by mutableStateOf(""); private set
+    var deviceAt by mutableIntStateOf(0); private set
 
     private fun checkDone() {
         if (streamDone && queued <= 0 && open && (mode == OrbMode.Speaking || mode == OrbMode.Thinking)) main.postDelayed({ if (open && queued <= 0 && streamDone) listen() }, 250)
@@ -299,8 +310,9 @@ object Voice {
                 ttsReady = true
                 created?.setSpeechRate(1.04f); created?.setPitch(1.0f)
                 created?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(id: String?) { main.post { if (open) mode = OrbMode.Speaking } }
-                    override fun onDone(id: String?) { main.post { queued--; checkDone() } }
+                    override fun onStart(id: String?) { main.post { if (open) { mode = OrbMode.Speaking; deviceNow = utterText[id].orEmpty(); deviceAt = 0 } } }
+                    override fun onRangeStart(id: String?, start: Int, end: Int, frame: Int) { main.post { deviceAt = end } }
+                    override fun onDone(id: String?) { main.post { utterText.remove(id); deviceAt = deviceNow.length; queued--; checkDone() } }
                     override fun onStop(id: String?, interrupted: Boolean) { main.post { queued = 0 } }
                     @Deprecated("Deprecated in Java") override fun onError(id: String?) { main.post { queued--; checkDone() } }
                 })
@@ -332,6 +344,14 @@ object Voice {
         .replace(Regex("(?m)^\\s*#{1,6}\\s*"), "")
         .replace(Regex("[*_`>|#]"), "")
         .replace(Regex("[ \\t]+"), " ")
+}
+
+/** Where to split [line] for word-by-word captions at playback [p] (0..1): weighted by characters, snapped to a word end. */
+internal fun wordCut(line: String, p: Float): Int {
+    if (p >= 1f) return line.length
+    val raw = (line.length * p).toInt().coerceIn(0, line.length)
+    val next = line.indexOf(' ', raw)
+    return if (next < 0) line.length else next
 }
 
 @Composable
@@ -383,9 +403,19 @@ fun VoiceScreen() {
                 if (Voice.heard.isNotBlank() && (Voice.mode == OrbMode.Listening || Voice.mode == OrbMode.Thinking || Voice.reply.isBlank()))
                     Text("“${Voice.heard}”", color = Color.White.copy(alpha = if (Voice.mode == OrbMode.Listening) .95f else .55f), fontFamily = Inter, fontSize = 18.sp, lineHeight = 26.sp,
                         textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                if (Voice.reply.isNotBlank() && Voice.mode != OrbMode.Listening)
-                    Text(Voice.reply.trim().takeLast(220), color = Color.White, fontFamily = InterDisplay, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 28.sp,
-                        letterSpacing = (-0.2).sp, textAlign = TextAlign.Center, maxLines = 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
+                if (Voice.reply.isNotBlank() && Voice.mode != OrbMode.Listening) {
+                    // Word by word: the sentence being spoken lights up as the voice reaches each word.
+                    val (line, at) = when {
+                        NaturalVoice.nowText.isNotBlank() -> Pair(NaturalVoice.nowText, wordCut(NaturalVoice.nowText, NaturalVoice.progress))
+                        Voice.deviceNow.isNotBlank() -> Pair(Voice.deviceNow, Voice.deviceAt.coerceIn(0, Voice.deviceNow.length))
+                        else -> Voice.reply.trim().takeLast(220).let { Pair(it, it.length) }
+                    }
+                    Text(androidx.compose.ui.text.buildAnnotatedString {
+                        withStyle(androidx.compose.ui.text.SpanStyle(color = Color.White)) { append(line.take(at)) }
+                        withStyle(androidx.compose.ui.text.SpanStyle(color = Color.White.copy(alpha = .32f))) { append(line.drop(at)) }
+                    }, fontFamily = InterDisplay, fontWeight = FontWeight.SemiBold, fontSize = 21.sp, lineHeight = 30.sp,
+                        letterSpacing = (-0.2).sp, textAlign = TextAlign.Center, maxLines = 6, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
+                }
             }
             Spacer(Modifier.weight(1f))
             Row(Modifier.fillMaxWidth().padding(bottom = 28.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {

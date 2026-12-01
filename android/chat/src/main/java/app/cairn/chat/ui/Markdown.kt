@@ -44,6 +44,19 @@ sealed class MdBlock {
     object Rule : MdBlock()
 }
 
+private val BARE_UI = Regex("^\\{\\s*\"type\"\\s*:")
+
+/** End (exclusive) of the JSON object that starts at s[0], string-aware; -1 while it is still open. */
+internal fun jsonEnd(s: CharSequence): Int {
+    var depth = 0; var str = false; var esc = false
+    for (k in s.indices) {
+        val c = s[k]
+        if (str) { if (esc) esc = false else if (c == '\\') esc = true else if (c == '"') str = false; continue }
+        when (c) { '"' -> str = true; '{' -> depth++; '}' -> if (--depth == 0) return k + 1 }
+    }
+    return -1
+}
+
 private fun cells(l: String) = l.trim().trim('|').split("|").map { it.trim() }
 
 fun parseMd(md: String): List<MdBlock> {
@@ -65,6 +78,18 @@ fun parseMd(md: String): List<MdBlock> {
                 val body = StringBuilder(); i++
                 while (i < lines.size && !lines[i].trimStart().startsWith("```")) { body.append(lines[i]).append('\n'); i++ }
                 out += MdBlock.Code(lang, body.toString().trimEnd('\n'))
+            }
+            // A widget written as bare JSON (no ```ui fence): draw it instead of showing raw code.
+            BARE_UI.containsMatchIn(t) -> {
+                flush()
+                val sb = StringBuilder(t); var end = jsonEnd(sb)
+                while (end < 0 && i + 1 < lines.size) { i++; sb.append('\n').append(lines[i]); end = jsonEnd(sb) }
+                if (end < 0) out += MdBlock.Code("ui", sb.toString())
+                else {
+                    val json = sb.substring(0, end); val rest = sb.substring(end).trim()
+                    out += if (isUiSpec(json)) MdBlock.Code("ui", json) else MdBlock.Code("json", json)
+                    if (rest.isNotEmpty()) para.append(rest)
+                }
             }
             t.startsWith("$$") || t.startsWith("\\[") -> {
                 flush()

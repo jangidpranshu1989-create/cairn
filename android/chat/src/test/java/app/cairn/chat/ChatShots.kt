@@ -108,8 +108,20 @@ class ChatShots {
         """{"type":"checklist","title":"Goa packing","items":["Sunscreen","Swimwear","Charger","ID card"]}""" + "\n```\n\n```ui\n" + """{"type":"choices","prompt":"Want more?","options":["Add a 3-day plan","Budget tips"]}""")
     @Test fun uiRecipe() = uiAnswer("Paneer butter masala 2 logon ke liye", "Ye lo, 2 logon ke liye. Servings badhao to quantity apne aap badal jayegi.",
         """{"type":"recipe","title":"Paneer butter masala","servings":2,"time":"35 min","ingredients":[{"qty":200,"unit":"g","item":"paneer"},{"qty":2,"unit":"","item":"tomatoes"},{"qty":0.5,"unit":"cup","item":"cream"},{"qty":1,"unit":"tbsp","item":"butter"}],"steps":["Paneer ko halka fry karo","Tomato-onion gravy bhuno","Cream aur paneer daal ke 5 min pakao"]}""")
-    @Test fun uiFlashcards() = uiAnswer("Photosynthesis revise karao", "Tap karke card palto.",
-        """{"type":"flashcards","title":"Photosynthesis","cards":[{"front":"Photosynthesis kahan hota hai?","back":"Chloroplast mein"},{"front":"Output?","back":"Glucose aur oxygen"}]}""")
+    @Test fun uiFlashcards() = uiAnswer("Japanese basics ke flashcards bana", "Chalo, A to Z basics. Card palto, phir swipe karke grade karo.",
+        """{"type":"flashcards","title":"Japanese basics","lang":"ja-JP","cards":[{"front":"こんにちは","say":"kon-ni-chi-wa","back":"Hello / Good afternoon","hint":"Daytime greeting","example":"こんにちは、田中さん！"},{"front":"ありがとう","say":"a-ri-ga-tou","back":"Thank you"},{"front":"すみません","say":"su-mi-ma-sen","back":"Excuse me / Sorry"}]}""")
+    @Test fun uiBareJson() = bare("30 degree pe 20 m door se height?", "Chalo calculate karte hain:\n\n{\"type\":\"calculator\",\"title\":\"Height\",\"inputs\":[{\"id\":\"d\",\"label\":\"Distance (m)\",\"value\":20,\"min\":1,\"max\":100},{\"id\":\"a\",\"label\":\"Angle (°)\",\"value\":30,\"min\":1,\"max\":89}],\"outputs\":[{\"label\":\"Height\",\"expr\":\"d*tand(a)\",\"unit\":\" m\",\"decimals\":2}]}")
+    private fun bare(q: String, text: String) { Chat.messages += Msg("u1", "user", q); Chat.messages += Msg("a1", "assistant", text); shot { ChatScreen() } }
+    @Test fun browsing() {
+        Chat.messages += Msg("u2", "user", "news.ycombinator.com pe jaake dekh abhi kya trending hai")
+        Chat.messages += Msg(null, "assistant", "").also {
+            it.streaming = true; it.startedAt = System.currentTimeMillis() - 6000
+            it.steps += Step("s1", "Opening news.ycombinator.com", "done"); it.steps += Step("s2", "Clicking “new”", "run")
+            it.pages += PageView("https://news.ycombinator.com/", "Hacker News", "", "open", "")
+            it.pages += PageView("https://news.ycombinator.com/newest", "New Links | Hacker News", "", "click", "new")
+        }
+        shot { ChatScreen() }
+    }
     @Test fun uiTable() = uiAnswer("Best phones under 30k", "Column pe tap karke sort karo.",
         """{"type":"table","title":"Phones under ₹30k","columns":["Phone","Price","Battery"],"rows":[["Nothing Phone 3a","₹24,999","5000"],["Pixel 9a","₹29,999","5100"],["OnePlus Nord 5","₹27,999","5200"]]}""")
     @Test fun uiForm() = uiAnswer("Trip plan bana do", "Bas thodi details chahiye.",

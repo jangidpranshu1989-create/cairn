@@ -6,6 +6,7 @@ import { webSearch, news, weather, market, readPage, hostOf, TOPICS } from './li
 import { normalizeSpec, FORMATS } from './files.js';
 import { putBlob, rid, remember, forget } from './store.js';
 import { findImages } from './images.js';
+import { browse } from './browse.js';
 
 const fn = (name, description, properties, required = []) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } });
 const S = (description, extra = {}) => ({ type: 'string', description, ...extra });
@@ -16,6 +17,8 @@ export const TOOL_DEFS = [
   fn('news', 'Get live news headlines from the last 2 days. Use for "news", "what happened", "aaj ki khabar", headlines, trending stories, or a topic in the news.',
     { query: S('Topic or keywords (optional)'), topic: S('Section when no query', { enum: Object.keys(TOPICS) }), region: S('Edition', { enum: ['IN', 'US', 'GB', 'HI'] }) }),
   fn('read_url', 'Open a web page or PDF and read its text. Use when the user shares a link or a search result needs a closer read.', { url: S('Full http(s) URL') }, ['url']),
+  fn('browse', 'Open a live website and use it like a person (Gemini-style agent): see what is on it RIGHT NOW, click links or buttons, type into the site\'s search box, go back. Use whenever the user shares a link, names a site ("amazon pe dekh", "IRCTC pe check kar", "is site pe kya chal raha hai"), or wants live info that lives on one specific site (scores page, results page, product page, status page). Call it again for each step (up to ~6 steps). Returns page text, numbered links and a live screenshot the user sees.',
+    { action: S('What to do', { enum: ['open', 'click', 'search', 'back'] }), url: S('For open: the full URL or a domain like "flipkart.com"'), target: S('For click: the visible text of the link/button, or its number from the links list'), query: S('For search: what to type into the site\'s search box') }, ['action']),
   fn('weather', 'Live weather and a 4-day forecast for a place.', { location: S('City, optionally with state/country, e.g. "Kota, Rajasthan"') }, ['location']),
   fn('market', 'Live price of a stock, index, currency, commodity or cryptocurrency (e.g. "Reliance", "TCS", "Nifty 50", "Sensex", "AAPL", "bitcoin", "gold", "USD INR").', { query: S('Name or ticker') }, ['query']),
   fn('find_images', 'Show real, ready-made high-quality photos. This is the DEFAULT for any image request ("image dikhao", "photo bhejo", "wallpaper", "image banao of a sunset", "show me the Taj Mahal", "pics of cats", "what does X look like"). Shows 1-8 photos in a grid with credits.',
@@ -40,6 +43,14 @@ export const LABELS = {
   web_search: (a) => `Searching the web for “${String(a.query || '').slice(0, 60)}”`,
   news: (a) => `Checking live news${a.query ? ` on “${String(a.query).slice(0, 50)}”` : a.topic ? ` (${a.topic})` : ''}`,
   read_url: (a) => `Reading ${hostOf(a.url) || 'the page'}`,
+  browse: (a, ctx) => {
+    const host = hostOf(/^https?:/i.test(a.url || '') ? a.url : 'https://' + String(a.url || '').replace(/^\/+/, '')) || hostOf(ctx?.browse?.cur?.url) || 'the site';
+    const act = String(a.action || 'open');
+    if (act === 'click') return `Clicking “${String(a.target || '').slice(0, 50)}” on ${hostOf(ctx?.browse?.cur?.url) || 'the page'}`;
+    if (act === 'search') return `Searching “${String(a.query || a.target || '').slice(0, 50)}” on ${hostOf(ctx?.browse?.cur?.url) || host}`;
+    if (act === 'back') return 'Going back a page';
+    return `Opening ${host}`;
+  },
   weather: (a) => `Getting live weather for ${String(a.location || '').slice(0, 40)}`,
   market: (a) => `Getting the live price of ${String(a.query || '').slice(0, 40)}`,
   generate_image: () => 'Creating an image',
@@ -71,6 +82,11 @@ export async function runTool(name, args, ctx) {
       const p = await readPage(args.url, 14000);
       const [s] = addSources([{ title: p.title || hostOf(p.url), url: p.url, site: hostOf(p.url) }]);
       return { result: { n: s.n, title: p.title, url: p.url, description: p.description, text: p.text, truncated: p.truncated }, ui: { sources: [clean(s)] } };
+    }
+    case 'browse': {
+      const r = await browse(args, ctx);
+      const [s] = addSources([{ title: r.page.title || hostOf(r.page.url), url: r.page.url, site: hostOf(r.page.url) }]);
+      return { result: { n: s.n, ...r.model }, ui: { sources: [clean(s)], page: { ...r.view, n: s.n } } };
     }
     case 'weather': {
       const w = await weather(args.location);

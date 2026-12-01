@@ -89,13 +89,13 @@ suspend fun loadImage(url: String, maxSide: Int = 1600): ImageBitmap? {
 }
 
 @Composable
-fun NetImage(url: String, modifier: Modifier = Modifier, scale: ContentScale = ContentScale.Crop, placeholder: @Composable () -> Unit = {}, failed: @Composable () -> Unit = {}) {
+fun NetImage(url: String, modifier: Modifier = Modifier, scale: ContentScale = ContentScale.Crop, placeholder: @Composable () -> Unit = {}, failed: @Composable () -> Unit = {}, alignment: Alignment = Alignment.Center) {
     var bmp by remember(url) { mutableStateOf(cache.get(url)) }
     var err by remember(url) { mutableStateOf(false) }
     LaunchedEffect(url) { if (bmp == null) { val b = loadImage(url); if (b == null) err = true else bmp = b } }
     Box(modifier, contentAlignment = Alignment.Center) {
         val b = bmp
-        when { b != null -> Image(b, null, Modifier.matchParentSize(), contentScale = scale); err -> failed(); else -> placeholder() }
+        when { b != null -> Image(b, null, Modifier.matchParentSize(), contentScale = scale, alignment = alignment); err -> failed(); else -> placeholder() }
     }
 }
 
@@ -103,38 +103,52 @@ fun NetImage(url: String, modifier: Modifier = Modifier, scale: ContentScale = C
 object Speaker {
     private var tts: TextToSpeech? = null
     var speakingId by mutableStateOf<String?>(null)
-    fun toggle(id: String, text: String) {
+
+    /** Reads [text] aloud (tap again to stop). [lang] (BCP-47, e.g. "fr-FR") is for flashcards in another language. */
+    fun toggle(id: String, text: String, lang: String? = null) {
         if (speakingId == id) { stop(); return }
-        val plain = text.replace(Regex("```[\\s\\S]*?```"), " code block ").replace(Regex("\\[(\\d{1,2})]"), "").replace(Regex("[*_#>`|]"), "")
-            .replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1").take(3900)
+        val plain = Voice.cleanForSpeech(text.replace(Regex("```[\\s\\S]*?```"), " ")).replace(Regex("\\s+"), " ").trim().take(3900)
         stop()
+        if (plain.isBlank()) return
+        speakingId = id
         if (NaturalVoice.enabled) {
             val parts = NaturalVoice.chunks(plain)
-            if (parts.isNotEmpty()) {
-                speakingId = id
-                parts.forEachIndexed { i, p ->
-                    NaturalVoice.enqueue(p, onDone = { if (i == parts.lastIndex && speakingId == id) speakingId = null },
-                        onFail = { if (speakingId == id) { NaturalVoice.stop(); device(id, parts.drop(i).joinToString(" ")) } })
-                }
-                return
+            parts.forEachIndexed { i, p ->
+                NaturalVoice.enqueue(p, lang = lang, onDone = { if (i == parts.lastIndex && speakingId == id) speakingId = null },
+                    onFail = { if (speakingId == id) { NaturalVoice.stop(); device(id, parts.drop(i).joinToString(" "), lang) } })
             }
+            return
         }
-        device(id, plain)
+        device(id, plain, lang)
     }
 
-    private fun device(id: String, plain: String) {
+    private fun device(id: String, plain: String, lang: String?) {
         val go = { t: TextToSpeech ->
             val hindi = plain.count { it in '\u0900'..'\u097F' } > plain.length / 5
-            t.language = if (hindi) Locale("hi", "IN") else Locale.getDefault()
+            val want = when { !lang.isNullOrBlank() -> Locale.forLanguageTag(lang); hindi -> Locale("hi", "IN"); else -> Locale("en", "IN") }
+            bestVoice(t, want)
+            t.setSpeechRate(1.02f)
             t.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
                 override fun onStart(u: String?) {}
                 override fun onDone(u: String?) { if (speakingId == u) speakingId = null }
                 @Deprecated("Deprecated in Java") override fun onError(u: String?) { speakingId = null }
             })
-            t.speak(plain, TextToSpeech.QUEUE_FLUSH, null, id); speakingId = id
+            // The engine caps one utterance (~4000 chars); long answers go sentence group by sentence group.
+            val parts = NaturalVoice.chunks(plain, 1200)
+            parts.forEachIndexed { i, p -> t.speak(p, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, if (i == parts.lastIndex) id else "$id#$i") }
         }
         val t = tts
-        if (t != null) go(t) else { var created: TextToSpeech? = null; created = TextToSpeech(ChatApp.instance) { st -> if (st == TextToSpeech.SUCCESS) { tts = created; go(created!!) } else toast("Read aloud isn't available on this phone") } }
+        if (t != null) go(t) else { var created: TextToSpeech? = null; created = TextToSpeech(ChatApp.instance) { st -> if (st == TextToSpeech.SUCCESS) { tts = created; if (speakingId == id) go(created!!) } else { speakingId = null; toast("Read aloud isn't available on this phone") } } }
     }
+
+    /** The most natural installed voice for a language: right country, highest quality, offline first. */
+    fun bestVoice(t: TextToSpeech, want: Locale) {
+        val voices = runCatching { t.voices }.getOrNull().orEmpty()
+        val best = voices.filter { it.locale.language == want.language && !it.features.orEmpty().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
+            .sortedWith(compareByDescending<android.speech.tts.Voice> { it.locale.country == want.country }.thenByDescending { it.quality }.thenBy { it.isNetworkConnectionRequired }.thenBy { it.latency })
+            .firstOrNull()
+        if (best != null) runCatching { t.voice = best } else runCatching { t.language = want }
+    }
+
     fun stop() { tts?.stop(); NaturalVoice.stop(); speakingId = null }
 }

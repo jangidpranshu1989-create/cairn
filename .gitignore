@@ -18,3 +18,4 @@ desktop/src/main/builtin.json
 *.jks
 android/.kotlin/
 android/chat/src/test/snapshots/
+server/src/chatbot/data/

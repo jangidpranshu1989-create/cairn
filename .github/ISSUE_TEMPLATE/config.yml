@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/jangidpranshu1989-create/cairn/security/advisories/new
+    about: Please report security issues privately, not as public issues.
+  - name: Cairn website
+    url: https://jangidpranshu1989-create.github.io/cairn/
+    about: Downloads, features and the changelog.

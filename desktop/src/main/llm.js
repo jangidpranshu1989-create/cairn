@@ -208,7 +208,15 @@ async function transcribe(buffer, mime, language) {
   return (await okJson(await serverFetch('/ai/stt', { form: fd }))).text;
 }
 
-// Cloud TTS isn't offered; Cairn reads aloud with the system's voices.
-async function speech() { throw new Error('No voice installed for this language. Install a system voice for it in your OS settings.'); }
+// Cloud voice for when the OS has no voice for the language (e.g. Hindi on most Linux distros). Cairn Cloud's
+// natural voice is multilingual (Hindi, English, Hinglish and more); returns MP3 bytes.
+async function speech(text) {
+  const noVoice = 'No voice installed for this language. Install a system voice for it in your OS settings.';
+  let r;
+  try { r = await serverFetch('/chatbot/tts', { json: { text: String(text || '').slice(0, 2500) }, accept: 'audio/mpeg' }); }
+  catch { throw new Error(noVoice); }
+  if (!r.ok) throw new Error(noVoice);
+  return Buffer.from(await r.arrayBuffer());
+}
 
 module.exports = { chat, chatStream, stream, complete, completeJSON, transcribe, speech, status, warm };

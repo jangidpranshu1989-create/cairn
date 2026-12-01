@@ -1,0 +1,19 @@
+name: Feature request
+description: Suggest an idea for Cairn
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Cairn to do?
+    validations: { required: true }
+  - type: textarea
+    id: alt
+    attributes:
+      label: Alternatives or examples
+      description: Other apps that do this well, sketches, links.

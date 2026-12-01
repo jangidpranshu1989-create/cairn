@@ -611,26 +611,31 @@
     togglePanel(true);
     next();
   }
-  let cloudAudio = null;
+  let cloudAudio = null, cloudDown = false;
   function next() {
     if (!speaking || !queue.length) { if (speaking) stopSpeaking(); return; }
     const v = pickVoice(ttsLang);
     const native = v && (settings.voiceName === v.name || (v.lang || '').slice(0, 2) === ttsLang.slice(0, 2));
-    if (!native) {
-      // No OS voice for this language — use cloud speech for English, otherwise explain.
-      if (ttsLang.startsWith('en')) {
-        const chunk = queue.shift();
-        S.invoke('voice:speak', chunk).then((buf) => {
-          if (!speaking) return;
-          const url = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
-          cloudAudio = new Audio(url); cloudAudio.playbackRate = Number($('#rate').value) || 1;
-          cloudAudio.onended = () => { URL.revokeObjectURL(url); if (speaking && !paused) next(); };
-          cloudAudio.play().catch(() => next());
-        }).catch((e) => { toast(cleanErr(e), { error: true }); stopSpeaking(); });
-        return;
-      }
-      if (!v) { toast('No voice is installed for this language. Add one in your system speech settings.', { error: true }); stopSpeaking(); return; }
+    if (!native && !(cloudDown && v)) {
+      // No OS voice for this language: use Cairn Cloud's multilingual voice (Hindi too). If that's unavailable,
+      // fall back to whatever OS voice exists, or explain how to add one.
+      const chunk = queue.shift();
+      S.invoke('voice:speak', chunk).then((buf) => {
+        if (!speaking) return;
+        const url = URL.createObjectURL(new Blob([buf], { type: 'audio/mpeg' }));
+        cloudAudio = new Audio(url); cloudAudio.playbackRate = Number($('#rate').value) || 1;
+        cloudAudio.onended = () => { URL.revokeObjectURL(url); cloudAudio = null; if (speaking && !paused) next(); };
+        cloudAudio.play().catch(() => next());
+      }).catch((e) => {
+        if (!speaking) return;
+        if (!v) { toast(cleanErr(e), { error: true }); stopSpeaking(); return; }
+        cloudDown = true; queue.unshift(chunk); speakNative(v);
+      });
+      return;
     }
+    speakNative(v);
+  }
+  function speakNative(v) {
     const u = new SpeechSynthesisUtterance(queue.shift());
     if (v) u.voice = v;
     u.lang = ttsLang; u.rate = Number($('#rate').value) || 1;

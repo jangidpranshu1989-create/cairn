@@ -17,7 +17,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -66,7 +65,8 @@ fun UserBubble(m: Msg) {
         }
         if (m.content.isNotBlank()) Box {
             Text(m.content, color = C.text, style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.padding(start = 48.dp).widthIn(max = 330.dp).glass(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp), strong = true).background(C.agent.copy(alpha = .10f))
+                modifier = Modifier.padding(start = 56.dp).widthIn(max = 330.dp).clip(RoundedCornerShape(24.dp, 24.dp, 8.dp, 24.dp)).background(C.bubble)
+                    .border(1.dp, C.line, RoundedCornerShape(24.dp, 24.dp, 8.dp, 24.dp))
                     .combinedClickable(onClick = {}, onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); menu = true }).padding(horizontal = 16.dp, vertical = 11.dp))
             DropdownMenu(menu, { menu = false }, containerColor = C.surface2) {
                 DropdownMenuItem(text = { Text("Copy", color = C.text) }, leadingIcon = { Icon(Ic.Copy, null, tint = C.muted) }, onClick = { menu = false; copyText(ctx, m.content) })
@@ -88,25 +88,24 @@ fun AssistantMessage(m: Msg, isLast: Boolean) {
             val lift = if (m.streaming) rememberInfiniteTransition(label = "lift").animateFloat(0f, 1f, infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "l").value else 0f
             Logo(20.dp, lift = lift)
             Spacer(Modifier.width(8.dp))
-            Text("Cairn", color = C.text, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+            Text("Cairn", color = C.text, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.1).sp))
             if (m.voice) { Spacer(Modifier.width(6.dp)); Icon(Ic.AudioLines, "Voice", Modifier.size(13.dp), tint = C.faint) }
-            if (m.streaming && m.content.isEmpty() && m.steps.none { it.state == "run" }) { Spacer(Modifier.width(10.dp)); Shimmer("Thinking") }
         }
-        if (m.steps.isNotEmpty()) Steps(m)
-        if (m.sources.isNotEmpty()) LazyRow(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ThinkingPanel(m)
+        if (m.sources.isNotEmpty() && !(m.streaming && m.content.isBlank())) LazyRow(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(m.sources.toList()) { s ->
-                Column(Modifier.width(170.dp).clip(RoundedCornerShape(12.dp)).background(C.surface).border(1.dp, C.line, RoundedCornerShape(12.dp)).clickable { link(s.url) }.padding(10.dp)) {
+                Column(Modifier.width(176.dp).clip(RoundedCornerShape(16.dp)).background(C.surface).border(1.dp, C.line, RoundedCornerShape(16.dp)).clickable { link(s.url) }.padding(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(16.dp).clip(CircleShape).background(C.agentSoft), contentAlignment = Alignment.Center) { Text("${s.n}", color = C.agent, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
-                        Spacer(Modifier.width(6.dp)); Text(s.site.ifBlank { siteName(s.url) }, color = C.faint, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Favicon(s.url, 16.dp)
+                        Spacer(Modifier.width(6.dp)); Text(s.site.ifBlank { siteName(s.url) }, color = C.muted, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        Spacer(Modifier.width(6.dp)); Text("${s.n}", color = C.faint, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    Text(s.title, color = C.text, fontSize = 12.5.sp, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                    Text(s.title, color = C.text, fontSize = 12.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                 }
             }
         }
         m.cards.forEach { LiveCard(it) }
-        if (m.streaming && m.content.isEmpty() && m.images.isEmpty() && m.arts.isEmpty()) ThinkingSkeleton()
-        if (m.content.isNotBlank()) Box(if (m.streaming) Modifier.animateContentSize(tween(160)) else Modifier) { Markdown(m.content, m.sources, link, streaming = m.streaming, fresh = m.fresh) }
+        if (m.content.isNotBlank()) Markdown(m.content, m.sources, link, streaming = m.streaming, fresh = m.fresh)
         if (m.streaming && m.content.isNotBlank()) TypingDots()
         if (m.images.isNotEmpty()) ImageGrid(m.images) { viewing = it }
         m.arts.forEach { a -> ArtCard(a) }
@@ -140,6 +139,8 @@ fun AssistantMessage(m: Msg, isLast: Boolean) {
             Act(if (copied) Ic.Check else Ic.Copy, "Copy") { copyText(ctx, m.content); copied = true; haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
             val key = m.id ?: m.hashCode().toString()
             Act(if (Speaker.speakingId == key) Ic.Stop else Ic.Volume, "Read aloud") { Speaker.toggle(key, m.content) }
+            Act(Ic.ThumbsUp, "Good response", if (m.feedback == 1) C.agent else C.faint) { m.feedback = if (m.feedback == 1) 0 else 1; haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
+            Act(Ic.ThumbsDown, "Bad response", if (m.feedback == -1) C.agent else C.faint) { m.feedback = if (m.feedback == -1) 0 else -1; haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
             if (isLast && !Chat.busy) Act(Ic.Refresh, "Regenerate") { retry(m) }
             Act(Ic.Share, "Share") { shareText(ctx, m.content + m.sources.joinToString("") { "\n[${it.n}] ${it.url}" }) }
         }
@@ -219,8 +220,8 @@ private fun retry(m: Msg) {
 }
 
 @Composable
-private fun Act(icon: ImageVector, label: String, onClick: () -> Unit) =
-    IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) { Icon(icon, label, Modifier.size(17.dp), tint = C.faint) }
+private fun Act(icon: ImageVector, label: String, tint: androidx.compose.ui.graphics.Color = C.faint, onClick: () -> Unit) =
+    IconButton(onClick = onClick, modifier = Modifier.size(38.dp)) { Icon(icon, label, Modifier.size(17.dp), tint = tint) }
 
 @Composable
 private fun Steps(m: Msg) {

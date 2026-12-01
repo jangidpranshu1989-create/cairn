@@ -43,6 +43,28 @@ class ChatShots {
     }
     @Test fun photosLast() { convo(); Chat.messages.removeAt(Chat.messages.size - 1); Chat.messages.removeAt(Chat.messages.size - 1); shot { ChatScreen() } }
     @Test fun thinking() { Chat.messages += Msg("u2", "user", "Python seekhne ka plan bana de"); Chat.messages += Msg(null, "assistant", "").also { it.streaming = true }; shot { ChatScreen() } }
+    @Test fun thinkingSteps() {
+        Chat.messages += Msg("u2", "user", "github.com/cairn release check kar aur bata kya naya hai")
+        Chat.messages += Msg(null, "assistant", "").also {
+            it.streaming = true
+            it.steps += Step("s1", "Searching the web for “cairn release”", "done")
+            it.steps += Step("s2", "Reviewing README.md in the root files", "done")
+            it.steps += Step("s3", "Reading the release notes", "run")
+            it.sources += Source(1, "Release v1.5.1 · cairn", "https://github.com/cairn/cairn/releases", "github.com", "")
+            it.sources += Source(2, "Cairn changelog and docs", "https://docs.cairn.app/changelog", "docs.cairn.app", "")
+        }
+        shot { ChatScreen() }
+    }
+    @Test fun thinkingHindi() { Chat.messages += Msg("u2", "user", "इस रिलीज़ में क्या नया है?"); Chat.messages += Msg(null, "assistant", "").also { it.streaming = true }; shot { ChatScreen() } }
+    private fun widget(layout: Int, w: Int, h: Int) {
+        val d = paparazzi.context.resources.displayMetrics.density
+        val host = android.widget.FrameLayout(paparazzi.context).apply { setBackgroundColor(0xFF2A3550.toInt()); setPadding((16 * d).toInt(), (16 * d).toInt(), (16 * d).toInt(), (16 * d).toInt()) }
+        val v = android.view.LayoutInflater.from(paparazzi.context).inflate(layout, host, false)
+        host.addView(v, android.widget.FrameLayout.LayoutParams((w * d).toInt(), (h * d).toInt()))
+        paparazzi.snapshot(host)
+    }
+    @Test fun widgetMain() = widget(R.layout.widget_cairn, 340, 150)
+    @Test fun widgetReply() = widget(R.layout.widget_reply, 250, 200)
     @Test fun conversation() { convo(); shot { ChatScreen() } }
     @Test fun conversationLight() { convo(); shot(false) { ChatScreen() } }
 

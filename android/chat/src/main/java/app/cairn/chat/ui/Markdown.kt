@@ -153,7 +153,7 @@ fun inlineMd(s: String, cites: Map<Int, Source>, link: Color, codeBg: Color, onL
         when {
             g[1].isNotEmpty() -> withStyle(SpanStyle(fontStyle = FontStyle.Italic, fontFamily = FontFamily.Serif)) { append(texToText(g[1])) }
             g[2].isNotEmpty() -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg, fontSize = 0.9.em)) { append("\u2009${g[2]}\u2009") }
-            g[3].isNotEmpty() || g[4].isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(inlineMd(g[3].ifEmpty { g[4] }, cites, link, codeBg, onLink)) }
+            g[3].isNotEmpty() || g[4].isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(inlineMd(g[3].ifEmpty { g[4] }, cites, link, codeBg, onLink)) }
             g[5].isNotEmpty() -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(g[5]) }
             g[6].isNotEmpty() -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(inlineMd(g[6], cites, link, codeBg, onLink)) }
             g[7].isNotEmpty() -> { val u = g[8]; withLink(LinkAnnotation.Clickable(u, linkStyle) { onLink(u) }) { append(g[7]) } }
@@ -212,12 +212,14 @@ fun Markdown(md: String, sources: List<Source>, onLink: (String) -> Unit, modifi
         val tail = if (streaming && cur == lastIdx) fresh else 0
         Text(if (tail > 0) fadeTail(base, tail, c) else base, modifier = mod, style = style, color = c)
     }
-    SelectionContainer {
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Text selection is only offered once the answer is complete: a SelectionContainer around
+    // text that changes every frame is expensive and can crash when selection spans shrink.
+    val content: @Composable () -> Unit = {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             blocks.forEachIndexed { idx, b ->
                 cur = idx
                 when (b) {
-                    is MdBlock.Heading -> T(b.text, if (b.level <= 1) MaterialTheme.typography.titleLarge else if (b.level == 2) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    is MdBlock.Heading -> T(b.text, if (b.level <= 1) MaterialTheme.typography.titleLarge else if (b.level == 2) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         mod = Modifier.padding(top = if (idx == 0) 0.dp else 6.dp))
                     is MdBlock.Para -> T(b.text)
                     is MdBlock.Bullet -> Row(Modifier.padding(start = (b.indent * 16).dp)) {
@@ -243,6 +245,7 @@ fun Markdown(md: String, sources: List<Source>, onLink: (String) -> Unit, modifi
             }
         }
     }
+    if (streaming) content() else SelectionContainer { content() }
 }
 
 @Composable

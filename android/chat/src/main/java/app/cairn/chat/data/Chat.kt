@@ -56,6 +56,13 @@ class Msg(id: String?, val role: String, content: String = "") {
     internal var ended = false
     var attachments: List<Attach> = emptyList()
     var page: PageRef? = null
+    /** Stable identity for the list (ids arrive late and the same index can hold different messages after an edit). */
+    val key: String = java.util.UUID.randomUUID().toString()
+    /** When Cairn started on this answer, and how long it worked before the first words (the "Thought for 6s" line). */
+    var startedAt by mutableStateOf(0L)
+    var thoughtMs by mutableStateOf(0L)
+    /** Thumbs up (1) / down (-1) from the user, kept on the device. */
+    var feedback by mutableStateOf(0)
 
     companion object {
         fun from(o: JSONObject): Msg {
@@ -154,7 +161,7 @@ object Chat {
     /** Re-attaches to an answer that's being written for [tid] (opened from a notification or after a restart). */
     fun resume(tid: String) {
         if (busy) return
-        val answer = Msg(null, "assistant").also { it.streaming = true }
+        val answer = Msg(null, "assistant").also { it.streaming = true; it.startedAt = System.currentTimeMillis() }
         messages += answer
         markBusy(true); userStopped = false
         job = scope.launch { run(tid, answer, null) }
@@ -194,7 +201,7 @@ object Chat {
         if (editFrom != null) { val i = messages.indexOfFirst { it.id == editFrom }; if (i >= 0) while (messages.size > i) messages.removeAt(messages.size - 1) }
         if (regenerate != null) { val i = messages.indexOfFirst { it.id == regenerate }; if (i >= 0) while (messages.size > i) messages.removeAt(messages.size - 1) }
         if (regenerate == null) messages += Msg(null, "user", text).also { it.attachments = attachments; it.page = ctx?.second }
-        val answer = Msg(null, "assistant").also { it.streaming = true; it.voice = voice }
+        val answer = Msg(null, "assistant").also { it.streaming = true; it.voice = voice; it.startedAt = System.currentTimeMillis() }
         messages += answer
         markBusy(true); userStopped = false
         job = scope.launch {
@@ -223,34 +230,58 @@ object Chat {
         else -> e.message ?: "Something went wrong"
     }
 
-    /** Streams one answer ([body] null = attach to one already running), re-attaching after dropped connections. */
+    /**
+     * Streams one answer ([body] null = attach to one already running), re-attaching after dropped connections.
+     *
+     * Reliability rules (answers used to vanish or stop half-way):
+     * - Events are handled strictly in order on one consumer, and every queued event is applied before the answer is
+     *   finalised, so the last words are never lost.
+     * - The answer keeps going on the server (detach), so ANY dropped connection — even before the first event —
+     *   re-attaches instead of showing an error.
+     * - A re-attach replays the turn from the start into a clean answer, so nothing is skipped or doubled even if the
+     *   server merged text chunks in its replay log.
+     * - If the live answer is gone, the saved one is loaded; an older answer is never shown in its place.
+     */
     private suspend fun run(tid: String, answer: Msg, body: JSONObject?) {
         var seen = 0; var done = false
         val pacer = pace(answer)
-        val onEvent: (JSONObject) -> Unit = { ev -> seen++; if (ev.optString("t") == "done") done = true; scope.launch { handle(ev, answer) } }
+        val queue = kotlinx.coroutines.channels.Channel<JSONObject>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+        val consumer = scope.launch { for (ev in queue) runCatching { handle(ev, answer) } }
+        val onEvent: (JSONObject) -> Unit = { ev -> seen++; if (ev.optString("t") == "done") done = true; queue.trySend(ev) }
         try {
             var tries = 0
             if (body != null) {
                 try { withContext(Dispatchers.IO) { Api.stream(tid, body, { call = it }, onEvent) } }
-                catch (e: Exception) { if (userStopped || e is ApiException || seen == 0) throw e }
+                catch (e: Exception) {
+                    // Never connected at all (offline): the message didn't reach Cairn, so say so right away.
+                    val unreachable = seen == 0 && (e is java.net.UnknownHostException || e is java.net.ConnectException)
+                    if (userStopped || e is ApiException || unreachable) throw e
+                }
             }
             // The connection dropped (network change, app in the background, server restart): the answer keeps going on
-            // the server, so pick it up from where we left off.
-            while (!done && !userStopped && tries++ < 8) {
-                if (tries > 1) kotlinx.coroutines.delay(1500L * tries)
-                val ok = try { withContext(Dispatchers.IO) { Api.live(tid, seen, { call = it }, onEvent) } }
+            // the server, so pick it up again.
+            while (!done && !userStopped && tries++ < 10) {
+                if (tries > 1) kotlinx.coroutines.delay(minOf(1200L * tries, 8000L))
+                // Replay from the first event into a clean slate (the text already on screen stays until it's caught up).
+                withContext(Dispatchers.Main) { drain(queue); resetForReplay(answer) }
+                seen = 0
+                val ok = try { withContext(Dispatchers.IO) { Api.live(tid, 0, { call = it }, onEvent) } }
                     catch (e: Exception) { if (userStopped || e is ApiException) throw e; true }
-                if (!ok) { if (!done) reloadAnswer(tid, answer); break }
+                if (!ok) break
             }
+            if (!done && !userStopped) { queue.close(); consumer.join(); reloadAnswer(tid, answer) }
         } catch (e: Exception) {
             if (!userStopped) answer.error = friendly(e)
         } finally {
+            queue.close(); runCatching { consumer.join() }
             answer.ended = true
             if (!userStopped) kotlinx.coroutines.withTimeoutOrNull(6000) { pacer.join() }
             pacer.cancel(); flush(answer)
             answer.streaming = false; call = null
+            if (answer.thoughtMs == 0L && answer.startedAt > 0) answer.thoughtMs = System.currentTimeMillis() - answer.startedAt
             if (job === kotlin.coroutines.coroutineContext[Job]) { job = null; markBusy(false) }
-            if (answer.content.isBlank() && answer.error == null && answer.arts.isEmpty() && answer.images.isEmpty() && answer.files.isEmpty()) answer.error = "Stopped"
+            if (answer.content.isBlank() && answer.error == null && answer.arts.isEmpty() && answer.images.isEmpty() && answer.files.isEmpty())
+                answer.error = if (userStopped) "Stopped" else "Cairn couldn't finish this answer. Tap Retry."
             if (done && answer.error == null && !userStopped) {
                 val preview = answer.content.replace(Regex("```[\\s\\S]*?(```|$)"), " ").replace(Regex("[*#>`_]+"), "").replace(Regex("\\s+"), " ").trim()
                 runCatching { onReplied(tid, title, preview.ifBlank { "Your answer is ready" }) }
@@ -259,20 +290,33 @@ object Chat {
         }
     }
 
-    /** The live answer is gone (finished long ago or the server restarted): show the saved one. */
+    private fun drain(q: kotlinx.coroutines.channels.Channel<JSONObject>) { while (q.tryReceive().isSuccess) Unit }
+
+    /** Before a replay from event 0: forget what was received (dedupe-by-id lists are kept, they can't double). */
+    private fun resetForReplay(a: Msg) {
+        a.full.setLength(0); a.ended = false
+        a.cards.clear(); a.files.clear(); a.images.clear(); a.suggestions.clear()
+    }
+
+    /** The live answer is gone (finished a while ago or the server restarted): show the saved one, but never an older answer. */
     private suspend fun reloadAnswer(tid: String, answer: Msg) {
+        val known = messages.mapNotNull { it.id }.toSet()
         runCatching { Api.thread(tid) }.onSuccess { j ->
-            val last = j.optJSONArray("messages").objs().lastOrNull()?.takeIf { it.optString("role") == "assistant" } ?: return
-            val m = Msg.from(last)
+            val last = j.optJSONArray("messages").objs().lastOrNull()?.takeIf { it.optString("role") == "assistant" }
             if (threadId != tid) return
+            if (last == null || last.optString("id") in known) {
+                if (answer.content.isBlank()) answer.error = "The connection dropped before Cairn could answer. Tap Retry."
+                return
+            }
+            val m = Msg.from(last).also { it.thoughtMs = answer.thoughtMs }
             val i = messages.indexOf(answer); if (i >= 0) messages[i] = m
-        }
+        }.onFailure { if (answer.content.isBlank()) answer.error = friendly(it as? Exception ?: Exception(it.message)) }
     }
 
     private fun handle(ev: JSONObject, a: Msg) {
         when (ev.optString("t")) {
             "start" -> { ev.optString("userMessageId").ifBlank { null }?.let { id -> messages.getOrNull(messages.indexOf(a) - 1)?.takeIf { it.role == "user" }?.id = id } }
-            "text" -> a.full.append(ev.optString("d"))
+            "text" -> { val d = ev.optString("d"); if (d.isNotEmpty()) { if (a.thoughtMs == 0L && a.startedAt > 0 && d.isNotBlank()) a.thoughtMs = System.currentTimeMillis() - a.startedAt; a.full.append(d) } }
             "replace" -> { a.full.setLength(0); a.full.append(ev.optString("text")); a.content = a.full.toString() }
             "memory" -> ev.optJSONObject("memory")?.optString("fact")?.ifBlank { null }?.let { if (it !in a.memories) a.memories += it }
             "tool" -> {

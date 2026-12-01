@@ -139,7 +139,7 @@ chatbotRouter.post('/threads/:id/messages', aiAuth, quota, async (req, res) => {
 chatbotRouter.get('/threads/:id/live', aiAuth, (req, res) => {
   const t = ownThread(req, res); if (!t) return;
   const turn = getTurn(t.id, req.user.id);
-  if (req.query.status === '1') return res.json(turn ? { live: !turn.done, events: turn.events.length, messageId: turn.messageId, startedAt: turn.startedAt } : { live: false });
+  if (req.query.status === '1') return res.json(turn ? { live: !turn.done, events: turn.count, messageId: turn.messageId, startedAt: turn.startedAt } : { live: false });
   if (!turn) return res.status(404).json({ error: 'No answer in progress' });
   attach(turn, res, Math.max(0, parseInt(req.query.from, 10) || 0));
 });

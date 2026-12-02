@@ -301,13 +301,19 @@ fun App() {
     val inc = Ui.incoming
     LaunchedEffect(inc, mode) {
         if (inc == null || mode == Mode.NONE) return@LaunchedEffect
+        // Clearing Ui.incoming changes this effect's key, which cancels the effect ("The coroutine scope left the
+        // composition"). Hand the work to Chat's own long-lived scope so the page upload and first send always finish.
         Ui.incoming = null
         Chat.newChat(); Ui.editing = null
-        if (inc.url != null) Chat.shareContext(inc.url, inc.title, inc.text, inc.selection)
-        inc.files.forEach { Ui.act.attach(it) }
-        when {
-            inc.prompt != null -> Chat.send(inc.prompt)
-            inc.draft != null -> Ui.draft = inc.draft
+        Chat.scope.launch {
+            val shared = inc.url == null || Chat.shareContext(inc.url, inc.title, inc.text, inc.selection)
+            val link = if (shared) "" else "${inc.title.ifBlank { inc.url!! }}\n${inc.url}\n\n"
+            inc.files.forEach { Ui.act.attach(it) }
+            when {
+                inc.prompt != null -> Chat.send(link + inc.prompt)
+                inc.draft != null -> Ui.draft = link + inc.draft
+                link.isNotEmpty() -> Ui.draft = link
+            }
         }
     }
     LaunchedEffect(mode) { if (mode == Mode.ACCOUNT) Ui.welcome = false }

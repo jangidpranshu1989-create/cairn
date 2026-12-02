@@ -82,6 +82,10 @@ object Prefs {
     var darkPages by bool("darkPages", false)            // algorithmic darkening of web content
     var saveHistory by bool("saveHistory", true)
     var restoreTabs by bool("restoreTabs", true)
+    var autoCloseTabsDays by int("autoCloseTabsDays", 14)     // close tabs unused for this many days (0 = never)
+    var closeDuplicateTabs by bool("closeDuplicateTabs", true) // the same page open twice → keep the newest
+    var lastTidyAt by long("lastTidyAt", 0L)
+    var autoClosedJson by str("autoClosedTabs", "[]")
     var httpsUpgrade by bool("httpsUpgrade", true)
     var compactBar by bool("compactBar", true)           // shrink the address bar while scrolling
     var pullToRefresh by bool("pullToRefresh", true)     // pull down at the very top of a page to reload
@@ -118,6 +122,7 @@ object Prefs {
     /** Sites you've approved a payment on yourself (fingerprint). Autopay only ever runs on these. */
     var payMerchants by str("payMerchants", "")
     var replyLanguage by str("replyLanguage", "auto")
+    var translateTo by str("translateTo", "")              // last language picked in Translate (remembered)
     var shoppingCountry by str("shoppingCountry", "IN")
     var agentMaxSteps by int("agentMaxStepsV2", 45)
     var agentUseProfile by bool("agentUseProfile", true)

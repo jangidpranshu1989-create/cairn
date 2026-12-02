@@ -422,14 +422,7 @@ private fun ItemView(it: Item) {
                 SmallAct(Ic.Share, "Share") { shareText(ctx, "${it.title}\n\n${it.markdown}\n\n${it.url}" + foundVia()) }
             }
         }
-        is MindmapItem -> Card {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Ic.AccountTree, null, Modifier.size(16.dp), tint = C.muted); Spacer(Modifier.width(8.dp))
-                Text("Mind map", color = C.muted, fontSize = 12.5.sp)
-            }
-            Spacer(Modifier.height(10.dp))
-            MindNode(it.tree, 0)
-        }
+        is MindmapItem -> MindMapCard(it)
         is FileItem -> FileCard(it)
         is SourcesItem -> Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             it.sources.forEach { (title, url, _) ->
@@ -725,25 +718,6 @@ private fun ProductRow(x: Product) {
             Spacer(Modifier.width(6.dp))
             Text("Add to cart", color = C.text, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clip(RoundedCornerShape(10.dp)).border(1.dp, C.line2, RoundedCornerShape(10.dp))
                 .clickable { Agent.run("Add \"${x.title.take(90)}\" from ${x.store} to my cart: ${x.url}") }.padding(horizontal = 10.dp, vertical = 6.dp))
-        }
-    }
-}
-
-@Composable
-private fun MindNode(n: JSONObject, depth: Int) {
-    var open by remember { mutableStateOf(depth < 2) }
-    val kids = n.optJSONArray("children")
-    val has = kids != null && kids.length() > 0
-    Column(Modifier.padding(start = if (depth == 0) 0.dp else 14.dp)) {
-        Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = has) { open = !open }.padding(vertical = 5.dp, horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (depth > 0) Box(Modifier.size(if (depth == 1) 7.dp else 5.dp).clip(CircleShape).background(if (depth == 1) C.agent else C.faint))
-            if (depth > 0) Spacer(Modifier.width(9.dp))
-            Text(n.optString("title"), color = if (depth == 0) C.text else if (depth == 1) C.text else C.muted, fontSize = if (depth == 0) 16.sp else if (depth == 1) 14.sp else 13.sp,
-                fontWeight = if (depth < 2) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.weight(1f, false))
-            if (has && depth > 0) Icon(if (open) Ic.ExpandLess else Ic.ExpandMore, null, Modifier.size(16.dp), tint = C.faint)
-        }
-        if (open && has) Column(Modifier.padding(start = if (depth == 0) 0.dp else 3.dp).border(width = 0.dp, color = Color.Transparent)) {
-            for (i in 0 until kids!!.length()) kids.optJSONObject(i)?.let { MindNode(it, depth + 1) }
         }
     }
 }

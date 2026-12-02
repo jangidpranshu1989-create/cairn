@@ -2,6 +2,16 @@
 
 All notable changes to Cairn (browser for desktop and Android, Cairn Chat and Cairn Cloud). Versions follow the browser release tag; Cairn Chat has its own version in brackets where it changed. Full notes and downloads are on [GitHub Releases](https://github.com/jangidpranshu1989-create/cairn/releases).
 
+## [3.9.7] — 2026-12-01 (Cairn Chat 1.8.1)
+
+- Cairn Search is more accurate: DuckDuckGo and Bing results are merged and ranked by agreement and source quality, the top 5 pages are read, and answers follow strict "only what the sources say" rules. When nothing reliable is found, a fallback card offers deep research, Google, Bing, Wikipedia or a rephrase instead of guessing. The agent's web_search retries once with a simpler query and then asks you how to continue.
+- Long screenshots no longer include the "Thinking" panel or live preview; only the page is captured.
+- Translation works again and supports 46 languages (Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Urdu and more, plus Hinglish). A new language picker remembers your choice, translates long pages in fast parallel batches with an AI fallback, and can show the original.
+- Mind maps redesigned: two-sided professional layout with curved links, pinch-zoom and pan, collapse/expand branches, notes, outline view, full screen, and save as a sharp PNG, copy or share.
+- Tabs manage themselves: tabs unused for 14 days (configurable: never, 1, 3, 7, 14 or 30 days), duplicate tabs and spare blank tabs are closed automatically. A banner in the tab switcher and Settings → Tabs let you restore them.
+- New Support & contact screen: support Cairn with UPI (opens GPay, PhonePe, Paytm, BHIM or any UPI app), email jangid.pranshu1989@gmail.com, WhatsApp or call +91 85294 18454, and send bug reports with your app version.
+- Cairn Chat: fixed "Couldn't share the page: The coroutine scope left the composition" when using "Ask Cairn Chat about this page". The share now survives the screen switch, retries once, and if the upload still fails the page title and link are added to your message.
+
 ## [3.9.6] — 2026-12-01 (Cairn Chat 1.8.0)
 
 - Cairn browser integration: when Cairn Chat and the Cairn browser (same signing key) are on the same phone, web_search and browse run on the phone through the browser — Cairn Search plus the top articles, and a real background WebView for open/click/site search/back with a screenshot. Only public sites are opened; the server falls back to its own search and browser if the phone is slow or offline.

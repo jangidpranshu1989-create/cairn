@@ -166,12 +166,16 @@ fun App(webHost: FrameLayout, bgHost: FrameLayout) {
         }
         AnimatedVisibility(Ui.tabSwitcher, enter = fadeIn(tween(160)) + scaleIn(cairnSpring(), initialScale = .96f), exit = fadeOut(tween(140)) + scaleOut(targetScale = .97f)) { TabSwitcher() }
         AnimatedVisibility(Ui.omnibox, enter = fadeIn(tween(140)) + slideInVertically(cairnSpring()) { it / 14 }, exit = fadeOut(tween(110))) { Omnibox() }
-        AssistantSheet()
+        // While a screenshot frame is copied, Cairn's own overlays are made invisible (not removed, so the sheet keeps its
+        // state): a long screenshot must show the page only, never the agent's "Thinking…" panel or live preview.
+        val hide = Modifier.fillMaxSize().graphicsLayer { alpha = if (Ui.capturing) 0f else 1f }
+        Box(hide) { AssistantSheet() }
         if (Ui.profile) ProfileSheet { Ui.profile = false }
         // Live preview of background agent pages floats above everything except dialogs
-        Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) { LivePreview(Modifier.align(Alignment.TopEnd).padding(top = 64.dp, end = 12.dp)) }
+        Box(hide.statusBarsPadding().navigationBarsPadding()) { LivePreview(Modifier.align(Alignment.TopEnd).padding(top = 64.dp, end = 12.dp)) }
         if (Ui.menu) MainMenu()
         if (Ui.siteInfo) SiteInfoSheet()
+        TranslateSheet()
         Ui.linkMenu?.let { LinkMenuSheet(it) }
         Ui.prompt?.let { SitePromptDialog(it) }
         OneTapSheet()
@@ -666,6 +670,13 @@ fun TabSwitcher() {
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { Ui.tabSwitcher = false }) { Text("Done", color = C.text, fontWeight = FontWeight.Medium) }
         }
+        if (!devices && !private && Browser.lastTidyCount > 0) Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.surface2)
+            .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Ic.Tab, null, tint = C.muted, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(10.dp))
+            Text("Cairn closed ${Browser.lastTidyCount} unused tabs", color = C.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = { Browser.restoreAutoClosed() }) { Text("Restore", color = C.agent, fontWeight = FontWeight.Medium) }
+            IconBtn(Ic.Close, "Dismiss", tint = C.faint, size = 36.dp) { Browser.lastTidyCount = 0 }
+        }
         if (devices) RemoteTabsList(Modifier.weight(1f).fillMaxWidth())
         else if (list.isEmpty()) EmptyState(if (private) Ic.VisibilityOff else Ic.Tab, if (private) "No private tabs" else "No tabs",
             if (private) "Private tabs don't save history or cookies." else "Open a new tab to start browsing.", Modifier.weight(1f).fillMaxWidth())
@@ -779,7 +790,7 @@ fun MainMenu() {
                     QuickAct(Ic.Translate, if (tab!!.translated != null) "Original" else "Translate") {
                         close()
                         if (tab.translated != null) { tab.translated = null; Browser.reload(tab) }
-                        else { Ui.assistant = true; Agent.translate(java.util.Locale.getDefault().getDisplayLanguage(java.util.Locale.ENGLISH).ifBlank { "English" }) }
+                        else Ui.translatePicker = true      // pick from 45+ languages (last choice and the phone's language on top)
                     }
                 }
                 Spacer(Modifier.height(6.dp))
@@ -826,6 +837,7 @@ fun MainMenu() {
                 }
             }
             MenuRow(Ic.Settings, "Settings") { Ui.go("settings") }
+            MenuRow(Ic.Payments, "Support & contact") { Ui.go("settings/support") }
             if (page && Prefs.shield) Text(if (tab!!.blocked > 0) "Shield blocked ${tab.blocked} trackers on this page" else "Shield is on. No trackers found on this page.",
                 color = C.faint, fontSize = 12.sp, modifier = Modifier.padding(start = 20.dp, top = 10.dp, bottom = 4.dp))
         }

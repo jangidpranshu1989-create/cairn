@@ -89,6 +89,7 @@ fun Screens(route: String) {
             "settings/files" -> FilesScreen()
             "settings/about" -> AboutScreen()
             "settings/support" -> SupportScreen()
+            "settings/pro" -> ProScreen()
             "settings/profile" -> ProfileScreen()
             "settings/cards" -> CardsScreen()
             "settings/prices" -> PricesScreen()
@@ -508,7 +509,8 @@ fun SettingsHome() {
         val ctx = LocalContext.current
         Group {
             Row2(Ic.Notifications, "Notifications", null, onClick = { ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)) }); Divider()
-            Row2(Ic.Payments, "Support & contact", "Pay with UPI, email or WhatsApp us", onClick = { Ui.go("settings/support") }); Divider()
+            Row2(Ic.WorkspacePremium, "Cairn Pro", if (app.cairn.browser.data.Plan.isPro) "Active until ${app.cairn.browser.data.Plan.untilLabel()}" else "Free plan · unlimited agent from ₹199/month", onClick = { Ui.go("settings/pro") }); Divider()
+            Row2(Ic.Payments, "Support & contact", "Email or WhatsApp us", onClick = { Ui.go("settings/support") }); Divider()
             Row2(Ic.Info, "About Cairn", "Version ${BuildConfig.VERSION_NAME}", onClick = { Ui.go("settings/about") })
         }
     }

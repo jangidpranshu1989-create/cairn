@@ -102,6 +102,8 @@ class BrowserActivity : FragmentActivity() {
     }
     private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r -> permCont?.invoke(r); permCont = null }
     private val roleLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { roleCont?.invoke(); roleCont = null }
+    /** UPI apps return "Status=SUCCESS&txnId=…" (or nothing) when the payment screen closes. */
+    val upiLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r -> app.cairn.browser.data.Plan.onUpiResult(r.resultCode, r.data) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()

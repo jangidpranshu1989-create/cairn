@@ -448,7 +448,7 @@ private fun ItemView(it: Item) {
 /** Viral loop: every shared answer carries a small, honest attribution with the download link. */
 fun foundVia() = "\n\n— Found via Cairn AI Browser · ${app.cairn.browser.BuildConfig.SITE}/download"
 
-private fun openSource(url: String) { Haptics.tick(); Ui.assistant = false; Browser.newTab(url, Browser.current?.incognito == true) }
+private fun openSource(url: String) { Haptics.tick(); Ui.assistant = false; if (url.startsWith("cairn://pro")) Ui.go("settings/pro") else Browser.newTab(url, Browser.current?.incognito == true) }
 
 /** An assistant reply: typewriter reveal, inline source pills, a sources row with direct links, actions and follow-ups. */
 @Composable

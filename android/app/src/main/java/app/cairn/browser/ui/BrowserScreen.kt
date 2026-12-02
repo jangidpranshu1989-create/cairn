@@ -837,6 +837,7 @@ fun MainMenu() {
                 }
             }
             MenuRow(Ic.Settings, "Settings") { Ui.go("settings") }
+            MenuRow(Ic.WorkspacePremium, if (app.cairn.browser.data.Plan.isPro) "Cairn Pro" else "Upgrade to Pro", tint = C.agent) { Ui.go("settings/pro") }
             MenuRow(Ic.Payments, "Support & contact") { Ui.go("settings/support") }
             if (page && Prefs.shield) Text(if (tab!!.blocked > 0) "Shield blocked ${tab.blocked} trackers on this page" else "Shield is on. No trackers found on this page.",
                 color = C.faint, fontSize = 12.sp, modifier = Modifier.padding(start = 20.dp, top = 10.dp, bottom = 4.dp))

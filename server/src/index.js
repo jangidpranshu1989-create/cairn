@@ -22,6 +22,7 @@ import { statsRouter } from './stats.js';
 import { ingestRouter } from './analytics.js';
 import { chatbotRouter } from './chatbot/index.js';
 import { readFileSync } from 'node:fs';
+import { sendMail } from './mail.js';
 
 const VERSION = (() => { try { return JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version; } catch { return '0.0.0'; } })();
 const app = express();
@@ -72,6 +73,25 @@ app.post('/api/public/contact', contactLimiter, (req, res) => {
   if (kind === 'contact' && body.trim().length < 5) return res.status(400).json({ error: 'Please write a short message' });
   db.prepare('INSERT INTO messages (kind, name, email, topic, body, ip, created_at) VALUES (?,?,?,?,?,?,?)')
     .run(kind, String(b.name || '').slice(0, 120), email, String(b.topic || '').slice(0, 60), body, req.ip, now());
+  res.json({ ok: true });
+});
+
+// Cairn Pro UPI payments: the app reports each payment (UPI status reply or the UTR the user typed) so the team can
+// match it against the UPI statement. Stored with the contact messages and emailed to support.
+const payLimiter = rateLimit({ windowMs: 60 * 60_000, limit: 20, standardHeaders: true, legacyHeaders: false });
+const PLANS = { monthly: 199, halfyear: 999, annual: 1799 };
+app.post('/api/public/payment', payLimiter, (req, res) => {
+  const b = req.body || {};
+  const plan = String(b.plan || '');
+  if (!PLANS[plan]) return res.status(400).json({ error: 'Unknown plan' });
+  const ref = String(b.ref || '').replace(/[^A-Za-z0-9:]/g, '').slice(0, 40);
+  if (ref.length < 6) return res.status(400).json({ error: 'Missing payment reference' });
+  const email = String(b.email || '').trim().slice(0, 200);
+  const rec = { plan, amount: PLANS[plan], ref, until: Number(b.until) || 0, device: String(b.device || '').slice(0, 80), app: String(b.app || '').slice(0, 20) };
+  db.prepare('INSERT INTO messages (kind, name, email, topic, body, ip, created_at) VALUES (?,?,?,?,?,?,?)')
+    .run('payment', rec.device, email, plan, JSON.stringify(rec), req.ip, now());
+  sendMail(config.supportEmail || 'jangid.pranshu1989@gmail.com', `Cairn Pro payment: ${plan} ₹${rec.amount} (${ref})`,
+    `Plan: ${plan}\nAmount: ₹${rec.amount}\nReference: ${ref}\nUser email: ${email || '-'}\nDevice: ${rec.device || '-'}\nApp: ${rec.app}\nValid until: ${rec.until ? new Date(rec.until).toISOString() : '-'}\n\nMatch this reference in your UPI app (8529418454@fam).`).catch(() => {});
   res.json({ ok: true });
 });
 

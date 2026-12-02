@@ -115,6 +115,11 @@ object Prefs {
     // ---- Agent payments (UPI autopay up to a limit) ----
     var autopay by bool("autopay", false)
     var upiId by secret("upiId")
+    // Cairn Pro subscription (stored encrypted) and today's AI usage for the free plan
+    var planIdS by secret("planId")
+    var planUntilS by secret("planUntil")
+    var planRefS by secret("planRef")
+    var usageJson by str("aiUsage", "{}")
     var payLimit by int("payLimit", 500)                 // per payment, in rupees
     var payDailyLimit by int("payDailyLimit", 1000)      // all agent payments in a day
     var paySpentDay by str("paySpentDay", "")

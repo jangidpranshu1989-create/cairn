@@ -216,7 +216,7 @@ object Browser {
     /** Saves open (non-private) tabs so they come back after the app restarts. */
     fun persist() {
         val a = JSONArray()
-        normalTabs().filter { !it.isNtp && !isBlankUrl(it.url) }.take(60).forEach { a.put(JSONObject().put("u", it.url).put("t", it.title)) }
+        normalTabs().filter { !it.isNtp && !isBlankUrl(it.url) }.take(60).forEach { a.put(JSONObject().put("u", it.url).put("t", it.title).put("a", it.lastActive)) }
         Prefs.tabsJson = JSONObject().put("tabs", a).put("cur", normalTabs().indexOf(current).coerceAtLeast(0)).toString()
     }
 
@@ -225,11 +225,67 @@ object Browser {
         wipePrivate() // a private session left behind by a killed process never comes back
         if (Prefs.restoreTabs) runCatching {
             val j = JSONObject(Prefs.tabsJson); val a = j.getJSONArray("tabs")
-            for (i in 0 until a.length()) tabs.add(Tab(ids.incrementAndGet(), false, a.getJSONObject(i).getString("u")).apply { title = a.getJSONObject(i).optString("t") })
+            for (i in 0 until a.length()) tabs.add(Tab(ids.incrementAndGet(), false, a.getJSONObject(i).getString("u")).apply {
+                title = a.getJSONObject(i).optString("t")
+                // Tabs saved by older versions have no timestamp: count them as used now (never closed by surprise).
+                lastActive = a.getJSONObject(i).optLong("a", System.currentTimeMillis()).takeIf { it > 0 } ?: System.currentTimeMillis()
+            })
             tabs.getOrNull(j.optInt("cur"))?.let { current = it }
             tabs.forEach { loadThumb(it) }
         }
         if (tabs.isEmpty()) newTab() else if (current == null) current = tabs.last()
+        tidyTabs()
+    }
+
+    // ---------------- Automatic tab cleanup ----------------
+    /** Tabs Cairn closed automatically (newest first). They can be brought back from the tab switcher or Settings. */
+    val autoClosed = mutableStateListOf<Pair<String, String>>()
+    /** How many tabs the last cleanup closed (the tab switcher shows a "Restore" banner while this is > 0). */
+    var lastTidyCount by mutableIntStateOf(0)
+
+    /**
+     * Closes tabs the user hasn't opened for [Prefs.autoCloseTabsDays] days (like Chrome's inactive tabs), duplicate
+     * tabs of the same page, and spare empty New Tab pages. Never touches the current tab, a tab the agent is using,
+     * pinned popups or private tabs. Runs at start and at most every few hours while Cairn is open.
+     */
+    fun tidyTabs(force: Boolean = false): Int {
+        loadAutoClosed()
+        val days = Prefs.autoCloseTabsDays
+        val now = System.currentTimeMillis()
+        if (!force && now - Prefs.lastTidyAt < 3 * 60 * 60 * 1000L) return 0
+        Prefs.lastTidyAt = now
+        if (app.cairn.browser.agent.Agent.running) return 0
+        val cur = current
+        fun keep(t: Tab) = t == cur || t.incognito || app.cairn.browser.agent.Agent.controlling == t || (t.popup && t.opener != null) || t.opener == cur && cur != null
+        val stale = if (days > 0) normalTabs().filter { !keep(it) && now - it.lastActive > days * 86_400_000L } else emptyList()
+        // Duplicates: same page open twice or more → keep the most recently used one.
+        fun canon(u: String) = u.substringBefore('#').removeSuffix("/").replace(Regex("^https?://(www\\.|m\\.)?"), "")
+        val dupes = if (Prefs.closeDuplicateTabs) normalTabs().filter { !it.isNtp }.groupBy { canon(it.url) }.values.filter { it.size > 1 }
+            .flatMap { g -> g.sortedByDescending { it.lastActive }.drop(1) }.filter { !keep(it) } else emptyList()
+        val blanks = normalTabs().filter { it.isNtp && !keep(it) }.let { if (cur?.isNtp == true) it else it.drop(1) }
+        val gone = (stale + dupes + blanks).distinct()
+        if (gone.isEmpty()) return 0
+        gone.filter { !it.isNtp }.forEach { autoClosed.add(0, it.url to it.title) }
+        while (autoClosed.size > 60) autoClosed.removeAt(autoClosed.lastIndex)
+        Prefs.autoClosedJson = JSONArray().apply { autoClosed.forEach { (u, t) -> put(JSONObject().put("u", u).put("t", t)) } }.toString()
+        gone.forEach { t -> tabs.remove(t); destroy(t) }
+        if (tabs.isEmpty()) newTab() else if (current !in tabs) select(tabs.maxBy { it.lastActive })
+        persist()
+        lastTidyCount = gone.count { !it.isNtp }
+        return lastTidyCount
+    }
+
+    /** Reopens every tab the last cleanups closed (in the background, in their old order). */
+    fun restoreAutoClosed() {
+        if (autoClosed.isEmpty()) loadAutoClosed()
+        autoClosed.toList().reversed().forEach { (u, t) -> tabs.add(Tab(ids.incrementAndGet(), false, u).apply { title = t }) }
+        autoClosed.clear(); Prefs.autoClosedJson = "[]"; lastTidyCount = 0
+        persist()
+    }
+
+    fun loadAutoClosed() {
+        if (autoClosed.isNotEmpty()) return
+        runCatching { val a = JSONArray(Prefs.autoClosedJson); for (i in 0 until a.length()) a.optJSONObject(i)?.let { autoClosed.add(it.optString("u") to it.optString("t")) } }
     }
 
     /** Restored tabs only get a WebView when first shown. */

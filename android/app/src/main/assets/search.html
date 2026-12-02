@@ -73,6 +73,14 @@ h1{font:600 clamp(23px,6vw,30px)/1.22 InterDisplay,Inter,sans-serif;letter-spaci
 .foot{margin-top:34px;text-align:center;color:var(--faint);font-size:11.5px}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:var(--text);color:var(--bg);padding:9px 16px;border-radius:20px;font-size:13px;font-weight:500;opacity:0;transition:.2s;pointer-events:none}
 .toast.on{opacity:1;transform:translateX(-50%)}
+.fb{border:1px solid var(--line);background:var(--surface);border-radius:16px;padding:16px;margin:4px 0 8px}
+.fb b{display:block;color:var(--text);font-size:15.5px;margin-bottom:4px}
+.fb p{color:var(--muted);font-size:13.5px;margin:0 0 12px;line-height:1.5}
+.fb .opts{display:flex;flex-wrap:wrap;gap:8px}
+.fb .opt{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:18px;background:var(--raised);color:var(--text);font:500 13.5px Inter,sans-serif;border:1px solid var(--line);text-decoration:none;cursor:pointer}
+.fb .opt.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+.fb form{display:flex;gap:8px;margin-top:12px}
+.fb input{flex:1;min-width:0;height:38px;border-radius:19px;border:1px solid var(--line);background:var(--bg);color:var(--text);padding:0 14px;font:400 14px Inter,sans-serif}
 .hide{display:none!important}
 </style>
 </head>
@@ -175,20 +183,42 @@ h1{font:600 clamp(23px,6vw,30px)/1.22 InterDisplay,Inter,sans-serif;letter-spaci
       return '<a class="rel" href="/?q=' + encodeURIComponent(s) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><span>' + esc(s) + '</span>' + arrow + '</a>';
     }).join('');
   }
+  // When Cairn can't find a reliable answer it never guesses: it asks the user how to continue.
+  var HI = (document.documentElement.lang === 'hi') || /\b(kya|kaise|kab|kahan|kyu|kitna|kitne|batao|hai|h)\b/i.test(Q);
+  var T = HI ? { title: 'Pakka jawab nahi mila', sub: 'Kaise aage badhun?', deep: 'Cairn agent se gehri research', g: 'Google par dekho', b: 'Bing par dekho', w: 'Wikipedia', re: 'Sawal badal ke pucho', go: 'Search' }
+             : { title: "Couldn't find a reliable answer", sub: 'How should Cairn continue?', deep: 'Deep research with Cairn agent', g: 'Search Google', b: 'Search Bing', w: 'Wikipedia', re: 'Rephrase your question', go: 'Search' };
+  function fallbackHtml(why){
+    var e = encodeURIComponent(Q);
+    return '<div class="fb"><b>' + esc(T.title) + '</b><p>' + esc(why ? why + ' ' + T.sub : T.sub) + '</p><div class="opts">' +
+      '<a class="opt primary" id="fbDeep" href="cairn://ask?q=' + e + '">' + esc(T.deep) + '</a>' +
+      '<a class="opt" href="https://www.google.com/search?q=' + e + '">' + esc(T.g) + '</a>' +
+      '<a class="opt" href="https://www.bing.com/search?q=' + e + '">' + esc(T.b) + '</a>' +
+      '<a class="opt" href="https://' + (HI ? 'hi' : 'en') + '.wikipedia.org/w/index.php?search=' + e + '">' + esc(T.w) + '</a>' +
+      '</div><form id="fbForm"><input id="fbQ" placeholder="' + esc(T.re) + '" value="' + esc(Q) + '"><button class="opt primary" type="submit">' + esc(T.go) + '</button></form></div>';
+  }
+  function wireFallback(){
+    var d = $('fbDeep'); if (d && window.cairn && window.cairn.invoke) d.onclick = function(ev){ ev.preventDefault(); window.cairn.invoke('ui:ask', 'Research this in depth across several sites and give me a sourced answer: ' + Q); };
+    var f = $('fbForm'); if (f) f.onsubmit = function(ev){ ev.preventDefault(); var v = $('fbQ').value.trim(); if (v) location.href = '/?q=' + encodeURIComponent(v); };
+  }
   function noResults(msg){
     $('srcSec').classList.add('hide'); $('ansSec').classList.add('hide');
-    $('results').innerHTML = '<div class="empty"><b>' + esc(msg) + '</b>Check your spelling, try fewer words, or <a href="" style="color:var(--link);font-weight:600">try again</a>.</div>';
+    $('results').innerHTML = fallbackHtml(msg); wireFallback();
+  }
+  function noAnswer(why){
+    $('answer').innerHTML = fallbackHtml(why); $('acts').classList.add('hide'); wireFallback();
   }
 
   function streamAnswer(){
     var el = $('answer');
     fetch('/api/answer?q=' + encodeURIComponent(Q)).then(function(res){
       var reader = res.body.getReader(), dec = new TextDecoder(), pending = false;
-      var paint = function(){ pending = false; el.innerHTML = md(answerText, true); };
+      var paint = function(){ pending = false; if (/^\s*N(O(_(A(N(S(W(E(R)?)?)?)?)?)?)?)?\s*$/.test(answerText.slice(0, 12)) || /^\s*NO_ANSWER/.test(answerText)) return; el.innerHTML = md(answerText, true); };
       function pump(){
         return reader.read().then(function(x){
           if (x.done){
-            if (answerText.indexOf('\u0000ERR:') >= 0){ el.innerHTML = '<p class="note">' + esc(answerText.split('\u0000ERR:')[1]) + '</p>'; return; }
+            if (answerText.indexOf('\u0000ERR:') >= 0){ el.innerHTML = '<p class="note">' + esc(answerText.split('\u0000ERR:')[1]) + '</p>' + fallbackHtml(''); wireFallback(); return; }
+            var na = answerText.match(/^\s*NO_ANSWER\s*([\s\S]*)$/);
+            if (na){ answerText = ''; noAnswer(na[1].trim().split('\n')[0]); return; }
             el.innerHTML = md(answerText, false); $('acts').classList.remove('hide'); return;
           }
           answerText = (answerText + dec.decode(x.value, { stream: true })).replace(/【(\d{1,2})(?:†[^】]*)?】/g, '[$1]');

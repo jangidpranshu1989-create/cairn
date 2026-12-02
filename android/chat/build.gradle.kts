@@ -33,8 +33,8 @@ android {
         applicationId = "app.cairn.chat"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "1.8.0"
+        versionCode = 15
+        versionName = "1.8.1"
         buildConfigField("String", "DEFAULT_SERVER", "\"${(project.findProperty("cairnServer") as String?) ?: "https://cairn-cloud-zzhe.onrender.com"}\"")
     }
 

@@ -80,6 +80,8 @@ object Ui {
     var chats by mutableStateOf(false)                    // chat history list inside the assistant
     var profile by mutableStateOf(false)                  // Chrome-style account sheet
     var attachTray by mutableStateOf(false)               // widget "Photo": open the attach tray in the assistant
+    var translatePicker by mutableStateOf(false)          // language picker for Translate page
+    var capturing by mutableStateOf(false)                // a screenshot is being taken: hide every Cairn overlay for a frame
     val stack = ArrayDeque<String>()
 
     fun go(s: String) { screen?.let { stack.addLast(it) }; screen = s; menu = false; tabSwitcher = false }
@@ -100,6 +102,8 @@ class BrowserActivity : FragmentActivity() {
     }
     private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r -> permCont?.invoke(r); permCont = null }
     private val roleLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { roleCont?.invoke(); roleCont = null }
+    /** UPI apps return "Status=SUCCESS&txnId=…" (or nothing) when the payment screen closes. */
+    val upiLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r -> app.cairn.browser.data.Plan.onUpiResult(r.resultCode, r.data) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -153,6 +157,8 @@ class BrowserActivity : FragmentActivity() {
         app.cairn.browser.agent.Llm.warm() // wake Cairn Cloud (free tier sleeps when idle) before the first AI request
         if (app.cairn.browser.Crash.consumeRecovered()) { app.cairn.browser.data.Telemetry.event("crash"); toast("Cairn recovered from a problem — your tabs are back") }
         app.cairn.browser.vault.Sync.soon(800)
+        // Auto-manage tabs: close ones unused for a long time, duplicates and spare blank tabs (at most every 3 hours).
+        runCatching { Browser.tidyTabs().takeIf { it > 0 }?.let { n -> toast("Closed $n unused ${if (n == 1) "tab" else "tabs"}. Restore from the tab switcher.") } }
     }
 
     override fun onPause() {

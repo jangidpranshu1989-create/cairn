@@ -204,17 +204,36 @@ object PageTools {
         bmp
     }
 
+    /**
+     * One frame of the page for screenshots. Draws ONLY the WebView, so the assistant sheet, its "Thinking…" status,
+     * the live preview or any other Cairn overlay can never end up in a saved screenshot. Some GPU-only content
+     * (video, WebGL) draws blank in software; then the window is copied with every Cairn overlay hidden for a frame.
+     */
     private suspend fun copy(w: WebView): Bitmap = withContext(Dispatchers.Main) {
-        val bmp = Bitmap.createBitmap(w.width, w.height, Bitmap.Config.ARGB_8888)
-        val loc = IntArray(2); w.getLocationInWindow(loc)
-        suspendCancellableCoroutine { c ->
-            PixelCopy.request(Browser.activity.window, Rect(loc[0], loc[1], loc[0] + w.width, loc[1] + w.height), bmp, { r ->
-                if (r == PixelCopy.SUCCESS) c.resume(bmp) else {
-                    // Fallback: software draw of the visible area
-                    Canvas(bmp).apply { translate(-w.scrollX.toFloat(), -w.scrollY.toFloat()) }.also { w.draw(it) }; c.resume(bmp)
-                }
-            }, main)
-        }
+        val drawn = runCatching { viewBitmap(w) }.getOrNull()
+        if (drawn != null && !looksBlank(drawn)) return@withContext drawn
+        drawn?.recycle()
+        val ui = app.cairn.browser.ui.Ui
+        ui.capturing = true
+        try {
+            delay(80)                                   // let Compose hide the overlays before the window is copied
+            val bmp = Bitmap.createBitmap(w.width.coerceAtLeast(1), w.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+            val loc = IntArray(2); w.getLocationInWindow(loc)
+            suspendCancellableCoroutine { c ->
+                PixelCopy.request(Browser.activity.window, Rect(loc[0], loc[1], loc[0] + w.width, loc[1] + w.height), bmp, { r ->
+                    if (r != PixelCopy.SUCCESS) Canvas(bmp).apply { translate(-w.scrollX.toFloat(), -w.scrollY.toFloat()) }.also { w.draw(it) }
+                    c.resume(bmp)
+                }, main)
+            }
+        } finally { ui.capturing = false }
+    }
+
+    /** True when a frame is a single flat colour (what a software draw of GPU-only content looks like). */
+    private fun looksBlank(b: Bitmap): Boolean {
+        if (b.width < 4 || b.height < 4) return true
+        val first = b.getPixel(b.width / 2, b.height / 2)
+        for (yi in 1..9) for (xi in 1..9) if (b.getPixel(b.width * xi / 10, b.height * yi / 10) != first) return false
+        return true
     }
 
     suspend fun visibleScreenshot(t: Tab): Downloads.Saved {

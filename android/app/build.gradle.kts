@@ -29,10 +29,15 @@ android {
         applicationId = "app.cairn.browser"
         minSdk = 26
         targetSdk = 35
-        versionCode = 34
-        versionName = "3.9.6"
+        versionCode = 35
+        versionName = "3.9.7"
         // Default Cairn Cloud server; users can change it in Settings → Account (pairing QR codes carry it automatically)
         buildConfigField("String", "DEFAULT_SERVER", "\"${(project.findProperty("cairnServer") as String?) ?: "https://cairn-cloud-zzhe.onrender.com"}\"")
+        // "Support Cairn" UPI payments: pass -PcairnUpi=name@bank (and optionally -PcairnUpiName=...) or edit the default here.
+        buildConfigField("String", "UPI_ID", "\"${(project.findProperty("cairnUpi") as String?) ?: "8529418454@fam"}\"")
+        buildConfigField("String", "UPI_NAME", "\"${(project.findProperty("cairnUpiName") as String?) ?: "Cairn"}\"")
+        buildConfigField("String", "SUPPORT_EMAIL", "\"jangid.pranshu1989@gmail.com\"")
+        buildConfigField("String", "SUPPORT_PHONE", "\"+918529418454\"")
         buildConfigField("String", "SITE", "\"${(project.findProperty("cairnSite") as String?) ?: "https://jangidpranshu1989-create.github.io/cairn"}\"")
     }
 

@@ -348,8 +348,20 @@ object Chat {
     /** Previous versions of an artifact across this chat (same id). */
     fun versions(id: String): List<Art> = messages.flatMap { it.arts }.filter { it.id == id }.distinctBy { it.version }.sortedBy { it.version }
 
-    suspend fun shareContext(url: String, title: String, text: String, selection: String) {
-        runCatching { Api.context(url, title, text, selection) }.onSuccess { pendingContext = it to PageRef(url, title.ifBlank { url }) }
-            .onFailure { banner = "Couldn't share the page: ${it.message}" }
+    /** Uploads the page for the next question. Returns false when it couldn't (the caller then falls back to the link). */
+    suspend fun shareContext(url: String, title: String, text: String, selection: String): Boolean {
+        // Retry once on a flaky network; never surface a cancellation as an error. If the upload still fails the page
+        // is attached as a plain link so the question can go ahead instead of dead-ending on a banner.
+        var last: Throwable? = null
+        repeat(2) { attempt ->
+            try {
+                val id = Api.context(url, title, text, selection)
+                pendingContext = id to PageRef(url, title.ifBlank { url }); return true
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Throwable) { last = e; if (attempt == 0) kotlinx.coroutines.delay(800) }
+        }
+        val why = friendly(last as? Exception ?: Exception(last?.message)) ?: "network error"
+        banner = "Couldn't attach the page details ($why). The page link was added to your message instead."
+        return false
     }
 }

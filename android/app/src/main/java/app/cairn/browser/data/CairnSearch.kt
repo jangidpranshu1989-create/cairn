@@ -49,15 +49,53 @@ object CairnSearch {
     // ---------------------------------------------------------------- results
     fun results(q: String): List<WebResult> {
         val key = q.trim().lowercase()
+        if (key.isEmpty()) return emptyList()
         synchronized(cache) { cache[key] }?.let { return it }
-        // Two independent indexes in parallel: DuckDuckGo first, Bing instantly if DDG is slow or blocked on this network.
+        // Two independent indexes in parallel, then fused: a page both DuckDuckGo and Bing rank high is far more likely
+        // to be the right answer than the first hit of either one alone (reciprocal-rank fusion + consensus boost).
         val bingF = java.util.concurrent.CompletableFuture.supplyAsync { runCatching { bing(q) }.getOrDefault(emptyList()) }
-        val r = runCatching { ddgHtml(q) }.getOrDefault(emptyList())
-            .ifEmpty { runCatching { bingF.get(9, TimeUnit.SECONDS) }.getOrDefault(emptyList()) }
-            .ifEmpty { runCatching { ddgLite(q) }.getOrDefault(emptyList()) }
+        val ddg = runCatching { ddgHtml(q) }.getOrDefault(emptyList()).ifEmpty { runCatching { ddgLite(q) }.getOrDefault(emptyList()) }
+        val bing = runCatching { bingF.get(if (ddg.isEmpty()) 9L else 4L, TimeUnit.SECONDS) }.getOrDefault(emptyList())
+        var r = fuse(q, listOf(ddg, bing))
+        // Nothing at all: retry once with a cleaner query (drops filler words like "please", "batao", "kya hai").
+        if (r.isEmpty()) simplify(q).takeIf { it.isNotBlank() && it != q.trim() }?.let { q2 ->
+            r = fuse(q2, listOf(runCatching { ddgHtml(q2) }.getOrDefault(emptyList()), runCatching { bing(q2) }.getOrDefault(emptyList())))
+        }
         if (r.isNotEmpty()) synchronized(cache) { cache[key] = r }
         return r
     }
+
+    /** Low-value hosts that rarely answer a question directly (pushed down, never removed). */
+    private val WEAK = Regex("(^|\\.)(pinterest\\.[a-z.]+|facebook\\.com|instagram\\.com|tiktok\\.com|x\\.com|twitter\\.com|linkedin\\.com/posts|scribd\\.com|slideshare\\.net)$")
+    /** Hosts that are usually reliable for facts. */
+    private val STRONG = Regex("(^|\\.)(wikipedia\\.org|gov\\.in|nic\\.in|gov|edu|ac\\.in|who\\.int|britannica\\.com|reuters\\.com|thehindu\\.com|indianexpress\\.com|ndtv\\.com|bbc\\.com|bbc\\.co\\.uk|timesofindia\\.indiatimes\\.com|livemint\\.com|moneycontrol\\.com|github\\.com|stackoverflow\\.com|developer\\.android\\.com|mozilla\\.org)$")
+
+    private fun canon(u: String) = u.substringBefore('#').removeSuffix("/").replace(Regex("^https?://(www\\.|m\\.)?"), "").lowercase()
+
+    /** Reciprocal-rank fusion of several result lists, with a boost for consensus, reliable hosts and query-term matches. */
+    internal fun fuse(q: String, lists: List<List<WebResult>>): List<WebResult> {
+        val terms = q.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 2 }.toSet()
+        data class Acc(var r: WebResult, var score: Double = 0.0, var hits: Int = 0)
+        val acc = LinkedHashMap<String, Acc>()
+        lists.forEach { list -> list.forEachIndexed { i, r ->
+            val a = acc.getOrPut(canon(r.url)) { Acc(r) }
+            a.score += 1.0 / (60 + i); a.hits++
+            if (r.snippet.length > a.r.snippet.length) a.r = a.r.copy(snippet = r.snippet)
+        } }
+        return acc.values.onEach { a ->
+            val h = a.r.host
+            if (a.hits > 1) a.score *= 1.35
+            if (STRONG.containsMatchIn(h)) a.score *= 1.15
+            if (WEAK.containsMatchIn(h)) a.score *= 0.7
+            if (terms.isNotEmpty()) {
+                val text = (a.r.title + " " + a.r.snippet).lowercase()
+                a.score *= 1.0 + 0.25 * terms.count { text.contains(it) } / terms.size
+            }
+        }.sortedByDescending { it.score }.take(10).mapIndexed { i, a -> a.r.copy(n = i + 1) }
+    }
+
+    private val FILLER = Regex("(?i)\\b(please|pls|plz|kindly|can you|could you|tell me|batao|bata do|btao|bta do|kya hai|kya h|kaun hai|kon hai|ke baare me|ke bare me|about|what is|who is|search|find|dhundo|dhoondo)\\b")
+    internal fun simplify(q: String) = q.replace(FILLER, " ").replace(Regex("[?!.]+"), " ").replace(Regex("\\s+"), " ").trim()
 
     private fun strip(s: String) = android.text.Html.fromHtml(s, 0).toString().replace(Regex("\\s+"), " ").trim()
     private fun clean(u0: String): String? {
@@ -134,17 +172,19 @@ object CairnSearch {
         }
         val sys = """You are Cairn, the answer engine inside the Cairn browser. Today is $today.
 Answer the user's search using ONLY the numbered sources below. Cite every factual sentence with the source number in square brackets right after it, like [1] or [2][4]. Never invent sources, numbers or links.
-Start with a direct 1–2 sentence answer. Then add short sections or bullets only if they help. Use **bold** for key facts. Keep it under 220 words. If sources disagree or don't answer it, say so briefly.
+Start with a direct 1–2 sentence answer. Then add short sections or bullets only if they help. Use **bold** for key facts. Keep it under 220 words.
+Accuracy rules: prefer official, recent and well-known sources; for numbers, dates and prices use only values that appear in a source and mention when sources disagree. Answer exactly what was asked (the right person, product, model, year and place), not something similar.
+If the sources do NOT clearly answer the question, do not guess: reply with the single word NO_ANSWER on the first line, then one short line (in the user's language) saying what is missing.
 $lang"""
         return JSONArray().put(JSONObject().put("role", "system").put("content", sys))
             .put(JSONObject().put("role", "user").put("content", "Search: $q\n\nSources:\n$ctx"))
     }
 
     /** Fetches the top pages in parallel (bounded) so answers are grounded in more than snippets. */
-    fun readTop(results: List<WebResult>, n: Int = 4): Map<Int, String> = runBlocking(Dispatchers.IO) {
-        withTimeoutOrNull(5_000) {
-            results.take(n).map { r -> async { r.n to pageText(r.url) } }.awaitAll().toMap()
-        } ?: emptyMap()
+    fun readTop(results: List<WebResult>, n: Int = 5): Map<Int, String> = runBlocking(Dispatchers.IO) {
+        // Each page gets its own deadline, so one slow site can't throw away the pages that already arrived.
+        results.take(n).map { r -> async { r.n to (withTimeoutOrNull(6_000) { pageText(r.url) } ?: "") } }.awaitAll()
+            .filter { it.second.isNotBlank() }.toMap()
     }
 
     // ---------------------------------------------------------------- WebView integration

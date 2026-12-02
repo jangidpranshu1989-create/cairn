@@ -88,6 +88,8 @@ fun Screens(route: String) {
             "settings/pair" -> PairScreen()
             "settings/files" -> FilesScreen()
             "settings/about" -> AboutScreen()
+            "settings/support" -> SupportScreen()
+            "settings/pro" -> ProScreen()
             "settings/profile" -> ProfileScreen()
             "settings/cards" -> CardsScreen()
             "settings/prices" -> PricesScreen()
@@ -507,6 +509,8 @@ fun SettingsHome() {
         val ctx = LocalContext.current
         Group {
             Row2(Ic.Notifications, "Notifications", null, onClick = { ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)) }); Divider()
+            Row2(Ic.WorkspacePremium, "Cairn Pro", if (app.cairn.browser.data.Plan.isPro) "Active until ${app.cairn.browser.data.Plan.untilLabel()}" else "Free plan · unlimited agent from ₹199/month", onClick = { Ui.go("settings/pro") }); Divider()
+            Row2(Ic.Payments, "Support & contact", "Email or WhatsApp us", onClick = { Ui.go("settings/support") }); Divider()
             Row2(Ic.Info, "About Cairn", "Version ${BuildConfig.VERSION_NAME}", onClick = { Ui.go("settings/about") })
         }
     }
@@ -559,6 +563,14 @@ fun GeneralSettings() {
         SectionLabel("Tabs")
         Group {
             Toggle(Ic.Restore, "Reopen tabs on start", "Pick up where you left off", Prefs.restoreTabs) { Prefs.restoreTabs = it }; Divider()
+            Choice("Close unused tabs", listOf("0" to "Never", "1" to "After 1 day", "3" to "After 3 days", "7" to "After 7 days", "14" to "After 14 days", "30" to "After 30 days"),
+                Prefs.autoCloseTabsDays.toString(), { Prefs.autoCloseTabsDays = it.toInt(); Prefs.lastTidyAt = 0L }, Ic.Tab); Divider()
+            Toggle(Ic.ContentCopy, "Close duplicate tabs", "The same page open twice keeps only the newest tab", Prefs.closeDuplicateTabs) { Prefs.closeDuplicateTabs = it }; Divider()
+            LaunchedEffect(Unit) { Browser.loadAutoClosed() }
+            Row2(Ic.History, "Tidy tabs now", if (Browser.autoClosed.isEmpty()) "Close unused, duplicate and empty tabs" else "${Browser.autoClosed.size} closed tabs can be restored", onClick = {
+                val n = Browser.tidyTabs(force = true); act.toast(if (n > 0) "Closed $n tabs" else "Nothing to tidy")
+            }); Divider()
+            if (Browser.autoClosed.isNotEmpty()) { Row2(Ic.Restore, "Restore auto-closed tabs", "${Browser.autoClosed.size} tabs", onClick = { Browser.restoreAutoClosed(); act.toast("Tabs restored") }); Divider() }
             Toggle(Ic.Tab, "Open links in background", "Long-press → Open in new tab keeps you on the current page", Prefs.openLinksInBackground) { Prefs.openLinksInBackground = it }; Divider()
             Toggle(Ic.DesktopWindows, "Request desktop sites", "Use for every new tab", Prefs.desktopDefault) { Prefs.desktopDefault = it }
         }
@@ -1304,7 +1316,8 @@ fun AboutScreen() {
             Row2(Ic.Gavel, "Terms of Service", null, onClick = { openUrl("${BuildConfig.SITE}/terms.html") }); Divider()
             Row2(Ic.Security, "Security", null, onClick = { openUrl("${BuildConfig.SITE}/security.html") }); Divider()
             Row2(Ic.NewReleases, "What's new", null, onClick = { openUrl("${BuildConfig.SITE}/changelog.html") }); Divider()
-            Row2(Ic.Mail, "Contact support", null, onClick = { openUrl("${BuildConfig.SITE}/contact.html") })
+            Row2(Ic.Mail, "Contact support", Support.EMAIL, onClick = { Ui.go("settings/support") }); Divider()
+            Row2(Ic.Payments, "Support Cairn with UPI", null, onClick = { Ui.go("settings/support") })
         }
         Spacer(Modifier.height(20.dp))
         Text("© 2026 Cairn. Built on Chromium and open-source software.", color = C.faint, fontSize = 12.sp)

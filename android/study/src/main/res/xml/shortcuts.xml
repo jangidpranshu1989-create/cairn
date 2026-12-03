@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="note" android:enabled="true" android:icon="@drawable/ic_stat" android:shortcutShortLabel="@string/sc_note">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="app.cairn.study" android:targetClass="app.cairn.study.ui.MainActivity"><extra android:name="screen" android:value="newnote" /></intent>
+    </shortcut>
+    <shortcut android:shortcutId="focus" android:enabled="true" android:icon="@drawable/ic_stat" android:shortcutShortLabel="@string/sc_focus">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="app.cairn.study" android:targetClass="app.cairn.study.ui.MainActivity"><extra android:name="screen" android:value="focus" /></intent>
+    </shortcut>
+    <shortcut android:shortcutId="guru" android:enabled="true" android:icon="@drawable/ic_stat" android:shortcutShortLabel="@string/sc_guru">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="app.cairn.study" android:targetClass="app.cairn.study.ui.MainActivity"><extra android:name="screen" android:value="teacher" /></intent>
+    </shortcut>
+</shortcuts>

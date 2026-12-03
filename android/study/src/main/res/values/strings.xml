@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Cairn Study</string>
+    <string name="save_to_study">Save to Cairn Study</string>
+    <string name="widget_streak">Study streak</string>
+    <string name="widget_quick">Quick note</string>
+    <string name="widget_streak_desc">Tick your daily streak and see the next exam countdown</string>
+    <string name="widget_quick_desc">Add a quick note or voice note, ask Guru, start focus</string>
+    <string name="sc_note">New note</string>
+    <string name="sc_focus">Focus</string>
+    <string name="sc_guru">Ask Guru</string>
+</resources>

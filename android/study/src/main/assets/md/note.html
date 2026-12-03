@@ -1,0 +1,44 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="katex.min.css">
+<style>
+:root{--bg:#0c0d10;--text:#edeff2;--muted:#9ba1ab;--line:rgba(255,255,255,.09);--code:#16181c;--accent:#4c8dff;--mark:rgba(255,159,67,.28);--ok:#4ade80}
+body.light{--bg:#f6f7f9;--text:#111317;--muted:#555b66;--line:rgba(16,19,24,.1);--code:#eef0f3;--accent:#1d5fe0;--mark:rgba(230,126,34,.25);--ok:#15803d}
+html,body{margin:0;background:transparent;color:var(--text);font:16px/1.65 -apple-system,Roboto,"Noto Sans","Noto Sans Devanagari",sans-serif;-webkit-tap-highlight-color:transparent}
+#c{padding:4px 18px 140px;word-wrap:break-word}
+body.compact #c{padding:0}
+h1,h2,h3,h4{line-height:1.25;margin:1.1em 0 .45em;letter-spacing:-.01em}h2{font-size:1.5em}h3{font-size:1.25em}h4{font-size:1.08em}
+p{margin:.55em 0}a{color:var(--accent);text-decoration:none}a.wiki{background:rgba(76,141,255,.14);padding:1px 6px;border-radius:6px;font-weight:600}
+a.wiki.missing{opacity:.7;border-bottom:1px dashed var(--accent)}
+ul,ol{padding-left:1.3em;margin:.4em 0}li{margin:.18em 0}
+li:has(> .task-item){list-style:none;margin-left:-1.3em}
+.task-item{display:flex;gap:10px;align-items:flex-start}.task-item input{appearance:none;-webkit-appearance:none;width:20px;height:20px;min-width:20px;border:2px solid var(--muted);border-radius:6px;margin-top:3px}
+.task-item input:checked{background:var(--ok);border-color:var(--ok);background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M5 12l5 5L20 7' stroke='white' stroke-width='3' fill='none'/></svg>")}
+.task-item.done span{opacity:.55;text-decoration:line-through}
+blockquote{margin:.6em 0;padding:.2em 1em;border-left:3px solid var(--accent);color:var(--muted)}
+code{font:13.5px/1.5 ui-monospace,"JetBrains Mono",monospace;background:var(--code);padding:2px 6px;border-radius:6px}
+.code{background:var(--code);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin:.7em 0}.code-bar{font-size:12px;color:var(--muted);padding:6px 12px;border-bottom:1px solid var(--line)}
+.code pre{margin:0;padding:12px;overflow-x:auto}.code pre code{background:none;padding:0}
+.math{overflow-x:auto;padding:.3em 0;text-align:center}.katex{font-size:1.08em}
+.table{overflow-x:auto}table{border-collapse:collapse;margin:.6em 0;font-size:14px}td,th{border:1px solid var(--line);padding:6px 10px}th{background:var(--code)}
+hr{border:none;border-top:1px solid var(--line);margin:1.2em 0}mark{background:var(--mark);color:inherit;padding:0 3px;border-radius:4px}
+img.md-img{max-width:100%;border-radius:12px}
+.hljs-keyword,.hljs-built_in{color:#c792ea}.hljs-string{color:#c3e88d}.hljs-number,.hljs-literal{color:#f78c6c}.hljs-comment{color:#697098;font-style:italic}.hljs-title,.hljs-function{color:#82aaff}.hljs-attr,.hljs-variable{color:#ffcb6b}
+body.light .hljs-keyword{color:#7c3aed}body.light .hljs-string{color:#15803d}body.light .hljs-title{color:#1d4ed8}body.light .hljs-comment{color:#94a3b8}
+</style>
+<script src="katex.min.js"></script><script src="highlight.min.js"></script><script src="md.js"></script></head>
+<body><div id="c"></div>
+<script>
+let titles=new Set();
+function show(src,opts){opts=opts||{};document.body.className=(opts.light?'light ':'')+(opts.compact?'compact':'');
+ if(opts.titles)titles=new Set(opts.titles.map(t=>t.toLowerCase()));
+ const c=document.getElementById('c');c.innerHTML=CairnMD.render(src||'');
+ c.querySelectorAll('a.wiki').forEach(a=>{if(!titles.has((a.dataset.t||'').toLowerCase()))a.classList.add('missing')});
+ report();}
+function report(){try{Study.height(Math.ceil(document.getElementById('c').getBoundingClientRect().height))}catch(e){}}
+document.addEventListener('click',e=>{
+ const cb=e.target.closest('input[type=checkbox][data-i]');if(cb){e.preventDefault();Study.toggle(+cb.dataset.i);return}
+ const w=e.target.closest('a.wiki');if(w){e.preventDefault();Study.wiki(w.dataset.t);return}
+ const a=e.target.closest('a[href]');if(a){e.preventDefault();Study.url(a.href)}
+});
+new ResizeObserver(report).observe(document.getElementById('c'));
+</script></body></html>

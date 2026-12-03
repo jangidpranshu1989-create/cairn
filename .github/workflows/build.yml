@@ -85,9 +85,10 @@ jobs:
           chmod +x gradlew && ./gradlew testDebugUnitTest assembleRelease --no-daemon
           (cd app/build/outputs/apk/release && f=$(ls *.apk | head -1) && mv "$f" Cairn-Android.apk)
           (cd chat/build/outputs/apk/release && f=$(ls *.apk | head -1) && mv "$f" Cairn-Chat-Android.apk)
+          (cd study/build/outputs/apk/release && f=$(ls *.apk | head -1) && mv "$f" Cairn-Study-Android.apk)
           # Flat folder: with two source paths upload-artifact keeps app/… and chat/… subfolders, and the release
           # job (merge-multiple into dist/) then can't find Cairn-Android.apk at the top level.
-          mkdir -p dist && cp app/build/outputs/apk/release/Cairn-Android.apk chat/build/outputs/apk/release/Cairn-Chat-Android.apk dist/
+          mkdir -p dist && cp app/build/outputs/apk/release/Cairn-Android.apk chat/build/outputs/apk/release/Cairn-Chat-Android.apk study/build/outputs/apk/release/Cairn-Study-Android.apk dist/
         working-directory: android
       - uses: actions/upload-artifact@v6
         with:
@@ -121,7 +122,7 @@ jobs:
         run: |
           ls -la dist
           for f in Cairn-Setup-x64.exe Cairn-mac-arm64.dmg Cairn-mac-x64.dmg Cairn-mac-arm64.zip Cairn-mac-x64.zip Cairn-linux-x64.AppImage Cairn-linux-x64.deb \
-                   Cairn-Android.apk Cairn-Chat-Android.apk android-update.json latest.yml latest-mac.yml latest-linux.yml; do
+                   Cairn-Android.apk Cairn-Chat-Android.apk Cairn-Study-Android.apk android-update.json latest.yml latest-mac.yml latest-linux.yml; do
             [ -f "dist/$f" ] || { echo "::error::missing $f"; exit 1; }
           done
       - name: Attach all builds to the release

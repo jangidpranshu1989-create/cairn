@@ -63,3 +63,14 @@ Cairn is one product made of four parts that share a single backend, Cairn Cloud
 ## Cairn Chat × Cairn browser bridge
 
 When Cairn Chat sends `client.browser: true` (the Cairn browser with the same signing key is installed and exposes the `app.cairn.browser.web` provider), the server's `web_search` and `browse` tools first ask the phone. The answer stream carries a `{t:"client", id, tool, args, until}` event; Cairn Chat calls the browser's `WebBridgeProvider` (signature-checked) which runs Cairn Search or a background WebView, and posts the result to `POST /api/chatbot/client/:id`. If the phone doesn't answer in time (14 s search, 25 s browse) or fails twice, the server does the work itself. Only public http(s) sites are opened on the phone.
+
+## Cairn Study (`android/study`)
+
+A third Android app (package `app.cairn.study`) signed with the same release key as the browser and Cairn Chat.
+
+- **Data**: Room (`data/Db.kt`) with notes, attachments, flashcards, exams, results, study days, reminders, penalties, teacher messages and focus logs. `notes_fts` and `results_fts` are FTS4 tables kept in sync by Room. Files live in `filesDir/att`.
+- **Notes** render in a WebView (`assets/md/note.html`, served by `WebViewAssetLoader`) with Markdown, KaTeX, highlight.js, task toggles and `[[wiki]]` links calling back into Compose.
+- **Weak topics**: chapter percentages come from `ExamDao.chapterScores()`; a note is weak when its chapter (or title/tags) matches a chapter below the threshold. `Repo.revisionPlan()` and the card queue put weak chapters first; SM-2 intervals are capped so cards come back before the next exam.
+- **Guru** (`ai/Teacher.kt`) calls Groq chat completions with tools (report, notes, cards, exams, reminders, focus, navigation, penalties, `web_search`, `browse`). `web_search`/`browse` go through the Cairn browser's `content://app.cairn.browser.web` provider (signature-checked); without it Guru falls back to Groq's `compound-mini` web search. Voice uses the on-device `SpeechRecognizer` and `TextToSpeech`.
+- **Background**: exact alarms (`service/Services.kt`), a `DailyWorker` for revision reminders, streak warnings and penalties, and Glance widgets (`widget/Widgets.kt`) for streak tick, exam countdown and quick notes.
+- **Privacy**: the Groq key is sealed with an Android Keystore AES key; notes and exam scores can require biometrics; encrypted backups use PBKDF2 + AES-GCM.

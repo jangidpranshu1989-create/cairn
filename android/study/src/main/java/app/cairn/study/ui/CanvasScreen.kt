@@ -82,9 +82,10 @@ fun CanvasScreen(nav: Nav, id: Long, arg: String) {
     val strokes = remember { mutableStateListOf<Ink>() }
     val redo = remember { mutableStateListOf<Ink>() }
     var tool by remember { mutableIntStateOf(0) } // 0 pen 1 hl 2 line 3 eraser
-    var color by remember { mutableStateOf(INKS[2]) }
     var width by remember { mutableFloatStateOf(6f) }
-    var paper by remember { mutableIntStateOf(0) } // 0 dark, 1 white, 2 grid
+    val darkUi = P.dark
+    var color by remember { mutableStateOf(if (darkUi) INKS[0] else INKS[1]) }
+    var paper by remember { mutableIntStateOf(if (darkUi) 0 else 1) } // 0 dark, 1 white, 2 grid
     var live by remember { mutableStateOf<Ink?>(null) }
     var tick by remember { mutableIntStateOf(0) }
     var size by remember { mutableStateOf(IntSize(1080, 1600)) }

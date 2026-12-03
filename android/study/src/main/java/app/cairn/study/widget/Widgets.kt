@@ -43,13 +43,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-private val BG = ColorProvider(Color(0xFF111317))
-private val TILE = ColorProvider(Color(0xFF1C1F25))
-private val TEXT = ColorProvider(Color(0xFFEDEFF2))
-private val MUTED = ColorProvider(Color(0xFF9BA1AB))
-private val FLAME = ColorProvider(Color(0xFFFF9F43))
-private val BLUE = ColorProvider(Color(0xFF4C8DFF))
-private val OK = ColorProvider(Color(0xFF4ADE80))
+private val BG = ColorProvider(Color(0xFFF4F1F9))
+private val TILE = ColorProvider(Color(0xFFCBB7F6))
+private val LEMON = ColorProvider(Color(0xFFF8E79C))
+private val PINK = ColorProvider(Color(0xFFEBAAF3))
+private val INK = ColorProvider(Color(0xFF16141A))
+private val WHITE = ColorProvider(Color(0xFFFFFFFF))
+private val TEXT = INK
+private val MUTED = ColorProvider(Color(0xFF6E6878))
+private val FLAME = INK
+private val BLUE = INK
+private val OK = ColorProvider(Color(0xFF239B62))
 
 object Widgets {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -79,20 +83,18 @@ class StreakWidget : GlanceAppWidget() {
     private fun StreakContent(ctx: Context, streak: Int, done: Boolean, week: List<Boolean>, exam: String?, days: Int?, due: Int) {
         Column(GlanceModifier.fillMaxSize().background(BG).cornerRadius(24.dp).padding(14.dp).clickable(actionStartActivity(openIntent(ctx, "home")))) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = GlanceModifier.fillMaxWidth()) {
-                Text("🔥", style = TextStyle(fontSize = 26.sp))
-                Spacer(GlanceModifier.width(6.dp))
                 Column(GlanceModifier.defaultWeight()) {
                     Text("$streak day streak", style = TextStyle(color = TEXT, fontSize = 17.sp, fontWeight = FontWeight.Bold))
-                    Text(if (done) "Today done ✓" else "Not done yet today", style = TextStyle(color = if (done) OK else MUTED, fontSize = 12.sp))
+                    Text(if (done) "Today done" else "Not done yet today", style = TextStyle(color = if (done) OK else MUTED, fontSize = 12.sp))
                 }
-                Box(GlanceModifier.background(if (done) TILE else FLAME).cornerRadius(18.dp).padding(horizontal = 12.dp, vertical = 8.dp).clickable(actionRunCallback<TickAction>())) {
-                    Text(if (done) "✓" else "Tick", style = TextStyle(color = if (done) OK else ColorProvider(Color(0xFF111317)), fontWeight = FontWeight.Bold, fontSize = 13.sp))
+                Box(GlanceModifier.background(if (done) TILE else INK).cornerRadius(18.dp).padding(horizontal = 14.dp, vertical = 8.dp).clickable(actionRunCallback<TickAction>())) {
+                    Text(if (done) "Done" else "Tick", style = TextStyle(color = if (done) INK else WHITE, fontWeight = FontWeight.Bold, fontSize = 13.sp))
                 }
             }
             Spacer(GlanceModifier.height(10.dp))
             Row(GlanceModifier.fillMaxWidth()) {
                 week.forEachIndexed { i, d ->
-                    Box(GlanceModifier.size(14.dp).background(if (d) FLAME else TILE).cornerRadius(7.dp)) {}
+                    Box(GlanceModifier.size(14.dp).background(if (d) INK else TILE).cornerRadius(7.dp)) {}
                     if (i < week.size - 1) Spacer(GlanceModifier.width(6.dp))
                 }
             }
@@ -103,7 +105,7 @@ class StreakWidget : GlanceAppWidget() {
                     Text(exam ?: "No exam added", style = TextStyle(color = MUTED, fontSize = 11.sp), maxLines = 1)
                 }
                 Spacer(GlanceModifier.width(8.dp))
-                Column(GlanceModifier.defaultWeight().background(TILE).cornerRadius(14.dp).padding(8.dp).clickable(actionStartActivity(openIntent(ctx, "review")))) {
+                Column(GlanceModifier.defaultWeight().background(LEMON).cornerRadius(14.dp).padding(8.dp).clickable(actionStartActivity(openIntent(ctx, "review")))) {
                     Text("$due", style = TextStyle(color = TEXT, fontSize = 16.sp, fontWeight = FontWeight.Bold))
                     Text("cards due", style = TextStyle(color = MUTED, fontSize = 11.sp))
                 }
@@ -121,27 +123,27 @@ class QuickWidget : GlanceAppWidget() {
             Column(GlanceModifier.fillMaxSize().background(BG).cornerRadius(24.dp).padding(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = GlanceModifier.fillMaxWidth()) {
                     Text("Cairn Study", style = TextStyle(color = TEXT, fontWeight = FontWeight.Bold, fontSize = 14.sp), modifier = GlanceModifier.defaultWeight())
-                    Text("🔥 ${s.current}", style = TextStyle(color = FLAME, fontWeight = FontWeight.Bold, fontSize = 14.sp))
+                    Text("${s.current} day streak", style = TextStyle(color = FLAME, fontWeight = FontWeight.Bold, fontSize = 14.sp))
                 }
                 Spacer(GlanceModifier.height(8.dp))
-                Box(GlanceModifier.fillMaxWidth().background(TILE).cornerRadius(16.dp).padding(12.dp).clickable(actionStartActivity(Intent(ctx, QuickNoteActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)))) {
-                    Text("✎  Quick note…", style = TextStyle(color = MUTED, fontSize = 14.sp))
+                Box(GlanceModifier.fillMaxWidth().background(WHITE).cornerRadius(16.dp).padding(12.dp).clickable(actionStartActivity(Intent(ctx, QuickNoteActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)))) {
+                    Text("Quick note…", style = TextStyle(color = MUTED, fontSize = 14.sp))
                 }
                 Spacer(GlanceModifier.height(8.dp))
                 Row(GlanceModifier.fillMaxWidth()) {
-                    Chip(ctx, "🎙 Voice", Intent(ctx, QuickNoteActivity::class.java).putExtra("voice", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), GlanceModifier.defaultWeight())
+                    Chip(ctx, "Voice", TILE, Intent(ctx, QuickNoteActivity::class.java).putExtra("voice", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), GlanceModifier.defaultWeight())
                     Spacer(GlanceModifier.width(6.dp))
-                    Chip(ctx, "✦ Guru", openIntent(ctx, "teacher"), GlanceModifier.defaultWeight())
+                    Chip(ctx, "Guru", PINK, openIntent(ctx, "teacher"), GlanceModifier.defaultWeight())
                     Spacer(GlanceModifier.width(6.dp))
-                    Chip(ctx, "⏱ Focus", openIntent(ctx, "focus"), GlanceModifier.defaultWeight())
+                    Chip(ctx, "Focus", LEMON, openIntent(ctx, "focus"), GlanceModifier.defaultWeight())
                 }
             }
         }
     }
 
     @Composable
-    private fun Chip(ctx: Context, label: String, i: Intent, m: GlanceModifier) {
-        Box(m.background(TILE).cornerRadius(14.dp).padding(vertical = 9.dp).clickable(actionStartActivity(i)), contentAlignment = Alignment.Center) {
+    private fun Chip(ctx: Context, label: String, bg: ColorProvider, i: Intent, m: GlanceModifier) {
+        Box(m.background(bg).cornerRadius(14.dp).padding(vertical = 9.dp).clickable(actionStartActivity(i)), contentAlignment = Alignment.Center) {
             Text(label, style = TextStyle(color = TEXT, fontSize = 12.sp, fontWeight = FontWeight.Medium))
         }
     }

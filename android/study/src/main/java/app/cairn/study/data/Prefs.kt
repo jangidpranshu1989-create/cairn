@@ -44,7 +44,7 @@ class Prefs(ctx: Context) {
     var model: String get() = str("model", "openai/gpt-oss-120b"); set(v) = put("model", v)
     var voiceReplies: Boolean get() = bool("voiceReplies", false); set(v) = put("voiceReplies", v)
     var lockExams: Boolean get() = bool("lockExams", false); set(v) = put("lockExams", v)
-    var dark: Int get() = int("dark", 0); set(v) = put("dark", v) // 0 system, 1 dark, 2 light
+    var dark: Int get() = int("dark", 2); set(v) = put("dark", v) // 0 system, 1 dark, 2 light (default)
     var reviewHour: Int get() = int("reviewHour", 18); set(v) = put("reviewHour", v)
     var lastNudge: Long get() = long("lastNudge", 0); set(v) = put("lastNudge", v)
     var nudge: String get() = str("nudge"); set(v) = put("nudge", v)

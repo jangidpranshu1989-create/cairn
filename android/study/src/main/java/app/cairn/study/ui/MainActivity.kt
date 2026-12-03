@@ -107,7 +107,17 @@ class MainActivity : FragmentActivity() {
             perms.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
         setContent {
             val rev by Repo.prefs.rev.collectAsState()
-            StudyTheme(rev.let { Repo.prefs.dark }) { App(this, pendingIntent) }
+            val mode = rev.let { Repo.prefs.dark }
+            val dark = when (mode) { 1 -> true; 0 -> androidx.compose.foundation.isSystemInDarkTheme(); else -> false }
+            androidx.compose.runtime.DisposableEffect(dark) {
+                val t = android.graphics.Color.TRANSPARENT
+                enableEdgeToEdge(if (dark) androidx.activity.SystemBarStyle.dark(t) else androidx.activity.SystemBarStyle.light(t, t), if (dark) androidx.activity.SystemBarStyle.dark(t) else androidx.activity.SystemBarStyle.light(t, t))
+                onDispose { }
+            }
+            StudyTheme(mode) {
+                var onboarded by remember { mutableStateOf(Repo.prefs.onboarded) }
+                if (!onboarded) OnboardingScreen { Repo.prefs.onboarded = true; onboarded = true } else App(this, pendingIntent)
+            }
         }
     }
 
@@ -147,7 +157,6 @@ fun App(act: MainActivity, pending: androidx.compose.runtime.MutableState<Intent
     BackHandler(enabled = nav.stack.size > 1 || nav.top.name != "home" || quickAdd) { if (quickAdd) quickAdd = false else nav.back() }
 
     Box(Modifier.fillMaxSize().background(P.bg)) {
-        Aurora()
         Box(Modifier.fillMaxSize().haze(haze)) {
             AnimatedContent(nav.top, label = "nav", transitionSpec = { fadeIn() togetherWith fadeOut() }) { r ->
                 Screen(r, nav, act)
@@ -233,17 +242,15 @@ fun Aurora() {
 fun Dock(nav: Nav, haze: HazeState, onAdd: () -> Unit) {
     val p = P
     Row(
-        Modifier.navigationBarsPadding().padding(bottom = 14.dp).clip(RoundedCornerShape(30.dp))
-            .hazeChild(haze, style = HazeStyle(backgroundColor = p.bg, tint = HazeTint(p.frost), blurRadius = 24.dp))
-            .border(1.dp, p.edge, RoundedCornerShape(30.dp)).padding(horizontal = 8.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp),
+        Modifier.navigationBarsPadding().padding(bottom = 14.dp).clip(RoundedCornerShape(50)).background(p.ink).padding(6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         DockItem(Icons.Rounded.Home, "Home", nav.top.name == "home") { nav.go("home") }
         DockItem(Icons.Rounded.Description, "Notes", nav.top.name == "notes") { nav.go("notes") }
-        Box(Modifier.padding(horizontal = 6.dp).size(52.dp).clip(CircleShape).background(GBrush.linearGradient(listOf(Color(0xFF2F6BFF), Color(0xFF6D5BFF)))).clickable(onClick = onAdd), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Add, "Add", tint = Color.White, modifier = Modifier.size(28.dp))
+        Box(Modifier.size(54.dp).clip(CircleShape).background(p.lemon).clickable(onClick = onAdd), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Add, "Create", tint = p.onPastel, modifier = Modifier.size(28.dp))
         }
-        DockItem(Icons.Rounded.School, "Exams", nav.top.name == "exams") { nav.go("exams") }
+        DockItem(Icons.Rounded.School, "Exams", nav.top.name == "exams" || nav.top.name == "exam") { nav.go("exams") }
         DockItem(Icons.Rounded.AutoAwesome, "Guru", nav.top.name == "teacher") { nav.go("teacher") }
     }
 }
@@ -251,17 +258,17 @@ fun Dock(nav: Nav, haze: HazeState, onAdd: () -> Unit) {
 @Composable
 fun DockItem(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
     val p = P
-    Column(Modifier.clip(RoundedCornerShape(22.dp)).background(if (selected) p.accentSoft else Color.Transparent).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, label, tint = if (selected) p.accent else p.muted, modifier = Modifier.size(22.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = if (selected) p.accent else p.muted)
+    val bg by androidx.compose.animation.animateColorAsState(if (selected) p.lilac else Color.White.copy(alpha = 0.08f), label = "dock")
+    Box(Modifier.size(54.dp).clip(CircleShape).background(bg).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, label, tint = if (selected) p.onPastel else Color.White.copy(alpha = 0.85f), modifier = Modifier.size(24.dp))
     }
 }
 
 @Composable
 fun QuickAddSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val p = P
-    Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable(onClick = onDismiss)) {
-        Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 96.dp).clip(RoundedCornerShape(28.dp)).background(p.surface).border(1.dp, p.edge, RoundedCornerShape(28.dp)).clickable(enabled = false) {}.padding(16.dp)) {
+    Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable(onClick = onDismiss)) {
+        Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 96.dp).clip(RoundedCornerShape(32.dp)).background(p.surface).clickable(enabled = false) {}.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Create", style = MaterialTheme.typography.titleLarge, color = p.text, modifier = Modifier.weight(1f))
                 IconBtn(Icons.Rounded.Close, "Close", onDismiss)
@@ -274,8 +281,8 @@ fun QuickAddSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
             items.chunked(4).forEach { row ->
                 Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { (k, label, ic) ->
-                        Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(p.surface2).clickable { onPick(k) }.padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(Modifier.size(40.dp).clip(CircleShape).background(p.accentSoft), contentAlignment = Alignment.Center) { Icon(ic, null, tint = p.accent, modifier = Modifier.size(22.dp)) }
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).background(p.surface2).clickable { onPick(k) }.padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.size(46.dp).clip(CircleShape).background(listOf(p.lilac, p.lemon, p.pink)[items.indexOfFirst { it.first == k } % 3]), contentAlignment = Alignment.Center) { Icon(ic, null, tint = p.onPastel, modifier = Modifier.size(22.dp)) }
                             Spacer(Modifier.height(6.dp))
                             Text(label, style = MaterialTheme.typography.labelSmall, color = p.text, maxLines = 1)
                         }

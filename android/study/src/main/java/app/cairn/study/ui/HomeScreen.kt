@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TrendingDown
+import androidx.compose.material.icons.rounded.Leaderboard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -101,7 +102,7 @@ fun HomeScreen(nav: Nav) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = ContentPad) {
         // Header
         item {
-            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 14.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 val name = Repo.prefs.name.ifBlank { "Student" }
                 Box(Modifier.size(52.dp).clip(CircleShape).background(Brush.linearGradient(listOf(p.lemon, p.lilac))).clickable { nav.go("settings") }, contentAlignment = Alignment.Center) {
                     Text(name.take(1).uppercase(), style = MaterialTheme.typography.titleLarge, color = p.onPastel)
@@ -134,17 +135,15 @@ fun HomeScreen(nav: Nav) {
                     }
                     Spacer(Modifier.height(12.dp))
                     Text(if (loadingNudge && nudge.isBlank()) "Guru tumhara report dekh raha hai…" else nudge.ifBlank { "Settings mein Groq key daalo, phir Guru tumhara personal teacher banega." },
-                        style = MaterialTheme.typography.bodyMedium, color = p.onPastel.copy(alpha = 0.85f), maxLines = 3, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium, color = p.onPastel.copy(alpha = 0.85f), maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.clickable { scope.launch { loadingNudge = true; nudge = runCatching { Teacher.nudge(true) }.getOrDefault(nudge); loadingNudge = false } })
                     Spacer(Modifier.height(14.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PrimaryButton("Start focus") { nav.go("focus") }
+                        PrimaryButton("Start focus") { nav.go("timer") }
                         if (!streak.todayDone) Row(Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.6f)).clickable { scope.launch { Repo.tickToday() } }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Check, null, tint = p.onPastel, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
                             Text("Tick today", style = MaterialTheme.typography.labelLarge, color = p.onPastel)
                         } else Text("Today done", style = MaterialTheme.typography.labelLarge, color = p.onPastel)
-                        Spacer(Modifier.weight(1f))
-                        IconBtn(Icons.Rounded.AutoAwesome, "Ask Guru", { nav.go("teacher") }, tint = p.onPastel, bg = Color.White.copy(alpha = 0.6f), size = 46.dp)
                     }
                 }
             }
@@ -168,17 +167,17 @@ fun HomeScreen(nav: Nav) {
                 }
             }
         }
-        // Activity
+        // Activity: 2x2 grid
         item {
-            Section("Your activity", action = "Library", onAction = { nav.go("library") })
-            ActivityCard("Flashcards due", "$due", "cards", p.lilac, Icons.Rounded.Style) { nav.go("review") }
-            Spacer(Modifier.height(10.dp))
-            ActivityCard("Study today", "${todayRow?.minutes ?: 0}", "of ${Repo.prefs.dailyGoalMin} min", p.lemon, Icons.Rounded.Timer) { nav.go("focus") }
+            Section("Your activity")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatTile("Flashcards", "$due", "due", p.lilac, Icons.Rounded.Style, Modifier.weight(1f)) { nav.go("review") }
+                StatTile("Study today", "${todayRow?.minutes ?: 0}", "min", p.lemon, Icons.Rounded.Timer, Modifier.weight(1f)) { nav.go("timer") }
+            }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatTile("Notes", "${notes.size}", "total", p.lilac, Icons.Rounded.Description, Modifier.weight(1f)) { nav.go("notes") }
-                StatTile(nextExam?.name ?: "Next exam", nextExam?.let { "${it.date - today}" } ?: "–", if (nextExam != null) "days" else "add", p.pink, Icons.Rounded.School, Modifier.weight(1f)) { nav.go(if (nextExam != null) "exams" else "exams", arg = if (nextExam == null) "new" else "") }
-                StatTile("Weak", "$weakCount", "chapters", p.lemon, Icons.Rounded.TrendingDown, Modifier.weight(1f)) { nav.go("exams") }
+                StatTile(nextExam?.name ?: "Next exam", nextExam?.let { "${it.date - today}" } ?: "+", if (nextExam != null) "days" else "add", p.lemon, Icons.Rounded.School, Modifier.weight(1f)) { nav.go("exams", arg = if (nextExam == null) "new" else "") }
+                StatTile("Avg score", avg?.let { "${it.toInt()}%" } ?: "–", if (weakCount > 0) "$weakCount weak" else "", p.lilac, Icons.Rounded.Leaderboard, Modifier.weight(1f)) { nav.go("exams") }
             }
         }
         // Weekly chart
@@ -197,29 +196,10 @@ fun HomeScreen(nav: Nav) {
                 WeekBars(week.map { it.second }, week.map { java.time.LocalDate.ofEpochDay(it.first).dayOfWeek.name.take(3).lowercase().replaceFirstChar { c -> c.uppercase() } })
             }
         }
-        // Average progress
-        if (avg != null) item {
-            Spacer(Modifier.height(12.dp))
-            Card(Modifier.fillMaxWidth(), onClick = { nav.go("exams") }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(40.dp).clip(CircleShape).background(p.surface2), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.School, null, tint = p.text, modifier = Modifier.size(20.dp)) }
-                    Spacer(Modifier.width(10.dp))
-                    Text("Average score", style = MaterialTheme.typography.titleMedium, color = p.text, modifier = Modifier.weight(1f))
-                    ArrowCircle(size = 38.dp)
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text("${examScores.size} exams", style = MaterialTheme.typography.bodySmall, color = p.muted, modifier = Modifier.weight(1f))
-                    Text("${avg.toInt()}%", style = MaterialTheme.typography.headlineMedium, color = p.text)
-                }
-                Spacer(Modifier.height(8.dp))
-                GradientProgress((avg / 100).toFloat())
-            }
-        }
         // Revision priority
         if (plan.isNotEmpty()) {
-            item { Section("Revise next", action = "Graph", onAction = { nav.go("graph") }) }
-            items(plan, key = { it.first.id }) { (n, w) ->
+            item { Section("Revise next") }
+            items(plan.take(3), key = { it.first.id }) { (n, w) ->
                 Card(Modifier.fillMaxWidth().padding(bottom = 8.dp), onClick = { nav.go("note", n.id) }, pad = 14.dp) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(42.dp).clip(CircleShape).background(if (w != null) p.errSoft else p.surface2), contentAlignment = Alignment.Center) {
@@ -237,9 +217,9 @@ fun HomeScreen(nav: Nav) {
         }
         // Tools
         item {
-            Section("Tools")
+            Section("Quick open")
             val tools = listOf(
-                Triple("Canvas", Icons.Rounded.Brush, "canvas"), Triple("Graph", Icons.Rounded.AccountTree, "graph"),
+                Triple("Exams", Icons.Rounded.School, "exams"), Triple("Canvas", Icons.Rounded.Brush, "canvas"),
                 Triple("Library", Icons.Rounded.Folder, "library"), Triple("Alarms", Icons.Rounded.Alarm, "reminders"),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { tools.forEach { (label, ic, route) -> Tile(label, ic, Modifier.weight(1f)) { nav.go(route) } } }

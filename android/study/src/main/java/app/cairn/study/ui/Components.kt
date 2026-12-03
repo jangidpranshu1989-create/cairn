@@ -72,7 +72,7 @@ fun GlowCard(modifier: Modifier = Modifier, a: Color, b: Color, onClick: (() -> 
 
 @Composable
 fun TopBar(title: String, onBack: (() -> Unit)? = null, subtitle: String? = null, actions: @Composable RowScope.() -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (onBack != null) IconBtn(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack, bg = P.surface, size = 44.dp) else Spacer(Modifier.width(4.dp))
         Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
             Text(title, style = MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp), color = P.text, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -110,7 +110,6 @@ fun FocusScreen(nav: Nav, noteId: Long, arg: String) {
                 st.running -> { IconBtn(Icons.Rounded.Pause, "Pause", { Pomodoro.pause(ctx) }, bg = p.surface2); IconBtn(Icons.Rounded.Stop, "Stop", { Pomodoro.stop(ctx) }) }
                 st.paused > 0 -> { IconBtn(Icons.Rounded.PlayArrow, "Resume", { Pomodoro.resume(ctx) }, bg = p.surface2); IconBtn(Icons.Rounded.Stop, "Stop", { Pomodoro.stop(ctx) }) }
                 else -> {
-                    IconBtn(Icons.Rounded.Coffee, "Break", { Pomodoro.start(ctx, Repo.prefs.shortBreak, onBreak = true) })
                     IconBtn(Icons.Rounded.PlayArrow, "Start", { Pomodoro.start(ctx, Repo.prefs.pomodoro, note?.subject ?: ref?.subject.orEmpty()) }, tint = p.bg, bg = p.flame)
                 }
             }

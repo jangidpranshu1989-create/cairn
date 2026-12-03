@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -92,7 +93,7 @@ class Nav(start: Route) {
     fun go(name: String, id: Long = 0, arg: String = "") = go(Route(name, id, arg))
     fun back(): Boolean { if (stack.size <= 1) { if (top.name != "home") { stack.clear(); stack.add(Route("home")); return true }; return false }; stack.removeAt(stack.lastIndex); AppState.screen.value = top.name; return true }
     fun replace(r: Route) { stack.removeAt(stack.lastIndex); stack.add(r) }
-    companion object { val TABS = setOf("home", "notes", "exams", "teacher", "review") }
+    companion object { val TABS = setOf("home", "notes", "exams", "teacher", "review", "timer") }
 }
 
 class MainActivity : FragmentActivity() {
@@ -157,7 +158,7 @@ fun App(act: MainActivity, pending: androidx.compose.runtime.MutableState<Intent
     BackHandler(enabled = nav.stack.size > 1 || nav.top.name != "home" || quickAdd) { if (quickAdd) quickAdd = false else nav.back() }
 
     Box(Modifier.fillMaxSize().background(P.bg)) {
-        Box(Modifier.fillMaxSize().haze(haze)) {
+        Box(Modifier.fillMaxSize().statusBarsPadding().haze(haze)) {
             AnimatedContent(nav.top, label = "nav", transitionSpec = { fadeIn() togetherWith fadeOut() }) { r ->
                 Screen(r, nav, act)
             }
@@ -217,6 +218,7 @@ fun Screen(r: Route, nav: Nav, act: MainActivity) {
         "exams" -> ExamsScreen(nav, act, r.arg)
         "exam" -> ExamDetail(r.id, nav, act)
         "focus" -> FocusScreen(nav, r.id, r.arg)
+        "timer" -> TimerScreen(nav)
         "graph" -> GraphScreen(nav)
         "canvas" -> CanvasScreen(nav, r.id, r.arg)
         "pdf" -> PdfScreen(r.id, nav)
@@ -250,7 +252,7 @@ fun Dock(nav: Nav, haze: HazeState, onAdd: () -> Unit) {
         Box(Modifier.size(54.dp).clip(CircleShape).background(p.lemon).clickable(onClick = onAdd), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.Add, "Create", tint = p.onPastel, modifier = Modifier.size(28.dp))
         }
-        DockItem(Icons.Rounded.School, "Exams", nav.top.name == "exams" || nav.top.name == "exam") { nav.go("exams") }
+        DockItem(Icons.Rounded.Timer, "Focus", nav.top.name == "timer") { nav.go("timer") }
         DockItem(Icons.Rounded.AutoAwesome, "Guru", nav.top.name == "teacher") { nav.go("teacher") }
     }
 }
@@ -275,8 +277,8 @@ fun QuickAddSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
             }
             Spacer(Modifier.height(8.dp))
             val items = listOf(
-                Triple("note", "Text note", Icons.Rounded.EditNote), Triple("voice", "Voice note", Icons.Rounded.Mic), Triple("photo", "Photo", Icons.Rounded.PhotoCamera), Triple("pdf", "PDF", Icons.Rounded.PictureAsPdf),
-                Triple("canvas", "Canvas", Icons.Rounded.Brush), Triple("card", "Flashcard", Icons.Rounded.Style), Triple("exam", "Exam marks", Icons.Rounded.School), Triple("focus", "Focus", Icons.Rounded.Timer),
+                Triple("note", "Note", Icons.Rounded.EditNote), Triple("voice", "Voice", Icons.Rounded.Mic), Triple("photo", "Photo", Icons.Rounded.PhotoCamera), Triple("pdf", "PDF", Icons.Rounded.PictureAsPdf),
+                Triple("canvas", "Canvas", Icons.Rounded.Brush), Triple("card", "Flashcard", Icons.Rounded.Style), Triple("exam", "Exam marks", Icons.Rounded.School),
             )
             items.chunked(4).forEach { row ->
                 Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -287,6 +289,7 @@ fun QuickAddSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
                             Text(label, style = MaterialTheme.typography.labelSmall, color = p.text, maxLines = 1)
                         }
                     }
+                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }

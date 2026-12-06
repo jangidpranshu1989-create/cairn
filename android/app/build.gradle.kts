@@ -29,8 +29,8 @@ android {
         applicationId = "app.cairn.browser"
         minSdk = 26
         targetSdk = 35
-        versionCode = 35
-        versionName = "3.9.7"
+        versionCode = 36
+        versionName = "3.9.8"
         // Default Cairn Cloud server; users can change it in Settings → Account (pairing QR codes carry it automatically)
         buildConfigField("String", "DEFAULT_SERVER", "\"${(project.findProperty("cairnServer") as String?) ?: "https://cairn-cloud-zzhe.onrender.com"}\"")
         // "Support Cairn" UPI payments: pass -PcairnUpi=name@bank (and optionally -PcairnUpiName=...) or edit the default here.

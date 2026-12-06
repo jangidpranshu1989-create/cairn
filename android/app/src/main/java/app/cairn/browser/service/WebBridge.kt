@@ -40,6 +40,8 @@ import java.util.concurrent.TimeUnit
  * Cairn browser ⇄ Cairn Chat bridge. Cairn Chat (same signing key only) asks the browser to search the web with Cairn
  * Search or to browse a site live in a background WebView: open, click, use the site's search, go back. The answer
  * comes back as page text, links and a small screenshot, so the chat's AI sees exactly what this phone's browser sees.
+ * Kairo (same signing key) uses the same bridge: it browses live, fills forms ("type"), scrolls, and shows each
+ * screenshot in its chat. Kairo asks the user (with fingerprint) before clicking anything that pays.
  */
 class WebBridgeProvider : ContentProvider() {
     override fun onCreate() = true
@@ -47,13 +49,13 @@ class WebBridgeProvider : ContentProvider() {
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
         val ctx = context ?: return err("not ready")
         val uid = Binder.getCallingUid()
-        if (uid != Process.myUid() && ctx.packageManager.checkSignatures(uid, Process.myUid()) != PackageManager.SIGNATURE_MATCH) throw SecurityException("Only Cairn apps can use the browser bridge")
+        if (uid != Process.myUid() && ctx.packageManager.checkSignatures(uid, Process.myUid()) != PackageManager.SIGNATURE_MATCH) throw SecurityException("Only Cairn apps (and Kairo, same signing key) can use the browser bridge")
         val args = runCatching { JSONObject(arg ?: "{}") }.getOrDefault(JSONObject())
         return try {
             val out = runBlocking {
                 when (method) {
                     "search" -> withTimeout(13_000) { WebBridge.search(args) }
-                    "browse" -> withTimeout(24_000) { WebBridge.browse(ctx.applicationContext, args) }
+                    "browse" -> withTimeout(26_000) { WebBridge.browse(ctx.applicationContext, args) }
                     else -> throw IllegalArgumentException("Unknown request")
                 }
             }
@@ -156,6 +158,21 @@ object WebBridge {
                 go(s, settle = 1500) {}
             }
             "back" -> go(s) { if (s.web.canGoBack()) s.web.goBack() else throw IllegalStateException("Nothing to go back to") }
+            // Fill a form field found by its label, placeholder, name or aria-label; optionally submit (Enter / form submit).
+            "type" -> {
+                val r = js(s.web, TYPE + "(" + JSONObject.quote(args.optString("field")) + "," + JSONObject.quote(args.optString("text")) + "," + args.optBoolean("submit", false) + ")")
+                when (r) {
+                    null, "none" -> throw IllegalStateException("No field like “${args.optString("field")}” on this page")
+                    "submitted" -> go(s, settle = 1500) {}
+                    else -> delay(400)
+                }
+            }
+            "scroll" -> {
+                js(s.web, "(function(d){window.scrollBy({top:(d==='up'?-1:1)*window.innerHeight*0.85,behavior:'instant'});return 'ok';})(" + JSONObject.quote(args.optString("direction", "down")) + ")")
+                delay(600)
+            }
+            "read" -> {}
+            else -> throw IllegalArgumentException("Unknown browse action")
         }
         val page = js(s.web, READ)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: throw IllegalStateException("The page couldn't be read")
         shot(s.web)?.let { page.put("shot", it) }
@@ -206,6 +223,15 @@ object WebBridge {
         if (h.contains(':') && (h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80") || h == "::1")) return false
         return true
     }
+
+    private const val TYPE = "(function(f,v,sub){const n=x=>(x||'').toLowerCase().replace(/\\s+/g,' ').trim();f=n(f);" +
+        "const els=[...document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]),textarea,select,[contenteditable=true]')].filter(e=>e.offsetParent!==null||e.getClientRects().length);" +
+        "const lab=e=>{let t=[e.getAttribute('aria-label'),e.placeholder,e.name,e.id,e.title,e.getAttribute('autocomplete')];if(e.id){const l=document.querySelector('label[for=\"'+CSS.escape(e.id)+'\"]');if(l)t.push(l.innerText);}const p=e.closest('label');if(p)t.push(p.innerText);return n(t.filter(Boolean).join(' | '));};" +
+        "let best=null,bs=0;for(const e of els){const x=lab(e);const sc=!f?1:x===f?4:x.split(' | ').some(y=>y===f)?4:x.includes(f)?2:0;if(sc>bs){bs=sc;best=e;if(sc===4)break;}}if(!best)return 'none';" +
+        "best.scrollIntoView({block:'center'});best.focus();if(best.isContentEditable){best.textContent=v;}else if(best.tagName==='SELECT'){const o=[...best.options].find(o=>n(o.text).includes(n(v))||o.value===v);if(o)best.value=o.value;}" +
+        "else{const proto=best.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;const d=Object.getOwnPropertyDescriptor(proto,'value');if(d&&d.set)d.set.call(best,v);else best.value=v;}" +
+        "best.dispatchEvent(new Event('input',{bubbles:true}));best.dispatchEvent(new Event('change',{bubbles:true}));" +
+        "if(sub){const fm=best.form;if(fm){if(fm.requestSubmit)fm.requestSubmit();else fm.submit();}else{const o={key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true};best.dispatchEvent(new KeyboardEvent('keydown',o));best.dispatchEvent(new KeyboardEvent('keypress',o));best.dispatchEvent(new KeyboardEvent('keyup',o));}return 'submitted';}return 'typed';})"
 
     private const val READ = "(function(){const main=document.querySelector('main,article,[role=main]')||document.body;if(!main)return JSON.stringify({url:location.href,title:document.title,text:'',links:[]});" +
         "let text=(main.innerText||'').replace(/\\n{3,}/g,'\\n\\n');if(text.length<400&&document.body)text=document.body.innerText||'';text=text.slice(0,12000);" +

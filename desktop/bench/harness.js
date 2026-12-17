@@ -2,7 +2,7 @@
 // Started by bench/run.js (never directly). Inputs come from env: BENCH_URL, BENCH_OUT, BENCH_RUN, BENCH_ONLY,
 // BENCH_SKIP_REAL. Writes <out>/run-<n>.json.
 'use strict';
-const { app, BrowserWindow, session, protocol } = require('electron');
+const { app, BrowserWindow, session, protocol, ipcMain } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -29,6 +29,8 @@ app.whenReady().then(async () => {
   const errorPage = (/** @type {string} */ u) => { const q = new URL(u).searchParams; return new Response(`<!doctype html><title>This site can't be reached</title><h1>This site can't be reached</h1><p>${(q.get('desc') || q.get('code') || '').replace(/</g, '&lt;')}</p><p>${(q.get('url') || '').replace(/</g, '&lt;')}</p>`, { headers: { 'content-type': 'text/html' } }); };
   ses.protocol.handle('cairn', (req) => /^cairn:\/\/error/.test(req.url) ? errorPage(req.url) : new Response('<!doctype html><title>New Tab</title>', { headers: { 'content-type': 'text/html' } }));
   require('../src/main/agent/downloads').track(ses, dl);
+  // The page preload talks to the password manager; the bench has none (no saved logins), so answer "nothing saved".
+  ipcMain.handle('pw:query', () => null); ipcMain.handle('pw:offer', () => null);
 
   const win = new BrowserWindow({ width: 1280, height: 900, show: true, webPreferences: { backgroundThrottling: false } });
   await win.loadURL('data:text/html,<title>bench</title>');

@@ -198,7 +198,7 @@ class Agent {
         this.tracer?.event('llm_error', { attempt, ms: Date.now() - t0, error: /** @type {Error} */ (e).message, status: /** @type {any} */ (e).status || 0 });
         throw e;
       }
-    }, { attempts: 4, base: 1500, signal: ctx.signal, isRetryable: transient, onRetry: (e, n, wait) => { this.logger?.warn('llm retry', { attempt: n, wait, error: e.message }); ctx.step('warn', `AI busy, retrying (${n + 1}/4)`); } });
+    }, { attempts: 4, base: 1500, signal: ctx.signal, isRetryable: transient, deadline: b ? Date.now() + b.remainingMs() : Infinity, onRetry: (e, n, wait) => { this.logger?.warn('llm retry', { attempt: n, wait, error: e.message }); ctx.step('warn', `AI busy, retrying (${n + 1}/4)`); } });
   }
 
   /** Browser agent: observe → plan → act → verify, until done, stuck (then recover), or out of budget. */

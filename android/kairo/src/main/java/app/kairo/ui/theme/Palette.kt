@@ -23,11 +23,11 @@ data class PaletteSpec(
 
 object Palette {
     val Light = PaletteSpec(
-        bg = 0xFFFBF6EE, bgGlow = 0xFFFFE7CC, surface = 0xFFFFFFFF, surfaceAlt = 0xFFF4ECDF, elevated = 0xFFFFFDF9,
-        ink = 0xFF2B2118, inkSoft = 0xFF6B5B4D, inkFaint = 0xFF948371 /* spec #9C8B7A is 2.80:1 on surfaceAlt; nudged to pass 3:1 */, line = 0xFFE8DCCB,
-        primary = 0xFFF08A3C, primaryPressed = 0xFFD9742A, onPrimary = 0xFF2B1606, accentAI = 0xFF7B5BA6,
+        bg = 0xFFF3E7D6, bgGlow = 0xFFFFDDB8, surface = 0xFFFFFBF5, surfaceAlt = 0xFFF8EFE3, elevated = 0xFFFFFBF5,
+        ink = 0xFF2B2118, inkSoft = 0xFF6B5B4D, inkFaint = 0xFF8C7B69 /* 3.3:1 or more on every light surface */, line = 0xFFE8DCCB,
+        primary = 0xFFF08A3C, primaryPressed = 0xFFD9742A, onPrimary = 0xFF2B1606, accentAI = 0xFF6F4F9C,
         success = 0xFF4E9A5B, warning = 0xFFE0A526, danger = 0xFFD2493F, info = 0xFF3F78B5,
-        userBubble = 0xFFFDE3C8, scrim = 0x732B2118, // rgba(43,33,24,0.45)
+        userBubble = 0xFFFBDDBE, scrim = 0x732B2118, // rgba(43,33,24,0.45)
         primaryInk = 0xFF9E4E16, successInk = 0xFF357040, warningInk = 0xFF7D5800, dangerInk = 0xFFB53A31, infoInk = 0xFF33669C,
     )
     val Dark = PaletteSpec(

@@ -2,6 +2,16 @@
 
 All notable changes to Cairn (browser for desktop and Android, Cairn Chat and Cairn Cloud). Versions follow the browser release tag; Cairn Chat has its own version in brackets where it changed. Full notes and downloads are on [GitHub Releases](https://github.com/jangidpranshu1989-create/cairn/releases).
 
+## [Unreleased] (Kairo 1.1.0)
+
+- Kairo has a calmer, cozier look: warm "Raat Chai" dark theme and a soft paper light theme, and a lamp-lit corner on Today that changes with morning, day, evening and night. The mascot lives in it, with soft shading and blinking, and it sleeps late at night.
+- Voice now uses Kairo's own in-app mic, not Google's speech service. A live waveform shows while you talk, Kairo stops by itself when you pause, and you can cancel anytime. Silence is never sent.
+- New 2x2 home screen widget: one tap to talk, one tap to chat.
+- If Kairo ever closes unexpectedly, Today shows what happened next time, with a button to share the report.
+- Fixed: the status bar icons now follow Kairo's theme, content no longer hides under the tab bar, and the tab bar hides while the keyboard is open.
+- Today shows your next calendar event.
+- Kairo now calls the browser just "the browser" and the AI service "Kairo Cloud".
+
 ## [4.0.1] — 2026-12-17 (Kairo 1.0.1)
 
 - Kairo no longer closes ("Kairo keeps stopping") when you send the first message in a new chat.

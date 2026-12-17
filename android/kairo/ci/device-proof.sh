@@ -16,7 +16,8 @@ wait_for() { # wait_for <seconds> <command...>: poll until the command succeeds
 }
 # Kairo must own the focused window (not just be the focused app): a system dialog on top would spoil the shot.
 focused() {
-  local f; f=$(adb shell dumpsys window | tr -d '\r' | grep -m1 'mCurrentFocus')
+  local f; f=$(adb shell dumpsys window | tr -d '\r' | awk '/mCurrentFocus/ && !n {print; n=1}')
+  echo "$(date +%T) $f" >> "$OUT/focus-log.txt"
   case "$f" in
     *"$PKG"*) return 0 ;;
     *"Not Responding"*|*Application\ Error*) echo "Dismissing system dialog: $f"; adb shell input keyevent KEYCODE_BACK; return 1 ;;
@@ -34,7 +35,8 @@ shot() { # shot <name> <night yes|no> <font scale>
   adb shell settings put system font_scale "$3"
   adb shell dumpsys gfxinfo $PKG reset >/dev/null || true
   adb shell am start -W -S -n $ACT | tee "$OUT/start-$1.txt"
-  wait_for 30 focused
+  if ! wait_for 30 focused; then echo "FAIL: $1 Kairo never got window focus. Last focus values:"; tail -5 "$OUT/focus-log.txt"
+    adb shell dumpsys window > "$OUT/window-$1.txt"; adb exec-out screencap -p > "$OUT/$1-nofocus.png"; exit 1; fi
   wait_for 30 drawn
   # Light theme must ask for dark status bar icons; wait for WindowManager to have it, then the screenshot shows it.
   if [ "$2" = no ] && ! wait_for 15 light_icons; then appearance > "$OUT/appearance-$1.txt"; echo "FAIL: $1 has light status bar icons on a light background"; BAD=1; fi

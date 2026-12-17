@@ -91,7 +91,11 @@ private fun DrawScope.drawGhost(state: MascotState, t: Float, once: Float, body:
                 }
                 close()
             }
+            // Soft depth: lit from the top left, a warm shade at the bottom right, and a small highlight.
             drawPath(p, body)
+            drawPath(p, Brush.radialGradient(listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0f)), center = Offset(w * 0.36f, h * 0.3f), radius = w * 0.36f))
+            drawPath(p, Brush.radialGradient(listOf(Color(0x00C98A55), Color(0x40C98A55)), center = Offset(w * 0.4f, h * 0.4f), radius = w * 0.55f))
+            drawOval(Color.White.copy(alpha = 0.7f), topLeft = Offset(w * 0.3f, h * 0.22f), size = Size(w * 0.1f, h * 0.06f))
             drawPath(p, Color(0x1A7A4A1E), style = Stroke(w * 0.015f))
 
             // Cheeks.
@@ -107,7 +111,7 @@ private fun DrawScope.drawGhost(state: MascotState, t: Float, once: Float, body:
 
             // Eyes behind round plum glasses.
             val ey = h * 0.44f; val ex1 = w * 0.39f; val ex2 = w * 0.61f; val gr = w * 0.085f
-            val blink = state == MascotState.Idle && !reduce && t in 0.46f..0.5f
+            val blink = state != MascotState.Sleeping && state != MascotState.Thinking && !reduce && t in 0.46f..0.5f
             val closed = state == MascotState.Sleeping || blink
             for (ex in listOf(ex1, ex2)) {
                 if (closed) drawArc(Plum, 20f, 140f, false, topLeft = Offset(ex - gr * 0.5f, ey - gr * 0.5f), size = Size(gr, gr * 0.8f), style = Stroke(w * 0.022f, cap = StrokeCap.Round))

@@ -42,7 +42,8 @@ fun KairoRoot(app: AppState) {
                 else Crossfade(app.tab, animationSpec = Motion.tw(if (s.reduceMotion) 0 else Motion.SMALL), label = "tab") { t ->
                     when (t) { "chat" -> ChatScreen(app); "tasks" -> TasksScreen(app); "make" -> MakeScreen(app); "you" -> YouScreen(app); else -> TodayScreen(app) }
                 }
-                if (doc == null) {
+                @OptIn(ExperimentalLayoutApi::class) val ime = WindowInsets.isImeVisible
+                if (doc == null && !ime) {
                     if (app.tab != "chat") AskKairoFab(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = Space.screen, bottom = 92.dp)) { app.tab = "chat" }
                     PillTabBar(listOf(
                         TabSpec("today", S.tabToday(), Lucide.sun), TabSpec("chat", S.tabChat(), Lucide.messageCircle), TabSpec("tasks", S.tabTasks(), Lucide.listTodo, badge),

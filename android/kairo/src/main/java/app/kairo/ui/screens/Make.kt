@@ -30,7 +30,7 @@ fun MakeScreen(app: AppState) {
     var f by remember { mutableStateOf<DocKind?>(null) }
     val filters = listOf(null to S.makeAll(), DocKind.Doc to S.makeDocs(), DocKind.Table to S.makeTables(), DocKind.Checklist to S.makeChecklists(), DocKind.Draft to S.makeDrafts(), DocKind.Brief to S.makeBriefs())
     val shown = docs.filter { f == null || it.kind == f }.sortedByDescending { it.updated }
-    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(start = Space.screen, end = Space.screen, bottom = 140.dp), verticalArrangement = Arrangement.spacedBy(Space.x3)) {
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(start = Space.screen, end = Space.screen, bottom = belowTabBar()), verticalArrangement = Arrangement.spacedBy(Space.x3)) {
         item { ScreenTitle(S.tabMake()) }
         item { FadeEdgeRow { Row(horizontalArrangement = Arrangement.spacedBy(Space.x2)) { filters.forEach { (k, l) -> KChip(l, selected = f == k, tone = if (f == k) ChipTone.Primary else ChipTone.Neutral, onClick = { f = k }) } } } }
         if (shown.isEmpty()) item {

@@ -51,6 +51,8 @@ class Tabs extends EventEmitter {
     });
     view.setBackgroundColor('#00000000');
     const tab = { id, view, title: 'New Tab', url, favicon: '', loading: false, audible: false, agent, blocked: 0, zoom: 1, canBack: false, canFwd: false };
+    // Agent code addresses a tab's page as tab.webContents (non-enumerable so tab state stays serialisable).
+    Object.defineProperty(tab, 'webContents', { get: () => view.webContents, enumerable: false });
     this.tabs.set(id, tab);
     const at = openerIndex != null ? openerIndex + 1 : this.order.length;
     this.order.splice(at, 0, id);
@@ -96,7 +98,12 @@ class Tabs extends EventEmitter {
       try { const o = new URL(wc.getURL()).origin; if (store.get().settings.data.sitePermissions?.[o]?.popups === false) { this.emit('popup-blocked', tab); return { action: 'deny' }; } } catch {}
       // Web pages may open web pages; only Cairn's own pages may open cairn:// pages (settings, passwords, ...).
       const fromInternal = (wc.getURL() || '').startsWith('cairn:');
-      if (/^https?:/.test(url) || (fromInternal && /^cairn:/.test(url))) this.create(url, { active: disposition !== 'background-tab', openerIndex: this.order.indexOf(tab.id) });
+      if (/^https?:/.test(url) || (fromInternal && /^cairn:/.test(url))) {
+        // Counted on the opener so the agent can tell that its click opened a tab (and follow it).
+        wc.cairnOpened = (wc.cairnOpened || 0) + 1;
+        const t = this.create(url, { active: disposition !== 'background-tab', openerIndex: this.order.indexOf(tab.id) });
+        this.emit('created', t, tab);
+      }
       return { action: 'deny' };
     });
     // "Continue with Cairn": a signed-in user gets a native one-tap prompt instead of the web consent page.
@@ -148,6 +155,7 @@ class Tabs extends EventEmitter {
     this.tabs.delete(id);
     this.order.splice(idx, 1);
     tab.view.webContents.close();
+    this.emit('closed', id);
     if (!this.order.length) { this.create(); return; }
     if (this.activeId === id) this.activate(this.order[Math.min(idx, this.order.length - 1)]);
     else this.emitUpdate();

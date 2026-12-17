@@ -328,7 +328,19 @@ class Agent {
           if (humanAsks >= 2) return this.wrapUp(ctx, prog, st.captcha ? 'a CAPTCHA is still blocking the page after asking you twice' : 'the verification code step is still not done after asking you twice', 'blocked');
           humanAsks++;
           const ans = await this.askHuman(ctx, budget, st.captcha ? 'captcha' : 'otp');
-          this.messages.push({ role: 'user', content: `${ans}. (Cairn paused because the page showed a ${st.captcha ? 'CAPTCHA' : 'verification code step'}; the user handled it in the tab.) Continue from the current page: read_page first.` });
+          // Many human checks only let the page through after a reload. If the user says it's solved but the same
+          // check is still on screen, reload once before believing it isn't.
+          let note = '';
+          const w2 = wc();
+          if (st.captcha && w2 && !w2.isDestroyed()) {
+            const still = await dom.pageState(w2).catch(() => null);
+            if (still?.captcha && !still.hasPassword) { // never reload away a half-filled login form
+              w2.reload(); await actions.settle(w2, { timeout: 10000, signal: ctx.signal });
+              tr.event('recover', { action: 'reload after captcha', url: w2.getURL() });
+              note = ' Cairn reloaded the page after the user solved it.';
+            }
+          }
+          this.messages.push({ role: 'user', content: `${ans}. (Cairn paused because the page showed a ${st.captcha ? 'CAPTCHA' : 'verification code step'}; the user handled it in the tab.${note}) Continue from the current page: read_page first.` });
         }
       }
     }

@@ -15,8 +15,9 @@ wait_for() { # wait_for <seconds> <command...>: poll until the command succeeds
   until "$@"; do [ $SECONDS -ge $end ] && return 1; adb shell true; done
 }
 # Kairo must own the focused window (not just be the focused app): a system dialog on top would spoil the shot.
+# Read "displays" only: plain `dumpsys window` starts with a stale "LAST ANR" snapshot of an older focus.
 focused() {
-  local f; f=$(adb shell dumpsys window | tr -d '\r' | awk '/mCurrentFocus/ && !n {print; n=1}')
+  local f; f=$(adb shell dumpsys window displays | tr -d '\r' | awk '/mCurrentFocus/ && !n {print; n=1}')
   echo "$(date +%T) $f" >> "$OUT/focus-log.txt"
   case "$f" in
     *"$PKG"*) return 0 ;;

@@ -260,13 +260,13 @@ fun KChip(label: String, modifier: Modifier = Modifier, tone: ChipTone = ChipTon
 // ------------------------------------------------------------------ input
 
 @Composable
-fun KInput(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, singleLine: Boolean = true, leading: ImageVector? = null, ime: ImeAction = ImeAction.Done, onIme: () -> Unit = {}, keyboard: KeyboardOptions = KeyboardOptions.Default, label: String = placeholder) {
+fun KInput(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, singleLine: Boolean = true, leading: ImageVector? = null, ime: ImeAction = ImeAction.Done, onIme: () -> Unit = {}, keyboard: KeyboardOptions = KeyboardOptions.Default, label: String = placeholder, visual: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None, maxLines: Int = if (singleLine) 1 else 8) {
     val c = K.c
     Row(modifier.heightIn(min = 52.dp).clip(Radii.input).background(c.surface).border(1.dp, c.line, Radii.input).padding(horizontal = Space.x4, vertical = Space.x3), verticalAlignment = Alignment.CenterVertically) {
         if (leading != null) { Icon(leading, null, tint = c.inkSoft, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(Space.x2)) }
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) Text(placeholder, style = K.t.body, color = c.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicTextField(value, onChange, singleLine = singleLine, textStyle = K.t.body.forText(value).copy(color = c.ink), cursorBrush = SolidColor(c.primaryInk),
+            BasicTextField(value, onChange, singleLine = singleLine, textStyle = K.t.body.forText(value).copy(color = c.ink), cursorBrush = SolidColor(c.primaryInk), visualTransformation = visual, maxLines = maxLines,
                 keyboardOptions = keyboard.copy(imeAction = ime), keyboardActions = KeyboardActions(onAny = { onIme() }), modifier = Modifier.fillMaxWidth().semantics { contentDescription = label })
         }
     }

@@ -33,5 +33,6 @@ class MdTextTest {
         for (bad in listOf("#", "**", "](", "`", "[ ]", "[!note]", "|", "---", "\$", "\\pi")) assertFalse("'$bad' in '$p'", bad in p)
         assertTrue(p.startsWith("Daily Brief Bold and it with link and code. task one step callout"))
         assertTrue(MdText.preview("word ".repeat(100), 30).endsWith("…"))
+        assertEquals("Bill ₹1,240 hai.", MdText.strip("Bill **₹1,240** [1] hai."))
     }
 }

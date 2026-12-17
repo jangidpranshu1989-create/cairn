@@ -139,7 +139,7 @@ private fun ConnectedPage(app: AppState) {
     val vaultSites = remember(tick) { runCatching { app.k.vault.sites() }.getOrDefault(emptyList()) }
     val shopDomains = listOf("blinkit.com", "zeptonow.com", "swiggy.com", "amazon.in", "flipkart.com", "bigbasket.com")
     LaunchedEffect(tick) { sessions = runCatching { withContext(Dispatchers.IO) { app.k.bridge.sessions(shopDomains + vaultSites.map { it.first }) } }.getOrNull() }
-    val notifOn = NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
+    val notifOn = runCatching { NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName) }.getOrDefault(false)
     val calOn = app.k.hasCalendar()
     SubPage(S.connected(), { app.page = null }) {
         KCard(Modifier.fillMaxWidth(), accentEdge = if (app.k.bridge.installed()) c.accentAI else null) {
@@ -187,8 +187,7 @@ private fun RulesPage(app: AppState) {
 private fun PrivacyPage(app: AppState) {
     val c = K.c; val s by app.store.settings.collectAsState(); var confirm by remember { mutableStateOf(false) }
     SubPage(S.privacy(), { app.page = null }) {
-        KSwitch(s.trainingOptOut, { v -> app.store.settings { it.copy(trainingOptOut = v) } }, S.trainOptOut())
-        Text(S.trainOptOutSub(), style = K.t.caption, color = c.inkSoft)
+        SwitchRow(s.trainingOptOut, { v -> app.store.settings { it.copy(trainingOptOut = v) } }, S.trainOptOut(), S.trainOptOutSub())
         KRow(S.noAds(), subtitle = S.noAdsSub(), icon = Lucide.ban)
         KButton(S.exportData(), {
             val f = File(Exporter.dir(app.ctx), "kairo-export.json").apply { writeText(app.store.export()) }
@@ -220,14 +219,14 @@ private fun NotifPage(app: AppState) {
     val s by app.store.settings.collectAsState()
     fun set(f: (Settings) -> Settings) = app.store.settings(f)
     SubPage(S.notifications(), { app.page = null }) {
-        KSwitch(s.proactive, { v -> set { it.copy(proactive = v) } }, S.nChannelProactive())
+        SwitchRow(s.proactive, { v -> set { it.copy(proactive = v) } }, S.nChannelProactive())
         Stepper(S.maxPushes(), "${s.maxPushes}", { set { it.copy(maxPushes = (it.maxPushes - 1).coerceAtLeast(0)) } }, { set { it.copy(maxPushes = (it.maxPushes + 1).coerceAtMost(3)) } })
         Stepper(S.briefTime(), "%d:%02d".format(s.briefHour, s.briefMinute),
             { val m = (s.briefHour * 60 + s.briefMinute - 15 + 1440) % 1440; set { it.copy(briefHour = m / 60, briefMinute = m % 60) }; Workers.brief(app.ctx, replace = true) },
             { val m = (s.briefHour * 60 + s.briefMinute + 15) % 1440; set { it.copy(briefHour = m / 60, briefMinute = m % 60) }; Workers.brief(app.ctx, replace = true) })
         Text(S.quietHours(), style = K.t.bodyStrong, color = K.c.ink)
-        Stepper("→", clock(s.quietStart), { set { it.copy(quietStart = (it.quietStart - 30 + 1440) % 1440) } }, { set { it.copy(quietStart = (it.quietStart + 30) % 1440) } })
-        Stepper("←", clock(s.quietEnd), { set { it.copy(quietEnd = (it.quietEnd - 30 + 1440) % 1440) } }, { set { it.copy(quietEnd = (it.quietEnd + 30) % 1440) } })
+        Stepper(S.quietFrom(), clock(s.quietStart), { set { it.copy(quietStart = (it.quietStart - 30 + 1440) % 1440) } }, { set { it.copy(quietStart = (it.quietStart + 30) % 1440) } })
+        Stepper(S.quietTo(), clock(s.quietEnd), { set { it.copy(quietEnd = (it.quietEnd - 30 + 1440) % 1440) } }, { set { it.copy(quietEnd = (it.quietEnd + 30) % 1440) } })
         Stepper(S.checkIn(), S.everyNHours(s.priceWatchHours), { set { it.copy(priceWatchHours = (it.priceWatchHours - 1).coerceAtLeast(1)) } }, { set { it.copy(priceWatchHours = (it.priceWatchHours + 1).coerceAtMost(24)) } })
         KButton(S.notifications(), { app.launch(Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(AndroidSettings.EXTRA_APP_PACKAGE, app.ctx.packageName)) }, kind = BtnKind.Text, icon = Lucide.settings)
     }
@@ -238,8 +237,8 @@ private fun AppearancePage(app: AppState) {
     val s by app.store.settings.collectAsState()
     SubPage(S.appearance(), { app.page = null }) {
         Row(horizontalArrangement = Arrangement.spacedBy(Space.x2)) { listOf("System", "Light", "Dark").forEach { t -> KChip(themeLabel(t), selected = s.theme == t, tone = if (s.theme == t) ChipTone.Primary else ChipTone.Neutral, onClick = { app.store.settings { it.copy(theme = t) } }) } }
-        KSwitch(s.haptics, { v -> app.store.settings { it.copy(haptics = v) } }, S.haptics())
-        KSwitch(s.reduceMotion, { v -> app.store.settings { it.copy(reduceMotion = v) } }, S.reduceMotion())
+        SwitchRow(s.haptics, { v -> app.store.settings { it.copy(haptics = v) } }, S.haptics())
+        SwitchRow(s.reduceMotion, { v -> app.store.settings { it.copy(reduceMotion = v) } }, S.reduceMotion())
         KInput(s.name, { v -> app.store.settings { it.copy(name = v.take(40)) } }, S.profileName(), label = S.profileName())
     }
 }

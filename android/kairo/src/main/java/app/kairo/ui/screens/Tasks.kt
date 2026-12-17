@@ -57,7 +57,7 @@ fun TasksScreen(app: AppState) {
                 val toStart = st.dismissDirection == SwipeToDismissBoxValue.EndToStart
                 Row(Modifier.fillMaxSize().clip(Radii.card).background(c.surfaceAlt).padding(horizontal = Space.x5), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = if (toStart) Arrangement.End else Arrangement.Start) { IconLabel(if (toStart) Lucide.x else Lucide.alarmClock, if (toStart) S.cancel() else S.snooze()) }
-            }) { Box(Modifier.then(if (r.snoozedUntil > now) Modifier.background(c.bg.copy(alpha = 0.4f)) else Modifier)) { RunCard(app, r) } }
+            }) { Box(Modifier.then(if (r.snoozedUntil > now) Modifier.background(c.bg.copy(alpha = 0.4f)) else Modifier)) { RunCard(app, r, primary = r.id == shown.first().id) } }
         }
         item { Spacer(Modifier.height(Space.x3)); SectionHeader(S.goals()) }
         items(goals, key = { "g" + it.id }) { g ->

@@ -275,6 +275,8 @@ object S {
     val notifications = s("notifications", "Notifications aur quiet hours", "Notifications and quiet hours", "सूचनाएँ और शांत समय")
     val maxPushes = s("max_pushes", "Din mein zyada se zyada", "At most per day", "दिन में ज़्यादा से ज़्यादा")
     val quietHours = s("quiet_hours", "Quiet hours", "Quiet hours", "शांत समय")
+    val quietFrom = s("quiet_from", "Kab se", "From", "कब से")
+    val quietTo = s("quiet_to", "Kab tak", "Until", "कब तक")
     val briefTime = s("brief_time", "Brief ka time", "Brief time", "ब्रीफ़ का समय")
     val checkIn = s("check_in", "Price watch kitni baar dekhe", "How often to check watched prices", "कीमतें कितनी बार देखें")
     val everyNHours = s("every_n_hours", "Har %d ghante", "Every %d hours", "हर %d घंटे")

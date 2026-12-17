@@ -72,3 +72,15 @@ fun IconLabel(icon: ImageVector, text: String, tint: androidx.compose.ui.graphic
 
 @Composable
 fun Dot(color: androidx.compose.ui.graphics.Color) = Box(Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(color))
+
+/** A labelled switch row: the whole row toggles, label on the left (KSwitch alone is only the control). */
+@Composable
+fun SwitchRow(checked: Boolean, onChange: (Boolean) -> Unit, label: String, sub: String? = null) {
+    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+            Text(label, style = K.t.body.forText(label), color = K.c.ink)
+            sub?.let { Text(it, style = K.t.caption.forText(it), color = K.c.inkSoft) }
+        }
+        app.kairo.ui.components.KSwitch(checked, onChange, label)
+    }
+}

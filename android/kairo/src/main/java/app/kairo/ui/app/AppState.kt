@@ -54,9 +54,9 @@ class AppState(val k: Kairo, private val scope: CoroutineScope, private val laun
     fun toast(t: String, action: String? = null, seconds: Int = 4, onAction: (() -> Unit)? = null) { toast = ToastSpec(t, action, seconds, onAction) }
 
     init {
-        val cm = k.ctx.getSystemService(ConnectivityManager::class.java)
-        online = cm.activeNetwork?.let { cm.getNetworkCapabilities(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) } == true
-        runCatching { cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+        val cm = runCatching { k.ctx.getSystemService(ConnectivityManager::class.java) }.getOrNull()
+        online = cm == null || runCatching { cm.activeNetwork?.let { cm.getNetworkCapabilities(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) } == true }.getOrDefault(true)
+        if (cm != null) runCatching { cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(n: Network) { scope.launch(Dispatchers.Main) { online = true; flushQueue() } }
             override fun onLost(n: Network) { scope.launch(Dispatchers.Main) { online = false } }
         }) }

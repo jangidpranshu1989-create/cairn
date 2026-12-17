@@ -61,7 +61,7 @@ fun TodayScreen(app: AppState) {
                 }
             }
         }
-        if (needs.isNotEmpty()) { item { SectionHeader(S.needsYou()) }; items(needs, key = { "n" + it.id }) { RunCard(app, it) } }
+        if (needs.isNotEmpty()) { item { SectionHeader(S.needsYou()) }; items(needs, key = { "n" + it.id }) { RunCard(app, it, primary = it.id == needs.first().id) } }
         if (working.isNotEmpty()) { item { SectionHeader(S.workingOn()) }; items(working, key = { "w" + it.id }) { RunCard(app, it, compact = true) } }
         if (pro.isNotEmpty()) items(pro, key = { "c" + it.id }) { ProactiveCard(app, it) }
         if (done.isNotEmpty()) { item { SectionHeader(S.doneToday()) }; items(done, key = { "d" + it.id }) { KRow(it.title, subtitle = hm(it.updatedAt), icon = Lucide.circleCheck, iconTint = c.successInk, onClick = { app.openRun = it.id }) } }

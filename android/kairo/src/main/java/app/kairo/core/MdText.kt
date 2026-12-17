@@ -87,6 +87,7 @@ object MdText {
         s = s.replace(Regex("\\$\\$[\\s\\S]*?(\\$\\$|$)"), " ").replace(Regex("\\\\\\[[\\s\\S]*?(\\\\\\]|$)"), " ")
         s = split(s).joinToString("") { seg -> when (seg) { is Seg.Prose -> seg.text; is Seg.InlineMath -> latexToUnicode(seg.text) ?: "…"; else -> " " } }
         s = s.replace(Regex("!\\[([^\\]]*)\\]\\([^)]*\\)"), "$1").replace(Regex("\\[([^\\]]+)\\]\\([^)]*\\)"), "$1")
+        s = s.replace(Regex("\\s?\\[\\d{1,2}](?!\\()"), "") // source markers [1] are links in the app, noise in plain text
         s = s.replace(Regex("(?m)^\\s{0,3}#{1,6}\\s*"), "").replace(Regex("(?m)^\\s*>\\s?(\\[![A-Za-z]+\\]\\s*)?"), "")
         s = s.replace(Regex("(?m)^\\s*([-*+]|\\d+[.)])\\s+(\\[[ xX]\\]\\s*)?"), "").replace(Regex("(?m)^\\s*\\|?\\s*:?-{3,}.*$"), "")
         s = s.replace("|", " ").replace(Regex("(\\*\\*|__)(.+?)\\1"), "$2").replace(Regex("(?<![\\w*])[*_](\\S(?:.*?\\S)?)[*_](?![\\w*])"), "$1")

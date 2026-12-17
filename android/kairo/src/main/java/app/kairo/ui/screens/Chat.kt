@@ -93,7 +93,7 @@ private fun Message(app: AppState, chat: Chat, m: Msg, runs: List<Run>, last: Bo
         }
         else -> Column(verticalArrangement = Arrangement.spacedBy(Space.x2)) {
             Markdown(m.text, sources = m.sources)
-            m.runId?.let { id -> runs.firstOrNull { it.id == id }?.let { RunCard(app, it) } }
+            m.runId?.let { id -> runs.firstOrNull { it.id == id }?.let { RunCard(app, it, primary = false) } }
             m.remembered?.let { mid -> if (app.store.memory.value.any { it.id == mid }) Row(verticalAlignment = Alignment.CenterVertically) {
                 KChip(S.rememberedChip(), tone = ChipTone.AI, icon = Lucide.brain); Spacer(Modifier.width(Space.x2))
                 KButton(S.undo(), { app.store.forget(mid) }, kind = BtnKind.Text) } }

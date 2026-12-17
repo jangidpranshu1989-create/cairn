@@ -193,12 +193,16 @@ private fun Callout(kind: String?, text: String, sources: List<Source>, style: T
 @Composable
 private fun MdTable(t: Block.Table, sources: List<Source>) {
     val c = K.c
-    Box(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).border(1.dp, c.line, androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).horizontalScroll(rememberScrollState())) {
-        Column {
-            Row(Modifier.background(c.surfaceAlt)) { t.head.forEach { Text(inline(it, sources), style = K.t.bodyStrong, color = c.ink, modifier = Modifier.widthIn(min = 96.dp, max = 220.dp).padding(Space.x3)) } }
-            t.rows.forEach { r -> Row { t.head.indices.forEach { i -> val v = r.getOrElse(i) { "" }
-                Text(inline(v, sources), style = K.t.body.forText(v), color = c.ink, modifier = Modifier.widthIn(min = 96.dp, max = 220.dp).padding(Space.x3)) } }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(c.line)) }
+    // One fixed width per column, so every row lines up and the header band spans the whole table.
+    val widths = t.head.indices.map { i -> val n = (listOf(t.head[i]) + t.rows.map { it.getOrElse(i) { "" } }).maxOf { MdText.strip(it).length }; (n * 9 + 24).coerceIn(80, 220).dp }
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).border(1.dp, c.line, androidx.compose.foundation.shape.RoundedCornerShape(12.dp))) {
+        // Narrow tables stretch to the full width; wide ones scroll sideways.
+        val total = widths.fold(0.dp) { a, b -> a + b }; val scale = if (total < maxWidth) maxWidth / total else 1f
+        val w = widths.map { it * scale }
+        Column(Modifier.horizontalScroll(rememberScrollState()).width(IntrinsicSize.Max)) {
+            Row(Modifier.fillMaxWidth().background(c.surfaceAlt)) { t.head.forEachIndexed { i, h -> Text(inline(h, sources), style = K.t.bodyStrong, color = c.ink, modifier = Modifier.width(w[i]).padding(Space.x3)) } }
+            t.rows.forEach { r -> Box(Modifier.fillMaxWidth().height(1.dp).background(c.line)); Row { t.head.indices.forEach { i -> val v = r.getOrElse(i) { "" }
+                Text(inline(v, sources), style = K.t.body.forText(v), color = c.ink, modifier = Modifier.width(w[i]).padding(Space.x3)) } } }
         }
     }
 }

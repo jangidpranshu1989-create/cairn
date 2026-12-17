@@ -21,9 +21,24 @@ object Exporter {
     private fun withSources(d: Doc) = d.md + if (d.sources.isEmpty()) "" else "\n\n---\n" + d.sources.mapIndexed { i, s -> "[${i + 1}] ${s.title} — ${s.url}" }.joinToString("\n")
 
     /** Plain lines for PDF/DOCX: markdown is stripped so no raw syntax ends up in the file. */
-    fun lines(d: Doc): List<Pair<String, Boolean>> = withSources(d).lines().map { l ->
-        val h = l.trimStart().startsWith("#")
-        MdText.strip(l).replace(Regex("^\\s*[-*]\\s+\\[( |x|X)]\\s*")) { if (it.value.contains('x', true)) "☑ " else "☐ " } to h
+    private val sup = "⁰¹²³⁴⁵⁶⁷⁸⁹"
+    /** [n] source markers become superscript numbers that match the numbered source list at the end. */
+    private fun marks(l: String) = l.replace(Regex("\\s?\\[(\\d{1,2})](?!\\()")) { m -> m.groupValues[1].map { sup[it - '0'] }.joinToString("") }
+    fun lines(d: Doc): List<Pair<String, Boolean>> {
+        val src = if (d.sources.isEmpty()) emptyList() else listOf("", "Sources:") + d.sources.mapIndexed { i, s -> "Source ${i + 1}: ${s.title} — ${s.url}" }
+        return (d.md.lines().map { marks(it) } + src).mapNotNull { raw ->
+            val t = raw.trim()
+            if (t.startsWith("|") && Regex("^\\|?\\s*:?-{3,}").containsMatchIn(t)) return@mapNotNull null // table separator row
+            val h = t.startsWith("#")
+            val box = Regex("^\\s*[-*+]\\s+\\[( |x|X)]\\s*").find(raw)
+            val line = when {
+                box != null -> (if (box.groupValues[1].isNotBlank()) "☑ " else "☐ ") + MdText.strip(raw.substring(box.range.last + 1))
+                t.startsWith("|") -> t.trim('|').split('|').joinToString("  │  ") { MdText.strip(it) }
+                Regex("^\\s*[-*+]\\s+").containsMatchIn(raw) -> "• " + MdText.strip(raw)
+                else -> MdText.strip(raw)
+            }
+            line to h
+        }
     }
 
     fun pdf(ctx: Context, d: Doc): File {

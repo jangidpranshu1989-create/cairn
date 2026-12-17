@@ -51,8 +51,8 @@ fun mascotFor(r: Run) = when (r.status) {
 
 /** The run card (Section 4.4): one human sentence, segmented progress, and what the user can do right now. */
 @Composable
-fun RunCard(app: AppState, r: Run, compact: Boolean = false) {
-    val c = K.c
+fun RunCard(app: AppState, r: Run, compact: Boolean = false, primary: Boolean = true) {
+    val c = K.c; val pk = if (primary) BtnKind.Primary else BtnKind.Secondary
     KCard(Modifier.fillMaxWidth(), accentEdge = if (r.active) c.accentAI else null, onClick = { app.openRun = r.id }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Mascot(mascotFor(r), 32.dp); Spacer(Modifier.width(Space.x3))
@@ -73,12 +73,12 @@ fun RunCard(app: AppState, r: Run, compact: Boolean = false) {
         if (compact) return@KCard
         val p = r.pending; val ask = r.ask
         when {
-            p != null -> { Spacer(Modifier.height(Space.x3)); KButton(S.details(), { app.approvalFor = r.id }, Modifier.fillMaxWidth(), icon = Lucide.shieldCheck) }
-            ask != null -> { Spacer(Modifier.height(Space.x3)); HandoffCard(app, r, ask) }
+            p != null -> { Spacer(Modifier.height(Space.x3)); KButton(S.details(), { app.approvalFor = r.id }, Modifier.fillMaxWidth(), kind = pk, icon = Lucide.shieldCheck) }
+            ask != null -> { Spacer(Modifier.height(Space.x3)); HandoffCard(app, r, ask, primary) }
             r.askedDone -> {
                 Spacer(Modifier.height(Space.x3))
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.x2)) {
-                    KButton(S.markDone(), { app.k.agent.markDone(r.id) }, Modifier.weight(1f), icon = Lucide.check)
+                    KButton(S.markDone(), { app.k.agent.markDone(r.id) }, Modifier.weight(1f), kind = pk, icon = Lucide.check)
                     KButton(S.tryAgain(), { app.k.agent.notDone(r.id, "") }, Modifier.weight(1f), kind = BtnKind.Secondary)
                 }
             }
@@ -139,7 +139,8 @@ fun <T> kotlinx.coroutines.flow.StateFlow<T>.collectAsStateSafe(): State<T> = co
 // ---------------------------------------------------------------- handoff (Section 6)
 
 @Composable
-fun HandoffCard(app: AppState, r: Run, ask: Ask) {
+fun HandoffCard(app: AppState, r: Run, ask: Ask, primary: Boolean = true) {
+    val pk = if (primary) BtnKind.Primary else BtnKind.Secondary
     val c = K.c
     val site = ask.site.ifBlank { r.lastUrl?.let { Source(it, "").domain }.orEmpty() }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceAlt).padding(Space.x4), verticalArrangement = Arrangement.spacedBy(Space.x2)) {
@@ -153,7 +154,7 @@ fun HandoffCard(app: AppState, r: Run, ask: Ask) {
                 why(S.hLoginWhy(), S.hLoginNext())
                 var share by remember { mutableStateOf(false) }
                 if (!share) {
-                    KButton(S.hLoginBrowser(), { app.k.bridge.open("https://$site") }, Modifier.fillMaxWidth(), icon = Lucide.lock)
+                    KButton(S.hLoginBrowser(), { app.k.bridge.open("https://$site") }, Modifier.fillMaxWidth(), icon = Lucide.lock, kind = pk)
                     KButton(S.hCaptchaDone(), { app.answer(r.id, Answer.DoneInBrowser) }, Modifier.fillMaxWidth(), kind = BtnKind.Secondary)
                     KButton(S.hLoginShare(), { share = true }, kind = BtnKind.Text, icon = Lucide.keyRound)
                 } else {
@@ -161,7 +162,7 @@ fun HandoffCard(app: AppState, r: Run, ask: Ask) {
                     KInput(u, { u = it }, S.hUser(), leading = Lucide.user, keyboard = KeyboardOptions(keyboardType = KeyboardType.Email))
                     KInput(p, { p = it }, S.hPass(), leading = Lucide.keyRound, keyboard = KeyboardOptions(keyboardType = KeyboardType.Password), visual = PasswordVisualTransformation())
                     IconLabel(Lucide.shieldCheck, S.hCredNote(), c.successInk)
-                    KButton(S.next(), { app.saveLogin(r.id, site, u, p) }, Modifier.fillMaxWidth(), enabled = u.isNotBlank() && p.isNotBlank(), icon = Lucide.lock)
+                    KButton(S.next(), { app.saveLogin(r.id, site, u, p) }, Modifier.fillMaxWidth(), enabled = u.isNotBlank() && p.isNotBlank(), icon = Lucide.lock, kind = pk)
                 }
             }
             HandoffReason.OtpRequired -> {
@@ -175,29 +176,29 @@ fun HandoffCard(app: AppState, r: Run, ask: Ask) {
                 Text(S.hAddrNew(), style = K.t.caption, color = c.inkSoft)
                 KInput(label, { label = it }, S.hAddrLabel())
                 KInput(line, { line = it }, S.hAddrLine(), singleLine = false)
-                KButton(S.save(), { app.answer(r.id, Answer.Value(listOf(label, line).filter { it.isNotBlank() }.joinToString(": "))) }, Modifier.fillMaxWidth(), enabled = line.length > 8)
+                KButton(S.save(), { app.answer(r.id, Answer.Value(listOf(label, line).filter { it.isNotBlank() }.joinToString(": "))) }, Modifier.fillMaxWidth(), enabled = line.length > 8, kind = pk)
             }
             HandoffReason.Captcha -> {
                 Text(S.hCaptchaTitle(site), style = K.t.bodyStrong.forText(site), color = c.ink); why(S.hCaptchaWhy(), "")
-                KButton(S.hLoginBrowser(), { app.k.bridge.open(r.lastUrl ?: "https://$site") }, Modifier.fillMaxWidth(), icon = Lucide.externalLink)
+                KButton(S.hLoginBrowser(), { app.k.bridge.open(r.lastUrl ?: "https://$site") }, Modifier.fillMaxWidth(), icon = Lucide.externalLink, kind = pk)
                 KButton(S.hCaptchaDone(), { app.answer(r.id, Answer.DoneInBrowser) }, Modifier.fillMaxWidth(), kind = BtnKind.Secondary)
             }
             HandoffReason.AmbiguousChoice -> {
                 Text(ask.field.ifBlank { S.hChoiceTitle() }, style = K.t.bodyStrong.forText(ask.field), color = c.ink); why(ask.why.takeIf { it != ask.field }.orEmpty(), ask.next)
                 ask.options.forEach { o -> KRow(o, onClick = { app.answer(r.id, Answer.Value(o)) }, trailing = { Icon(Lucide.chevronRight, null, tint = c.inkSoft) }) }
-                if (ask.options.isEmpty()) { var v by remember { mutableStateOf("") }; KInput(v, { v = it }, S.composerHint()); KButton(S.send(), { app.answer(r.id, Answer.Value(v)) }, enabled = v.isNotBlank()) }
+                if (ask.options.isEmpty()) { var v by remember { mutableStateOf("") }; KInput(v, { v = it }, S.composerHint()); KButton(S.send(), { app.answer(r.id, Answer.Value(v)) }, enabled = v.isNotBlank(), kind = pk) }
             }
             HandoffReason.PermissionNeeded -> {
                 Text(S.hPermTitle(ask.why.ifBlank { site }), style = K.t.bodyStrong, color = c.ink)
                 if (!app.k.bridge.available()) Text(S.openBrowserFirst(), style = K.t.body, color = c.inkSoft)
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.x2)) {
-                    KButton(S.okGotIt(), { app.answer(r.id, Answer.Value("granted")) }, Modifier.weight(1f))
+                    KButton(S.okGotIt(), { app.answer(r.id, Answer.Value("granted")) }, Modifier.weight(1f), kind = pk)
                     KButton(S.skip(), { app.answer(r.id, Answer.Value("denied")) }, Modifier.weight(1f), kind = BtnKind.Secondary)
                 }
             }
             HandoffReason.PaymentNeeded -> {
                 Text(S.hPayTitle(), style = K.t.bodyStrong, color = c.ink); why(ask.why, ask.next)
-                KButton(S.okGotIt(), { app.answer(r.id, Answer.Value("use UPI through propose_action")) }, Modifier.fillMaxWidth())
+                KButton(S.okGotIt(), { app.answer(r.id, Answer.Value("use UPI through propose_action")) }, Modifier.fillMaxWidth(), kind = pk)
             }
             HandoffReason.OutcomeUnknown -> {
                 Text(S.outcomeUnknown(), style = K.t.body, color = c.ink)

@@ -22,7 +22,8 @@ class Notifier(private val ctx: Context) {
         const val CH_TASKS = "kairo_tasks"; const val CH_PROACTIVE = "kairo_proactive"; const val CH_BRIEF = "kairo_brief"; const val CH_RUNNING = "kairo_running"
         const val EXTRA_RUN = "run"; const val EXTRA_CARD = "card"; const val EXTRA_TAB = "tab"; const val EXTRA_DOC = "doc"
     }
-    init {
+    /** Channels are created on first use, not at app start (keeps cold start light). */
+    private val channels by lazy {
         if (Build.VERSION.SDK_INT >= 26) {
             val nm = ctx.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel(CH_TASKS, S.nChannelTasks(), NotificationManager.IMPORTANCE_HIGH))
@@ -38,6 +39,7 @@ class Notifier(private val ctx: Context) {
 
     private fun post(id: Int, ch: String, title: String, body: String, why: String, tap: PendingIntent) {
         if (!allowed()) return
+        channels
         val n = NotificationCompat.Builder(ctx, ch).setSmallIcon(R.drawable.ic_stat_kairo).setContentTitle(title).setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText("$body\n$why")).setSubText(why).setContentIntent(tap).setAutoCancel(true)
             .setColor(0xFF7B5BA6.toInt()).build()
@@ -53,6 +55,6 @@ class Notifier(private val ctx: Context) {
     fun proactive(id: String, title: String, body: String, why: String) = post(id.hashCode(), CH_PROACTIVE, title, body, S.whyShowing(why), open(EXTRA_CARD, id))
     fun brief(docId: String, glance: String, why: String) = post(7730, CH_BRIEF, S.nBriefReady(), glance, why, open(EXTRA_DOC, docId))
 
-    fun running(title: String) = NotificationCompat.Builder(ctx, CH_RUNNING).setSmallIcon(R.drawable.ic_stat_kairo).setContentTitle(S.nWorking())
-        .setContentText(title).setSubText(S.nWorkingBody()).setOngoing(true).setSilent(true).setColor(0xFF7B5BA6.toInt()).build()
+    fun running(title: String) = channels.let { _ -> NotificationCompat.Builder(ctx, CH_RUNNING).setSmallIcon(R.drawable.ic_stat_kairo).setContentTitle(S.nWorking())
+        .setContentText(title).setSubText(S.nWorkingBody()).setOngoing(true).setSilent(true).setColor(0xFF7B5BA6.toInt()).build() }
 }

@@ -2,6 +2,11 @@
 
 All notable changes to Cairn (browser for desktop and Android, Cairn Chat and Cairn Cloud). Versions follow the browser release tag; Cairn Chat has its own version in brackets where it changed. Full notes and downloads are on [GitHub Releases](https://github.com/jangidpranshu1989-create/cairn/releases).
 
+## [3.9.8] — 2026-12-06
+
+- Kairo integration: the Kairo agent app (signed with the same key) can use the browser bridge for live web search and browsing on your phone, with your own logins and region. Each step's screenshot shows live in Kairo's chat, and Kairo asks for your fingerprint before clicking anything that pays.
+- Browser bridge: new `type` action fills a field found by its label, placeholder or name (and can submit), new `scroll` and `read` actions, and unknown actions now return a clear error.
+
 ## [3.9.7] — 2026-12-01 (Cairn Chat 1.8.1)
 
 - Cairn Search is more accurate: DuckDuckGo and Bing results are merged and ranked by agreement and source quality, the top 5 pages are read, and answers follow strict "only what the sources say" rules. When nothing reliable is found, a fallback card offers deep research, Google, Bing, Wikipedia or a rephrase instead of guessing. The agent's web_search retries once with a simpler query and then asks you how to continue.

@@ -45,6 +45,10 @@ const DEFS = [
 const FINAL_ACTION = /place (your )?order|pay(ment)?\s*(now|securely|₹|rs\.?|inr|\$|£|€|\d)|confirm (and pay|order|purchase|payment|booking)|complete (purchase|order|payment|booking)|proceed to pay|make payment|submit order|pay with|pay using|authori[sz]e payment|ऑर्डर (करें|दें|प्लेस)|भुगतान|पेमेंट/i;
 // On a checkout / payment page even a generic or icon-only button ("Continue", "Next", "→", "") can be the paying click.
 const CONTINUE_ACTION = /^\s*$|continue|proceed|confirm|submit|next|done|ok\b|verify|pay|buy|order|use this|आगे|जारी|पुष्टि|→|›|>/i;
+// A checkout button that names a later, non-paying step ("Continue to shipping", "Next: delivery address"). Anything that
+// mentions paying, ordering or buying is never exempt.
+const STEP_ACTION = /^(continue|proceed|next|go)\b[\s:,-]*(to\s+)?(the\s+)?(shipping|delivery|address|shipping address|delivery address|review|contact( details| info(rmation)?)?)\b/i;
+const NOT_A_STEP = /pay|order|buy|purchase|confirm|₹|\$|£|€|भुगतान/i;
 const PAY_URL = /\/(checkout|payment|payments|pay|buy|order-?summary|place-?order|billing)(\b|\/|\?|$)|[?&](step|stage)=(pay|payment)|razorpay|paytm|payu|cashfree|billdesk|ccavenue|stripe\.com\/pay|checkout\.stripe|phonepe|juspay/i;
 
 /** The order total shown on a checkout page (e.g. "₹84,490"), or '' when none is visible. */
@@ -67,7 +71,8 @@ async function onPaymentPage(w) {
 
 async function guardFinal(ctx, label, w) {
   const finalLabel = FINAL_ACTION.test(label || '');
-  if (!finalLabel && !(CONTINUE_ACTION.test(label || '') && await onPaymentPage(w))) return null;
+  const step = STEP_ACTION.test((label || '').trim()) && !NOT_A_STEP.test(label || '');
+  if (!finalLabel && (step || !(CONTINUE_ACTION.test(label || '') && await onPaymentPage(w)))) return null;
   if (ctx.approved) { ctx.approved = false; return null; } // one approval == one final click
   return `BLOCKED: "${(label || 'this button').slice(0, 60)}" ${finalLabel ? 'looks like placing an order or paying' : 'is on a checkout/payment page and may place the order'}. Call request_approval first (with the exact amount shown on the page, merchant, item), then retry this click only if approved.`;
 }
@@ -350,7 +355,7 @@ async function execute(name, args, ctx) {
 const safeHost = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
 
 module.exports = {
-  _test: { FINAL_ACTION, CONTINUE_ACTION, PAY_URL, DESTRUCTIVE }, DEFS, execute, webSearch };
+  _test: { FINAL_ACTION, CONTINUE_ACTION, STEP_ACTION, NOT_A_STEP, PAY_URL, DESTRUCTIVE }, DEFS, execute, webSearch };
 
 /** "flipkart.com · ambrane 20000 mah power bank" / "amazon.in · search: power bank" instead of a bare host. */
 function navLabel(url) {

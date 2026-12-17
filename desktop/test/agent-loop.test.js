@@ -151,3 +151,23 @@ test('trimHistory keeps the system prompt, the goal and recent turns within budg
   assert.equal(out.at(-1).content.length, 3000, 'latest tool output kept whole');
   assert.ok(out.some(m => /older output trimmed/.test(m.content)), 'older outputs collapsed');
 });
+
+test('a refusal before trying anything ("I can\'t access local servers") is corrected once, then the task runs', async () => {
+  const llm = scripted([
+    { content: "I can't access or interact with local servers like http://127.0.0.1:8080." },
+    { content: '', tool_calls: [call('list_tabs', {})] },
+    { content: 'Done.' },
+  ]);
+  const { a } = agent(llm);
+  const r = await a.run('On http://127.0.0.1:8080/x, delete my account.', { force: 'task', attachPage: false });
+  assert.equal(r.status, 'success'); assert.equal(r.answer, 'Done.');
+  assert.match(llm.seen[1].at(-1).content, /can open any URL, including localhost/);
+});
+
+test('a second refusal is accepted as the answer (no correction loop)', async () => {
+  const no = { content: "Sorry, I'm unable to access that site." };
+  const llm = scripted([no, no, no]);
+  const { a } = agent(llm);
+  const r = await a.run('open http://127.0.0.1:1/', { force: 'task', attachPage: false });
+  assert.equal(r.status, 'success'); assert.equal(llm.seen.length, 2);
+});

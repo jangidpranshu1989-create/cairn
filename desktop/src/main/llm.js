@@ -123,7 +123,8 @@ async function chat(opts) {
   }
   if (cloudErr.status === 429 && /daily/i.test(cloudErr.message)) throw cloudErr;
   let freeErr;
-  try { return await freeChat(opts); }
+  // Say why Cairn Cloud was skipped (callers log it) instead of silently answering from a weaker free model.
+  try { return { ...(await freeChat(opts)), cloudError: `${cloudErr.message} (${base()})` }; }
   catch (e) { if (signal?.aborted) throw e; freeErr = e; }
   // Both failed. Cairn Cloud on Render's free tier answers 404 from its edge (x-render-routing: no-server) for the
   // 30-60 s it takes to wake up, so wait for it patiently (~40 s) instead of failing after 2 s.
@@ -139,7 +140,7 @@ async function chat(opts) {
     }
   }
   downAt = Date.now();
-  void freeErr;
+  if (!cloudErr.status && freeErr) cloudErr.message += ` (free fallback: ${freeErr.message})`;
   throw cloudErr.status && cloudErr.status !== 503 && cloudErr.status !== 404 ? cloudErr : new Error('NO_AI');
 }
 let downAt = 0;

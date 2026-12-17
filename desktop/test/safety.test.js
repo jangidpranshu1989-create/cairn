@@ -3,13 +3,20 @@
 require('./helpers/electron-stub');
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { _test: { FINAL_ACTION, PAY_URL, DESTRUCTIVE }, DEFS } = require('../src/main/agent/tools');
+const { _test: { FINAL_ACTION, PAY_URL, DESTRUCTIVE, STEP_ACTION, NOT_A_STEP }, DEFS } = require('../src/main/agent/tools');
 const { friendlyNetError } = require('../src/main/agent/actions');
 
 test('payment / order buttons are final actions', () => {
   for (const l of ['Place order', 'Place your order', 'Pay now', 'Pay ₹1,299', 'Confirm and pay', 'Complete purchase', 'Proceed to pay', 'Submit order', 'भुगतान करें'])
     assert.ok(FINAL_ACTION.test(l), l);
   for (const l of ['Add to cart', 'Search', 'Payment methods help', 'Continue shopping']) assert.ok(!FINAL_ACTION.test(l), l);
+});
+
+test('checkout buttons that name a later non-paying step are not treated as paying', () => {
+  const exempt = (/** @type {string} */ l) => STEP_ACTION.test(l) && !NOT_A_STEP.test(l) && !FINAL_ACTION.test(l);
+  for (const l of ['Continue to shipping', 'Next: delivery address', 'Proceed to address', 'Continue to review']) assert.ok(exempt(l), l);
+  for (const l of ['Continue', 'Continue to payment', 'Proceed to pay', 'Continue to pay $89', 'Next', 'Confirm', 'Continue to place order', 'Review and pay'])
+    assert.ok(!exempt(l), l);
 });
 
 test('checkout and payment URLs are recognised', () => {

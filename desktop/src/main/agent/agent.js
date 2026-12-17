@@ -30,6 +30,7 @@ const SECRET_ASK = /\b(otp|one[- ]time (password|code)|verification code|captcha
 async function loginPage(hooks) {
   try { const st = await dom.pageState(hooks.agentTab().webContents); return !!(st && (st.otp || st.captcha || st.hasPassword)); } catch { return false; }
 }
+const CANT_ACCESS = /\b(can(no|')t|can not|unable to|not able to|don't have (the )?(ability|access)|do not have (the )?(ability|access))\b[^.\n]{0,40}\b(access|browse|open|visit|interact|reach|connect|navigate)\b|as an ai\b/i;
 function systemPrompt() {
   const s = store.get().settings.data;
   const lang = s.language && s.language !== 'auto' ? `Always reply in ${s.language === 'hinglish' ? 'Hinglish (Hindi in Latin script)' : s.language}.` :
@@ -39,6 +40,7 @@ function systemPrompt() {
 LANGUAGE: ${lang} Keep replies short, warm and practical. Use Markdown (bold, bullets, links as [text](url)).
 
 HOW TO WORK
+- You are a real browser on the user's computer: you CAN open any URL, including localhost / 127.0.0.1 / intranet pages and sites the user is logged into. Never say you can't access a site before trying it with open_url.
 - Think step by step but act fast. Prefer the most direct tool. Never invent prices, links or facts — only report what tools returned.
 - Shopping ("sabse sasta", cheapest, best price, kharidna): call compare_prices with a precise product name (include storage/size if given). Then recommend the cheapest TRUSTWORTHY option (trust ≥ 70, not flagged), with price, store and link, plus 1-2 alternatives. Mention flags honestly.
 - "Add to cart": open_url the chosen product URL, read_page, then click the Add to Cart button (click_text "Add to Cart" works on most stores). Verify with read_page that the cart updated.
@@ -194,6 +196,7 @@ class Agent {
       try {
         const r = await withTimeout(L.chat({ messages, tools, tier: 'smart', signal: sig, maxTokens, temperature: 0 }), ms, 'AI request');
         b?.addUsage(r.usage, messages, r.message);
+        if (r.cloudError) ctx.logger.warn('cairn cloud unavailable, used fallback', { provider: r.provider, error: r.cloudError });
         this.tracer?.event('llm_response', { ms: Date.now() - t0, provider: r.provider, content: String(r.message?.content || '').slice(0, 3000), tool_calls: r.message?.tool_calls || [], usage: r.usage || null });
         return r;
       } catch (e) {
@@ -213,7 +216,7 @@ class Agent {
     const prog = new Progress();
     const tr = ctx.tracer;
     const wc = () => { try { const w = this.hooks.agentTab().webContents; return w && !w.isDestroyed() ? w : null; } catch { return null; } };
-    let secretAsks = 0; let humanAsks = 0; let emptyReplies = 0; let recovered = 0;
+    let secretAsks = 0; let humanAsks = 0; let emptyReplies = 0; let recovered = 0; let refusals = 0;
     // JS dialogs on agent tabs: alerts are accepted, prompts dismissed, confirm() that looks destructive asks the user.
     const onDialog = async (/** @type {{ type: string, message: string, url: string }} */ d) => {
       ctx.tracer.event('dialog', d);
@@ -269,6 +272,14 @@ class Agent {
           secretAsks++;
           const ans = await this.askHuman(ctx, budget, 'login');
           this.messages.push({ role: 'user', content: `${ans}. The user handled the login / OTP in the tab themselves (never ask for it in chat). Continue the task from the current page: read_page first.` });
+          continue;
+        }
+        // Refused for an imagined capability reason ("I can't access local servers") without trying anything: correct
+        // it once. A refusal after trying, or a second refusal, is the answer.
+        if (!this.usedTools && refusals < 1 && CANT_ACCESS.test(text)) {
+          refusals++;
+          tr.event('refusal_corrected', { text: text.slice(0, 300) });
+          this.messages.push({ role: 'user', content: 'You are running inside the Cairn browser and can open any URL, including localhost and 127.0.0.1, with the user\'s own sessions. Try the task with the tools now (open_url first). Only if a page actually blocks you, say what you saw.' });
           continue;
         }
         this.answer(text, provider, ctx);

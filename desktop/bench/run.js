@@ -21,7 +21,7 @@ async function main() {
   console.log(`fixtures: ${fx.url}  output: ${OUT}`);
   const all = [];
   for (let run = 1; run <= RUNS; run++) {
-    const env = { ...process.env, BENCH_URL: fx.url, BENCH_OUT: OUT, BENCH_RUN: String(run), BENCH_ONLY: opt('only', ''), ...(argv.includes('--local') ? { BENCH_SKIP_REAL: '1' } : {}), CAIRN_AI: process.env.CAIRN_AI || 'free', CAIRN_TRACE_KEEP: '100000' };
+    const env = { ...process.env, BENCH_URL: fx.url, BENCH_OUT: OUT, BENCH_RUN: String(run), BENCH_ONLY: opt('only', ''), ...(argv.includes('--local') ? { BENCH_SKIP_REAL: '1' } : {}), CAIRN_AI: process.env.CAIRN_AI || 'free', CAIRN_TRACE_KEEP: '100000', CAIRN_SERVER: process.env.CAIRN_SERVER || 'https://cairn-cloud-zzhe.onrender.com' };
     const useXvfb = process.platform === 'linux' && !process.env.DISPLAY;
     const args = [...(useXvfb ? ['-a', '-s', '-screen 0 1280x960x24', String(electron)] : []), '--no-sandbox', path.join(__dirname, 'harness.js')];
     const code = await new Promise((resolve) => {

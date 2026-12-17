@@ -35,7 +35,7 @@ tool calls (R4). 30 findings ranked S1-S3. No benchmark existed, so there is no 
   honors it with a cap; the agent retries model calls 6 times with backoff inside the task deadline (commit `88741fe`).
   Unit-tested in `llm.test.js` and `agent-loop.test.js` (503 retried, 400 not retried, hung AI times out).
 - Result: tasks fail gracefully with "AI error 429: … come back later" instead of crashing. The limit itself is
-  outside our control (see FINAL_REPORT, unmet criteria).
+  outside our control (entry 8 covers how the benchmark was finally run).
 
 ## 4. Lint found a real bug in downloads
 
@@ -68,12 +68,26 @@ tool calls (R4). 30 findings ranked S1-S3. No benchmark existed, so there is no 
 - Why: the tracer keeps the newest 40 task folders; three runs of 46 tasks would delete run 1's traces.
 - Changed: `CAIRN_TRACE_KEEP` (benchmark sets it very high; the app default stays 40).
 
+## 8. Benchmark with a real model (Cairn Cloud, with the owner's permission)
+
+| Failed | Why (from the replayed trace) | Changed |
+|---|---|---|
+| Tasks fell back to the free model and 4 failed with `NO_AI` | Dev builds use `serverUrl = http://localhost:8787`; the Cloud error was thrown away on fallback | Bench passes `CAIRN_SERVER`; the reason Cloud was skipped is logged |
+| destructive-guard: answered "I can't access local servers", 0 steps | The model refused without trying | System prompt says it's a real browser; a capability refusal before any tool use is corrected once (2 unit tests) |
+| layout-shift: "Continue to shipping" BLOCKED | `/checkout-lite` matched the payment URL rule, so any "Continue" counted as a pay click | Labels naming a later non-paying step are exempt; anything with pay/order/buy/confirm/currency stays blocked (unit test) |
+| captcha-pause: blocked after the user said "done" | The page still showed the stale CAPTCHA | Reload once after "done" if the CAPTCHA is still shown and there's no password form |
+| infinite-scroll: wrapped up at step 10, `feedMax=20` | Scroll + read on one URL never counted as progress, even though the page grew 442 → 2842 px | Page height growth counts as progress (unit test for growing vs flat page) |
+| flaky-api: gave up after one retry on a 503 | The model treated the error as final | Page note for temporary errors and a retry rule in the prompt (unit test) |
+| chaos-layout-change: added Desk Lamp instead of Laptop Stand | Six identical `button "Add to cart"` lines, so the model guessed | Repeated labels show their item `(in: Laptop Stand)` (integration test) |
+| 7 real-site tasks failed in 0.3 s | Anonymous Cloud limit, 150 calls/day/install | Bench uses a fresh anonymous install per task (per-IP cap still applies) |
+| real-httpbin-form: denied | "Submit order" correctly asked for approval; the simulated user denied by default | The task's user approves, and the check now also requires that approval was asked (stricter) |
+
 ## Success rate history (AI benchmark)
 
 | When | Scope | Result | Note |
 |---|---|---|---|
 | Iteration 1 | local | 0 / first tasks | every browser tool crashed (entry 1) |
 | Iteration 3 | local, 9 tasks reached before stopping | 5 pass, 4 fail | 1 fixture bug (entry 5), 3 were AI 429 with 0 steps |
-| After entry 6 | local | not re-run | every keyless provider rate-limited from this sandbox |
-
-The no-AI integration suite (same browser code, scripted tool calls) went from not existing to 19/19.
+| Cloud, first full run | all 46 | 37/46 = 80.4% | 6 lost to the anonymous quota, 3 real agent failures |
+| After entry 8 fixes | the 10 failing tasks | 9/10, then 10/10 | |
+| Final, 3 consecutive runs | all 46 | 46/46, 46/46, 46/46 = 100% | 0 hangs, 0 crashes |

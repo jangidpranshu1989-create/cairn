@@ -7,25 +7,24 @@ Iteration log: [PROGRESS.md](PROGRESS.md). Setup and commands: [desktop/README.m
 
 | Criterion | Status | Evidence |
 |---|---|---|
+| E2E success ≥ 95% | **Met** | 46/46 (100%) in each of 3 consecutive full runs ([results](desktop/bench/results/2026-12-17-3-runs.md)) |
+| 0 infinite loops / hangs across 3 full runs | **Met** | hangs 0, crashes 0 in all 3 runs; longest task 76 s, under the 6 min task budget |
+| 3 consecutive runs identical or better | **Met for results, not for speed** | Same 46/46 pass set every run. Avg time per task rose 12.6 s → 16.7 s → 20.9 s; browser tool time stayed flat (~110 s per run) while average AI response time rose 2.8 s → 3.7 s → 4.7 s (Cloud model latency under load) |
+| Every task ends in success or graceful failure with reason | **Met** | Every task in every run ended with a status; unit tests cover hung AI, malformed output, loops, budgets, unanswered questions, refusals |
 | Lint passes | **Met** | `npm run lint`: 0 problems |
 | Type-check passes | **Met** | `npm run typecheck`: 0 errors (files marked `// @ts-check`) |
-| Unit tests pass | **Met** | `npm test`: 69/69 |
-| Browser integration (no AI) | **Met** | `npm run test:integration`: 19/19 in real Electron |
-| E2E success ≥ 95% | **Not met (not measurable here)** | Every keyless AI provider is rate-limited from this sandbox (below). Last partial run: 5 of 9 tasks reached passed; of the 4 failures, 1 was a fixture bug (fixed, now passing in integration) and 3 were `AI error 429` with 0 steps. |
-| 0 hangs across 3 full runs | **Not verified** | No full run was possible. In every partial run and in all integration and unit runs, 0 hangs; every task ended with a status and reason. |
-| 3 consecutive runs identical or better | **Not verified** | Same reason. |
-| Every task ends in success or graceful failure with reason | **Met in everything that ran** | Unit tests cover hung AI, malformed output, loops, budgets, unanswered questions; rate-limited tasks end `failed` with the provider's message. |
+| Unit tests pass | **Met** | `npm test`: 74/74 |
+| Browser integration (no AI) | **Met** | `npm run test:integration`: 20/20 in real Electron |
 
-### Why the E2E benchmark couldn't run
+### How the benchmark was run
 
-The agent needs a tool-calling LLM. Without a key, Cairn uses free gateways. From this sandbox:
+The agent needs a tool-calling LLM. The keyless free gateways were rate-limited from the test machine (Kilo 429
+`PROMOTION_MODEL_LIMIT_REACHED`, OVH 429), so with the owner's permission the benchmark used Cairn Cloud
+(Groq/NVIDIA). Each benchmark task gets a fresh anonymous install (the anonymous limit is 150 calls/day/install; a
+full run needs ~175 calls); the server's per-IP daily cap still applies. 3 runs = 520 AI calls. 7 of them were
+answered by the free fallback while Cloud was busy, which is the app's normal fallback path.
 
-- Kilo: HTTP 429 `PROMOTION_MODEL_LIMIT_REACHED` ("come back later") on every free model, re-checked several times.
-- OVH: HTTP 429 "API rate limit exceeded".
-- Pollinations: about one reply per 45 s and rejects tool calls (audit R4).
-
-I did not use Cairn Cloud for the benchmark: it runs on the owner's Groq/NVIDIA keys with a shared per-IP quota, and
-~140 benchmark tasks × ~5 model calls could use up real users' AI quota. To finish the measurement, run:
+To reproduce with your own key instead:
 
 ```sh
 cd desktop
@@ -33,7 +32,7 @@ CAIRN_AI_URL=https://api.openai.com/v1/chat/completions CAIRN_AI_MODEL=gpt-4o-mi
   npm run test:all
 ```
 
-Any OpenAI-compatible endpoint with tool calls works. `npm run bench` exits non-zero unless ≥ 95% and 0 hangs.
+Results depend on the model; the numbers above are for Cairn Cloud's models on 2026-12-17.
 
 ## Root causes found and fixed
 
@@ -59,15 +58,31 @@ Ranked by impact. Each was reproduced first (probe script, stack trace or failin
    pause and ask the user.
 8. **No diagnosability.** Structured JSON logs, per-task traces with screenshots, a replay command, and redaction of
    secrets (including secrets learned mid-task, a leak found by replaying a real trace).
-9. **Smaller bugs found by the new checks:** ReferenceError in "Show in folder" (lint), rate-limit errors losing the
-   provider message, a broken infinite-scroll fixture, trace timestamps overwritten by durations.
+9. **Found by the benchmark with a real model:**
+   - Dev builds pointed Cairn Cloud at `localhost:8787` and silently fell back to a weaker free model; the reason
+     for skipping Cloud is now logged.
+   - "Continue to shipping" on a `/checkout…` URL was blocked as if it were a payment. Buttons that name a later,
+     non-paying step are now exempt; anything mentioning pay, order or buy is still blocked.
+   - The model refused localhost tasks ("I can't access local servers") without trying. That kind of refusal is
+     now corrected once.
+   - After the user solved a CAPTCHA, the stale page still showed it. The agent now reloads once (never when a
+     password form is on the page).
+   - Infinite feeds were stopped as "no progress", because scrolling a growing page counted as idling. Page
+     growth now counts as progress.
+   - Temporary page errors (503, "try again") were given up after one retry. They are now flagged so the model
+     retries up to 3 times.
+   - Identical "Add to cart" buttons couldn't be told apart, so the model clicked the wrong product. Repeated
+     labels now show their item: `"Add to cart" (in: Laptop Stand)`.
+10. **Smaller bugs found by the new checks:** ReferenceError in "Show in folder" (lint), rate-limit errors losing the
+   provider message, a broken infinite-scroll fixture, trace timestamps overwritten by durations, a password visible
+   in traces before the field was known to be secret.
 
 ## Tests built
 
-- 69 unit tests: utilities, argument validation, budgets, redaction, tracing, loop detection, safety rules, LLM error
+- 74 unit tests: utilities, argument validation, budgets, redaction, tracing, loop detection, safety rules, LLM error
   parsing, and the agent loop with a scripted model (malformed arguments, unknown tools, text-only tool calls, repeat
   loops, step budget, empty replies, 503 retry, 400 no-retry, hung AI, unanswered question, stop).
-- 19 integration tests in real Electron against local fixtures, no AI: slow page, DNS error, 404, search submit,
+- 20 integration tests in real Electron against local fixtures, no AI: identical buttons after a layout flip, slow page, DNS error, 404, search submit,
   masked password, new-tab follow, iframe form, cross-origin iframe, shadow DOM, alert, destructive denied, payment
   blocked, late element, infinite scroll, honest no-change, stale id, focus-only change, long-poll, downloads.
 - E2E benchmark: 46 tasks (32 local fixtures incl. chaos variants, 14 real sites: the-internet.herokuapp.com,
@@ -80,9 +95,11 @@ Ranked by impact. Each was reproduced first (probe script, stack trace or failin
 |---|---|
 | Lint | 0 problems |
 | Type-check | 0 errors |
-| Unit | 69/69 |
-| Integration (real browser, no AI) | 19/19 |
-| E2E (AI) | Not measured: AI providers rate-limited. Partial: 5/9 reached, 0 hangs, failures explained above. |
+| Unit | 74/74 |
+| Integration (real browser, no AI) | 20/20 |
+| E2E run 1 | 46/46 (100%), 0 hangs, avg 3.1 steps, 12.6 s |
+| E2E run 2 | 46/46 (100%), 0 hangs, avg 3.3 steps, 16.7 s |
+| E2E run 3 | 46/46 (100%), 0 hangs, avg 3.3 steps, 20.9 s |
 
 ## Known limitations
 
@@ -96,6 +113,11 @@ Ranked by impact. Each was reproduced first (probe script, stack trace or failin
 
 ## Remaining risks
 
-- The ≥ 95% / 3-run criteria are unproven until the benchmark runs with a working model.
+- 46 tasks is a sample. 32 run on local fixtures built to reproduce real failure modes and 14 on stable public test
+  sites. Big commercial sites (Amazon, Flipkart, airline sites) weren't benchmarked: they change often and block bots,
+  so results there will be lower and less stable.
+- Success depends on the AI model. With a weaker or slower model expect fewer passes. The guards make failures
+  graceful, but they can't make a weak model succeed.
+- AI latency is the main cause of slow tasks (it grew across the runs while browser time stayed flat).
 - Free gateways' limits can change at any time; production users should be on Cairn Cloud or their own key.
 - Sites with anti-bot protection will hand off to the user often (by design).

@@ -19,7 +19,8 @@ The agent needs an OpenAI-compatible chat model that supports tool calls.
 
 | Variable | Meaning |
 |---|---|
-| (none) | Use Cairn Cloud (signed-in account), then keyless free gateways. |
+| (none) | Use Cairn Cloud (signed-in account or anonymous install), then keyless free gateways. Dev builds use `http://localhost:8787` unless `CAIRN_SERVER` is set; `npm run bench` sets it to the production Cloud. |
+| `CAIRN_AI=cloud` | What the published results used: Cairn Cloud first. |
 | `CAIRN_AI=free` | Skip Cairn Cloud, use the keyless free gateways only (rate-limited, shared). |
 | `CAIRN_AI_URL` | Your own endpoint, e.g. `https://api.openai.com/v1/chat/completions`. Disables Cairn Cloud. |
 | `CAIRN_AI_MODEL` | Model name, comma-separated fallbacks allowed (`gpt-4o-mini,gpt-4.1-mini`). |
@@ -36,6 +37,9 @@ npm run check             # all four above
 ```
 
 ## End-to-end benchmark
+
+The runner defaults to `CAIRN_AI=free` (keyless gateways, often rate-limited). Use `CAIRN_AI=cloud` for Cairn Cloud, or
+`CAIRN_AI_URL` / `CAIRN_AI_MODEL` / `CAIRN_AI_KEY` for your own model.
 
 ```sh
 npm run bench                       # all 46 tasks once (32 local fixtures + 14 real public sites)
@@ -81,5 +85,7 @@ npm run replay -- <trace dir> --json              # machine-readable
 - Budgets for steps, time, tokens; one deadline across all LLM retries; retries with backoff that honor Retry-After.
 - Stuck detection on repeated actions and repeated page states, automatic recovery, then a graceful stop with reason.
 - Destructive actions, sends and payments need the user's approval; CAPTCHA, login and 2FA pause and ask the user.
+
+Latest results: [bench/results/2026-12-17-3-runs.md](bench/results/2026-12-17-3-runs.md).
 
 Details: [AUDIT.md](../AUDIT.md), [PROGRESS.md](../PROGRESS.md), [FINAL_REPORT.md](../FINAL_REPORT.md).

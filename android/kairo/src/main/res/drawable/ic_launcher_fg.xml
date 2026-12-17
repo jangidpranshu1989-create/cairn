@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kairo blob-ghost on a warm glow: cream body, plum round glasses, rosy cheeks. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFF1DC" android:pathData="M34,76L34,50C34,24 74,24 74,50L74,76Q69.3,82 64.7,76Q60,70 55.3,76Q50.7,82 46,76Q41.3,70 38,76Q36,78 34,76Z" />
+    <path android:fillColor="#F4A99A" android:fillAlpha="0.6" android:pathData="M39,60a3.5,3.5 0 1,0 7,0a3.5,3.5 0 1,0 -7,0" />
+    <path android:fillColor="#F4A99A" android:fillAlpha="0.6" android:pathData="M62,60a3.5,3.5 0 1,0 7,0a3.5,3.5 0 1,0 -7,0" />
+    <path android:strokeColor="#5B3F7A" android:strokeWidth="2.2" android:pathData="M41,50a6,6 0 1,0 12,0a6,6 0 1,0 -12,0M55,50a6,6 0 1,0 12,0a6,6 0 1,0 -12,0M53,50L55,50" />
+    <path android:fillColor="#5B3F7A" android:pathData="M45,50a2,2 0 1,0 4,0a2,2 0 1,0 -4,0M59,50a2,2 0 1,0 4,0a2,2 0 1,0 -4,0" />
+    <path android:strokeColor="#5B3F7A" android:strokeWidth="2" android:strokeLineCap="round" android:pathData="M51,60Q54,63 57,60" />
+</vector>

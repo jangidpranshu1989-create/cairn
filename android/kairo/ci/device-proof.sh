@@ -4,7 +4,7 @@
 # Fails if Kairo crashes or is not in the foreground after launch. Waits by polling, never by fixed sleeps.
 set -euo pipefail
 OUT=${OUT:-proof}; PKG=app.kairo; ACT=$PKG/.MainActivity
-mkdir -p "$OUT"
+mkdir -p "$OUT"; BAD=0
 adb install -r "$1"
 adb logcat -c
 
@@ -14,6 +14,9 @@ wait_for() { # wait_for <seconds> <command...>: poll until the command succeeds
 }
 focused() { adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | grep -q "$PKG"; }
 drawn() { adb shell dumpsys gfxinfo $PKG | grep -qE 'Total frames rendered: [1-9]'; }
+# The window's system bar appearance as WindowManager sees it (dark icons = APPEARANCE_LIGHT_STATUS_BARS).
+appearance() { adb shell dumpsys window windows | tr -d '\r' | awk -v p="$PKG" '/Window #/{w=($0 ~ p)} w && /appearance|insetsFlags/' ; }
+light_icons() { appearance | grep -q 'LIGHT_STATUS_BARS'; }
 
 shot() { # shot <name> <night yes|no> <font scale>
   adb shell am force-stop $PKG
@@ -23,6 +26,9 @@ shot() { # shot <name> <night yes|no> <font scale>
   adb shell am start -W -S -n $ACT | tee "$OUT/start-$1.txt"
   wait_for 30 focused
   wait_for 30 drawn
+  # Light theme must ask for dark status bar icons; wait for WindowManager to have it, then the screenshot shows it.
+  if [ "$2" = no ] && ! wait_for 15 light_icons; then appearance > "$OUT/appearance-$1.txt"; echo "FAIL: $1 has light status bar icons on a light background"; BAD=1; fi
+  appearance > "$OUT/appearance-$1.txt"
   adb exec-out screencap -p > "$OUT/$1.png"
   adb shell dumpsys gfxinfo $PKG > "$OUT/gfxinfo-$1.txt"
 }
@@ -43,3 +49,4 @@ if grep -q "$PKG" "$OUT/crash-buffer.txt" || grep -q "FATAL EXCEPTION.*$PKG\|Pro
   echo "Kairo crashed on the emulator:"; grep -A20 "FATAL EXCEPTION" "$OUT/logcat.txt" | head -60; exit 1
 fi
 echo "No Kairo crash in logcat."
+[ "$BAD" = 0 ] || exit 1

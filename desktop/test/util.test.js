@@ -70,3 +70,9 @@ test('short collapses whitespace and truncates', () => {
   assert.equal(short('  a \n  b  ', 10), 'a b');
   assert.equal(short('abcdefghij', 5), 'abcd…');
 });
+
+test('retry waits at least as long as the server asked (retryAfter)', async () => {
+  let calls = 0; const waits = [];
+  await retry(async () => { if (++calls < 2) throw Object.assign(new Error('429'), { retryAfter: 120 }); return 1; }, { attempts: 3, base: 1, onRetry: (_e, _i, w) => waits.push(w) });
+  assert.ok(waits[0] >= 120);
+});

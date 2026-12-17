@@ -54,8 +54,19 @@ async function serverFetch(path, { json, form, accept, signal } = {}) {
 }
 async function okJson(r) {
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(j.error || `AI error ${r.status}`), { status: r.status });
+  if (!r.ok) {
+    const msg = typeof j.error === 'string' ? j.error : j.error?.message || j.message || '';
+    throw Object.assign(new Error(msg ? `AI error ${r.status}: ${msg.slice(0, 160)}` : `AI error ${r.status}`), { status: r.status, retryAfter: retryAfterMs(r, msg) });
+  }
   return j;
+}
+
+/** How long the provider asked us to wait (Retry-After header, or "retry after 10s" in the message), in ms; 0 if unknown. */
+function retryAfterMs(r, msg) {
+  const h = Number(r.headers?.get?.('retry-after'));
+  if (Number.isFinite(h) && h > 0) return h * 1000;
+  const m = String(msg || '').match(/retry (?:after|in) (\d+)\s*s/i);
+  return m ? Number(m[1]) * 1000 : 0;
 }
 
 function status() { return { ready: true, mode: cloud.isSignedIn() ? 'account' : 'builtin', providers: ['cairn'] }; }
@@ -76,7 +87,12 @@ async function freeChat(opts) {
         if (Array.isArray(m.tool_calls) && !m.tool_calls.length) delete m.tool_calls;
         delete m.reasoning; delete m.reasoning_content;
         return { message: m, provider: `${p.name} · ${model}`, usage: j.usage };
-      } catch (e) { if (opts.signal?.aborted) throw e; last = e; if (e.cause?.code === 'ENOTFOUND') break; }
+      } catch (e) {
+        if (opts.signal?.aborted) throw e;
+        // Keep the most useful error: a rate limit with a known wait beats a generic failure.
+        if (!last || (e.retryAfter && (!last.retryAfter || e.retryAfter < last.retryAfter))) last = e;
+        if (e.cause?.code === 'ENOTFOUND') break;
+      }
     }
   }
   throw last || new Error('NO_AI');
@@ -232,4 +248,4 @@ async function speech(text) {
   return Buffer.from(await r.arrayBuffer());
 }
 
-module.exports = { chat, chatStream, stream, complete, completeJSON, transcribe, speech, status, warm };
+module.exports = { _test: { retryAfterMs }, chat, chatStream, stream, complete, completeJSON, transcribe, speech, status, warm };

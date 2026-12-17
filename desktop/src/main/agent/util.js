@@ -66,17 +66,18 @@ function backoff(attempt, base = 800, cap = 8000) {
  * Retries fn on errors that isRetryable(e) accepts, with backoff, until attempts run out or the deadline passes.
  * @template T
  * @param {(attempt: number) => Promise<T>} fn
- * @param {{ attempts?: number, isRetryable?: (e: any) => boolean, signal?: AbortSignal, deadline?: number, onRetry?: (e: any, attempt: number, wait: number) => void, base?: number }} [opts]
+ * @param {{ attempts?: number, isRetryable?: (e: any) => boolean, signal?: AbortSignal, deadline?: number, onRetry?: (e: any, attempt: number, wait: number) => void, base?: number, cap?: number }} [opts]
  * @returns {Promise<T>}
  */
-async function retry(fn, { attempts = 3, isRetryable = () => true, signal, deadline = Infinity, onRetry, base = 800 } = {}) {
+async function retry(fn, { attempts = 3, isRetryable = () => true, signal, deadline = Infinity, onRetry, base = 800, cap = 8000 } = {}) {
   let last;
   for (let i = 0; i < attempts; i++) {
     if (signal?.aborted) throw new AbortError();
     try { return await fn(i); } catch (e) {
       last = e;
       if (signal?.aborted) throw e;
-      const wait = backoff(i, base);
+      // A server-provided wait (e.retryAfter, ms) wins over our own backoff when it is longer.
+      const wait = Math.max(backoff(i, base, cap), Number(e?.retryAfter) || 0);
       if (i === attempts - 1 || !isRetryable(e) || Date.now() + wait >= deadline) throw e;
       onRetry?.(e, i, wait);
       await delay(wait, signal);

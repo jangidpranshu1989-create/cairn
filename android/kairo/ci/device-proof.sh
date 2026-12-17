@@ -43,6 +43,17 @@ shot() { # shot <name> <night yes|no> <font scale>
   appearance > "$OUT/appearance-$1.txt"
   adb shell dumpsys window windows > "$OUT/window-$1.txt"
   adb exec-out screencap -p > "$OUT/$1.png"
+  if [ "$2" = no ]; then
+    # What the user sees: are the status bar icons actually dark? Poll real pixels (SystemUI tints icons after the
+    # launch transition), up to 10 s. Records the darkest status bar pixel and how long it took.
+    local t0=$SECONDS ok=0
+    while [ $((SECONDS - t0)) -lt 10 ]; do
+      adb exec-out screencap -p > "$OUT/$1-statusbar.png"
+      if python3 -c "import sys; from PIL import Image; i=Image.open(sys.argv[1]).convert('L'); w=i.width; m=min(i.crop((0,0,w,int(w*0.11))).getdata()); print('darkest status bar pixel', m); sys.exit(0 if m < 110 else 1)" "$OUT/$1-statusbar.png" >> "$OUT/statusbar-$1.txt"; then ok=1; break; fi
+    done
+    echo "$1: dark status bar icons on screen: $([ $ok = 1 ] && echo "yes after $((SECONDS - t0)) s" || echo NO)" | tee -a "$OUT/statusbar-$1.txt"
+    [ $ok = 1 ] || BAD=1
+  fi
   adb shell dumpsys gfxinfo $PKG > "$OUT/gfxinfo-$1.txt"
 }
 

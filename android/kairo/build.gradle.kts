@@ -15,17 +15,10 @@ val ksProps = Properties().apply {
     val f = rootProject.file("keystore.properties"); if (f.exists()) f.inputStream().use { load(it) }
 }
 
-// Block math is drawn by KaTeX, bundled from the web app (no network needed).
-val katexAssets = layout.buildDirectory.dir("generated/katexAssets")
-val copyKatex = tasks.register<Copy>("copyKatex") {
-    from(rootProject.file("../server/web/chat/vendor/katex")) { include("katex.min.js", "katex.min.css", "fonts/*.woff2", "LICENSE") }
-    into(katexAssets.map { it.dir("katex") })
-}
-tasks.named("preBuild") { dependsOn(copyKatex) }
+// Block math is drawn by KaTeX, bundled in src/main/assets/katex (copied from server/web/chat/vendor/katex; no network needed).
 
 android {
     namespace = "app.kairo"
-    sourceSets.getByName("main").assets.srcDir(katexAssets)
     // Screenshot tests only compile with -Pshots (they need the Paparazzi plugin); plain unit tests always run.
     if (project.hasProperty("shots")) sourceSets.getByName("test").java.srcDir("src/testShots/java")
     compileSdk = 35

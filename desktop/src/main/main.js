@@ -17,7 +17,7 @@ const UI_DIR = path.join(__dirname, '..', 'ui');
 const PAGES = new Set(['search', 'newtab', 'settings', 'history', 'bookmarks', 'downloads', 'passwords', 'autofill', 'account', 'mindmap', 'error', 'about', 'reader', 'unsafe']);
 const isMac = process.platform === 'darwin';
 
-let win, tabs, agent, agentTabId = null;
+let win, tabs, agent, agentHost = null;
 const pending = { asks: new Map(), confirms: new Map(), approvals: new Map(), pw: new Map(), perms: new Map(), af: new Map() };
 let downloads = new Map();
 
@@ -91,6 +91,7 @@ async function setupSession() {
   });
 
   ses.on('will-download', (_e, item, wc) => {
+    require('./agent/downloads').mark(wc, item);
     const dir = s().downloadDir || app.getPath('downloads');
     if (!s().askWhereToSave) item.setSavePath(uniquePath(path.join(dir, item.getFilename())));
     const id = Date.now() + Math.random().toString(36).slice(2, 6);
@@ -198,22 +199,13 @@ function createWindow() {
 }
 
 // ---------- Agent wiring ----------
-function agentTab() {
-  let t = agentTabId && tabs.tabs.get(agentTabId);
-  if (!t) {
-    const a = tabs.active;
-    // reuse the active tab only if it is a blank new tab, otherwise open a dedicated agent tab next to it
-    if (a && /^cairn:\/\/newtab/.test(a.url)) { t = a; } else t = tabs.create('about:blank', { active: true, agent: true, openerIndex: tabs.order.indexOf(tabs.activeId) });
-    t.agent = true; agentTabId = t.id; tabs.emitUpdate();
-  }
-  return t;
-}
+function host() { if (!agentHost) agentHost = new (require('./agent/host').AgentHost)(tabs); return agentHost; }
+function agentTab() { return host().agentTab(); }
 
 function makeAgent() {
   agent = new AgentCls({
     emit: (ev) => send('agent:event', ev),
-    agentTab,
-    newAgentTab: (url) => { const t = tabs.create(url, { active: true, agent: true }); agentTabId = t.id; return t; },
+    ...host().hooks(),
     pageContext: async () => { const a = tabs.active; return a && /^https?:/.test(a.url) ? { title: a.title, url: a.url } : null; },
     ask: (question, signal) => new Promise((resolve, reject) => {
       const id = Math.random().toString(36).slice(2);
@@ -429,7 +421,7 @@ function registerIpc() {
   handle('memory:list', () => require('./agent/chat').facts(), { internal: true });
   handle('memory:remove', (_e, f) => { require('./agent/chat').removeFact(String(f)); return true; }, { internal: true });
   handle('memory:clear', () => { require('./agent/chat').clearFacts(); return true; }, { internal: true });
-  handle('agent:reset', () => { agent?.reset(); agentTabId = null; }, { internal: true });
+  handle('agent:reset', () => { agent?.reset(); host().reset(); }, { internal: true });
   handle('agent:answer', (_e, id, text) => { pending.asks.get(id)?.(text); pending.asks.delete(id); }, { internal: true });
   handle('agent:confirm', (_e, id, ok) => { pending.confirms.get(id)?.(ok); pending.confirms.delete(id); }, { internal: true });
   handle('agent:approve', (_e, id, ok) => { pending.approvals.get(id)?.(ok ? 'approved' : 'denied'); pending.approvals.delete(id); }, { internal: true });

@@ -10,8 +10,20 @@ const cloud = require('./cloud');
 const FREE = [
   { name: 'Kilo', url: 'https://ai-gateway.kilo.ai/api/v1/chat/completions', models: { smart: ['nvidia/nemotron-3.5-lightning:free', 'nvidia/nemotron-3.5-super-vl:free'], fast: ['nvidia/nemotron-3.5-lightning:free'], vision: ['nvidia/nemotron-3.5-super-vl:free'] } },
   { name: 'OVHcloud', url: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions', json: true, models: { smart: ['gpt-oss-120b', 'Qwen3.8-27B'], fast: ['gpt-oss-20b', 'Qwen3.8-27B'], vision: ['qwen3-vl-30b-a3b'] } },
-  { name: 'Pollinations', url: 'https://text.pollinations.ai/openai', models: { smart: ['openai'], fast: ['openai'] } },
+  { name: 'Pollinations', url: 'https://text.pollinations.ai/openai', noTools: true, models: { smart: ['openai'], fast: ['openai'] } },
 ];
+const { delay } = require('./agent/util');
+// Custom OpenAI-compatible endpoint (e.g. a local model or a benchmark gateway):
+// CAIRN_AI_URL=https://…/v1/chat/completions CAIRN_AI_MODEL=model[,fallback] [CAIRN_AI_KEY=…]. CAIRN_AI=free skips
+// Cairn Cloud and uses the keyless providers directly (the benchmark does this so it doesn't use the cloud quota).
+function providers() {
+  if (process.env.CAIRN_AI_URL) {
+    const models = String(process.env.CAIRN_AI_MODEL || 'default').split(',').map(m => m.trim()).filter(Boolean);
+    return [{ name: 'Custom', url: process.env.CAIRN_AI_URL, key: process.env.CAIRN_AI_KEY || '', models: { smart: models, fast: models, vision: models } }];
+  }
+  return FREE;
+}
+const cloudDisabled = () => process.env.CAIRN_AI === 'free' || !!process.env.CAIRN_AI_URL;
 const base = () => store.get().settings.data.serverUrl.replace(/\/$/, '');
 const timeout = (signal, ms) => (signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms));
 
@@ -51,13 +63,14 @@ function status() { return { ready: true, mode: cloud.isSignedIn() ? 'account' :
 async function freeChat(opts) {
   const tier = opts.tier || 'smart';
   let last;
-  for (const p of FREE) {
+  for (const p of /** @type {any[]} */ (providers())) {
+    if (opts.tools?.length && p.noTools) continue; // Pollinations rejects tool definitions (HTTP 400)
     for (const model of p.models[tier] || []) {
       const body = { model, messages: opts.messages, temperature: opts.temperature ?? 0.2, max_tokens: opts.maxTokens ?? 4096 };
       if (opts.tools?.length) { body.tools = opts.tools; body.tool_choice = opts.toolChoice || 'auto'; }
       if (opts.json && p.json) body.response_format = { type: 'json_object' };
       try {
-        const j = await okJson(await fetch(p.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: timeout(opts.signal, 90_000) }));
+        const j = await okJson(await fetch(p.url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(p.key ? { Authorization: 'Bearer ' + p.key } : {}) }, body: JSON.stringify(body), signal: timeout(opts.signal, 90_000) }));
         const m = j.choices?.[0]?.message;
         if (!m || (!m.content && !m.tool_calls?.length)) throw Object.assign(new Error('empty reply'), { status: 502 });
         if (Array.isArray(m.tool_calls) && !m.tool_calls.length) delete m.tool_calls;
@@ -75,6 +88,7 @@ async function freeChat(opts) {
  */
 async function chat(opts) {
   const { signal, ...rest } = opts;
+  if (cloudDisabled()) return freeChat(opts);
   let cloudErr;
   // Cairn Cloud, retried once after a short pause when it is busy (503), cold, redeploying (404/502) or timed out.
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -85,7 +99,7 @@ async function chat(opts) {
       if (signal?.aborted) throw e;
       cloudErr = e;
       const transient = !e.status || e.status === 404 || e.status === 408 || e.status >= 500;
-      if (attempt === 0 && transient) { await new Promise(r => setTimeout(r, 1500)); continue; }
+      if (attempt === 0 && transient) { await delay(1500, signal); continue; }
       break;
     }
   }
@@ -98,8 +112,7 @@ async function chat(opts) {
   const transientCloud = (e) => !e.status || [404, 408, 425, 502, 503, 504].includes(e.status) || (e.status === 429 && !/daily|limit/i.test(e.message));
   if (transientCloud(cloudErr) && Date.now() - downAt > 30_000) {
     for (const wait of [2000, 3000, 5000, 7000, 10000, 12000]) {
-      await new Promise(r => setTimeout(r, wait));
-      if (signal?.aborted) throw new Error('aborted');
+      await delay(wait, signal);
       try {
         const j = await okJson(await serverFetch('/ai/chat', { json: { ...rest, stream: false }, signal }));
         downAt = 0;

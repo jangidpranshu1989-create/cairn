@@ -78,6 +78,18 @@ function snapshotFn(C, maxText, startId, maxEls) {
   const picked = all.slice(0, maxEls);
   picked.sort((/** @type {Element} */ a, /** @type {Element} */ b) => { const ra = rect.get(a), rb = rect.get(b); return Math.round(ra.top / 6) - Math.round(rb.top / 6) || ra.left - rb.left; });
   const lines = []; const items = [];
+  // Identical labels ("Add to cart" × 6) are ambiguous: tell the model which item each one belongs to, from the
+  // nearest ancestor that has other text (the product card / table row).
+  const labCount = new Map();
+  picked.forEach((/** @type {any} */ e) => { const l = C.label(e).toLowerCase(); if (l) labCount.set(l, (labCount.get(l) || 0) + 1); });
+  const context = (/** @type {any} */ el, /** @type {string} */ lab) => {
+    let p = C.parentOf(el);
+    for (let d = 0; p && d < 6 && p !== document.body; d++, p = C.parentOf(p)) {
+      const t = C.clean(String(p.innerText || '').replace(lab, ' '), 200);
+      if (t.length >= 3) return C.clean(t, 50);
+    }
+    return '';
+  };
   for (let i = 0; i < picked.length; i++) {
     const el = /** @type {any} */ (picked[i]);
     const id = startId + i;
@@ -89,6 +101,8 @@ function snapshotFn(C, maxText, startId, maxEls) {
     const where = r.bottom < 0 ? ' (above)' : r.top > vh ? ' (below)' : '';
     const shadow = el.getRootNode() !== document ? ' (shadow)' : '';
     const dis = !C.enabled(el) ? ' disabled' : '';
+    const ctxText = lab && (labCount.get(lab.toLowerCase()) || 0) > 1 && tag !== 'input' && tag !== 'textarea' && tag !== 'select' ? context(el, lab) : '';
+    const inCtx = ctxText ? ` (in: ${ctxText})` : '';
     const item = { id, tag, role, label: lab.slice(0, 60), name: el.getAttribute('name') || '', type: el.type || '', ph: el.getAttribute('placeholder') || '', href: '' };
     if (tag === 'input' || tag === 'textarea' || tag === 'select') {
       const type = el.type || tag;
@@ -102,10 +116,10 @@ function snapshotFn(C, maxText, startId, maxEls) {
       let href = el.getAttribute('href') || '';
       try { const u = new URL(href, location.href); href = (u.origin !== location.origin ? u.host : '') + u.pathname.slice(0, 60) + (u.search ? u.search.slice(0, 30) : ''); } catch { /* keep raw */ }
       item.href = href;
-      lines.push(`[${id}] link "${lab}" -> ${href}${el.target === '_blank' ? ' (new tab)' : ''}${where}${shadow}`);
+      lines.push(`[${id}] link "${lab}"${inCtx} -> ${href}${el.target === '_blank' ? ' (new tab)' : ''}${where}${shadow}`);
     } else {
       const state = role === 'checkbox' || role === 'switch' || role === 'radio' ? (el.getAttribute('aria-checked') === 'true' ? ' checked' : ' unchecked') : '';
-      lines.push(`[${id}] ${role || tag} "${lab}"${state}${dis}${where}${shadow}`);
+      lines.push(`[${id}] ${role || tag} "${lab}"${inCtx}${state}${dis}${where}${shadow}`);
     }
     items.push(item);
   }

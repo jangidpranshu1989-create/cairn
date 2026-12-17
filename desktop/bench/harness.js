@@ -56,6 +56,9 @@ app.whenReady().then(async () => {
     for (const f of fs.readdirSync(dl)) fs.rmSync(path.join(dl, f), { force: true, recursive: true });
     for (const id of [...tabs.order]) tabs.close(id);
     visited = [];
+    // Each task is a fresh install for Cairn Cloud's anonymous quota (150 calls/day/install), like a new user would be;
+    // the server's per-IP daily cap still applies.
+    delete store.get().vault.data.anonAiToken;
     const host = new AgentHost(tabs, { reuseBlank: false });
     /** @type {any[]} */ const events = []; let asks = 0; let confirms = 0; let approvals = 0;
     const taskId = `run${RUN}-${t.id}`;

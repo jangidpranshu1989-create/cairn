@@ -54,6 +54,17 @@ app.whenReady().then(async () => {
     const r = await x('open_url', { url: L + '/definitely-missing' });
     ok(/404|not found/i.test(r), r);
   });
+  it('identical buttons are labelled with their item, and the right one is clicked after the layout reverses', async ({ x }) => {
+    await x('open_url', { url: L + '/chaos-store?chaos=shuffle' });
+    await x('wait', { for_text: 'Laptop Stand' });
+    const p = await x('read_page', {});
+    const id = idOf(p, /"Add to cart" \(in: Laptop Stand/);
+    ok(/"Add to cart" \(in: Desk Lamp/.test(p), p.slice(0, 1500));
+    const r = await x('click', { id });
+    ok(/Clicked/.test(r), r);
+    const cart = (await state()).cart || [];
+    ok(cart.length === 1 && cart[0] === 'Laptop Stand', `cart=${JSON.stringify(cart)}`);
+  });
   it('type + submit a search form, verified by the server', async ({ x }) => {
     const p = await x('open_url', { url: L + '/shop' });
     const r = await x('type', { id: idOf(p, /Search products/), text: 'blue widget', submit: true });

@@ -1,3 +1,4 @@
+// @ts-check
 // Removes secrets before anything is written to logs or traces: passwords and OTPs the agent typed, card numbers,
 // CVVs, bearer tokens, API keys, cookies and anything registered as a secret for the current task.
 'use strict';

@@ -1,3 +1,4 @@
+// @ts-check
 // llm.js: rate-limit hints from providers are parsed so retries wait the right amount instead of hammering.
 require('./helpers/electron-stub');
 const test = require('node:test');

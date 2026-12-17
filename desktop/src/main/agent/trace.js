@@ -1,3 +1,4 @@
+// @ts-check
 // Observability for agent tasks: a structured log (JSON lines) and a replayable per-task trace.
 //
 // <dir>/agent.log                      one JSON object per line, all tasks (rotated at 5 MB)

@@ -1,3 +1,4 @@
+// @ts-check
 // trace.js: structured log + replayable per-task trace, redacted before it touches disk.
 const test = require('node:test');
 const assert = require('node:assert/strict');

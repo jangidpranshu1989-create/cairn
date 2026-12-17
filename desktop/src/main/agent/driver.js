@@ -1,3 +1,4 @@
+// @ts-check
 // Page driver: one per agent tab. It attaches the DevTools protocol (CDP) to the tab and gives the agent what plain
 // webContents can't:
 //  - JavaScript dialogs (alert/confirm/prompt/beforeunload) are answered instead of freezing every page script;
@@ -178,7 +179,8 @@ function scriptError(e, d) {
 /** @param {number} quietMs @param {number} maxMs */
 function domQuietFn(quietMs, maxMs) {
   return new Promise((resolve) => {
-    const t0 = performance.now(); let n = 0; let timer = 0; let done = false;
+    const t0 = performance.now(); let n = 0; let done = false;
+    /** @type {any} */ let timer = 0;
     const finish = (/** @type {boolean} */ quiet) => { if (done) return; done = true; mo.disconnect(); clearTimeout(timer); clearTimeout(cap); resolve({ quiet, mutations: n, readyState: document.readyState, ms: Math.round(performance.now() - t0) }); };
     const mo = new MutationObserver((list) => {
       const real = list.filter(r => !(r.type === 'attributes' && r.attributeName === 'data-cairn-id') && !(r.target instanceof Element && r.target.id === '__cairn_overlay') && !Array.from(r.addedNodes).some(x => x instanceof Element && x.id === '__cairn_overlay'));
@@ -187,7 +189,7 @@ function domQuietFn(quietMs, maxMs) {
     });
     mo.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
     timer = setTimeout(() => finish(document.readyState !== 'loading'), quietMs);
-    const cap = setTimeout(() => finish(false), maxMs);
+    /** @type {any} */ const cap = setTimeout(() => finish(false), maxMs);
   });
 }
 

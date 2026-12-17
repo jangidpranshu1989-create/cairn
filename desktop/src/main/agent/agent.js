@@ -1,3 +1,4 @@
+// @ts-check
 // The Cairn agent loop: plan → call tools → observe → repeat, streaming progress to the UI.
 const llm = require('../llm');
 const store = require('../store');
@@ -89,7 +90,7 @@ function trimHistory(messages, progress, goalIdx = -1, budget = HISTORY_CHARS) {
 class Agent {
   constructor(hooks) {
     this.hooks = hooks; // { emit, agentTab, newAgentTab, approve, ask, openMindmap, pageContext }
-    this.messages = [{ role: 'system', content: systemPrompt() }];
+    /** @type {any[]} */ this.messages = [{ role: 'system', content: systemPrompt() }];
     this.running = false;
     this.controller = null;
   }
@@ -103,6 +104,7 @@ class Agent {
     try { return path.join(require('electron').app.getPath('userData'), 'agent'); } catch { return ''; }
   }
 
+  /** @param {string} userText @param {{ attachPage?: boolean, force?: 'task'|'chat' }} [o] */
   async run(userText, { attachPage = true, force } = {}) {
     if (this.running) throw new Error('Agent is busy');
     this.running = true;
@@ -179,6 +181,7 @@ class Agent {
    * One model call with a deadline (never longer than the task's remaining time), retried with backoff on transient
    * errors (network, 429, 5xx, timeouts, empty replies). Temperature 0 for the browser loop: same page → same plan.
    */
+  /** @param {any} ctx @param {any[]} messages @param {{ tools?: any[], maxTokens?: number }} [o] */
   async model(ctx, messages, { tools, maxTokens = 3000 } = {}) {
     const L = this.hooks.llm || llm;
     const b = this.budget;
@@ -352,7 +355,7 @@ class Agent {
     const emit = this.hooks.emit;
     const memOn = store.get().settings.data.chatMemory !== false && !ctx.private;
     const defs = chat.DEFS.filter(d => memOn || !/^(remember|forget)$/.test(d.function.name));
-    const scratch = chat.history(this.messages);
+    /** @type {any[]} */ const scratch = chat.history(this.messages);
     let searched = false;
     emit({ type: 'typing' });
     for (let round = 0; round < 6; round++) {

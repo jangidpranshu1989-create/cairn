@@ -1,3 +1,4 @@
+// @ts-check
 // Electron main process for the benchmark: real Cairn tabs + the real agent, one task at a time, with a watchdog.
 // Started by bench/run.js (never directly). Inputs come from env: BENCH_URL, BENCH_OUT, BENCH_RUN, BENCH_ONLY,
 // BENCH_SKIP_REAL. Writes <out>/run-<n>.json.

@@ -1,3 +1,4 @@
+// @ts-check
 // Small async helpers shared by the agent. Nothing here sleeps for a fixed time on its own: every wait is either a
 // deadline (give up after ms) or a condition poll (resolve as soon as the condition holds).
 'use strict';

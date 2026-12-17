@@ -1,3 +1,4 @@
+// @ts-check
 // Tool definitions (OpenAI function-calling schema) + implementations for the Cairn agent.
 const dom = require('./dom');
 const actions = require('./actions');

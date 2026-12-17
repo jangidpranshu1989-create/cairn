@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 // One command for the end-to-end benchmark: starts the local fixture sites, runs every task in a real Cairn
 // (Electron) N times, then prints a pass/fail table, success rate, average steps and time, and hangs.
 //   node bench/run.js [--runs 3] [--only id,id] [--local] [--out dir]

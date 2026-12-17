@@ -1,3 +1,4 @@
+// @ts-check
 // Agent-tab bookkeeping shared by the app (main.js) and the benchmark harness: which tab the agent works in, the tabs
 // it opened, and following a tab its click opened (target=_blank / window.open), like a user would.
 'use strict';

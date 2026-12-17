@@ -1,3 +1,4 @@
+// @ts-check
 // The agent loop end to end with a scripted model and no browser: every task must end in success or a clear,
 // graceful failure — malformed output, repeats, empty replies, flaky/hung AI and unanswered questions included.
 const { store } = require('./helpers/electron-stub');

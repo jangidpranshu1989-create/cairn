@@ -1,3 +1,4 @@
+// @ts-check
 // Reliable page actions for the agent. Every action:
 //  1. waits for the target to be actionable (in view, not moving, enabled, not covered — dom.prepareFn);
 //  2. clears what blocks it (cookie banner, overlay, Escape) when it is covered;
@@ -229,6 +230,7 @@ async function scroll(wc, dir) {
 }
 
 /** Goes back with verification. @param {any} wc @param {{ signal?: AbortSignal }} [o] */
+/** @param {any} wc @param {{ signal?: AbortSignal }} [o] @returns {Promise<{ ok: boolean, url?: string, ready?: any, error?: string }>} */
 async function back(wc, { signal } = {}) {
   const h = wc.navigationHistory;
   if (!h.canGoBack()) return { ok: false, error: 'there is no previous page in this tab' };

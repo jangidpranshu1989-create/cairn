@@ -1,3 +1,4 @@
+// @ts-check
 // Lets the agent see downloads its clicks start: will-download marks the tab that started it (count + file path),
 // and `track` gives sessions without a UI (the benchmark) a default save location instead of a Save dialog.
 'use strict';

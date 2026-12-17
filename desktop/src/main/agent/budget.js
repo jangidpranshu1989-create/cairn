@@ -1,3 +1,4 @@
+// @ts-check
 // Global per-task budget: steps, active time and model tokens. Time spent waiting for the user doesn't count.
 'use strict';
 

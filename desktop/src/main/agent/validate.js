@@ -1,3 +1,4 @@
+// @ts-check
 // Validates what the model sends before anything touches the browser: tool names, JSON arguments, required fields,
 // types and enums. Every problem becomes a short, actionable error the model can fix on its next step, instead of a
 // tool running with `{}` and failing somewhere confusing.
@@ -85,9 +86,9 @@ function normalizeCalls(message, defs) {
     const def = byName.get(name);
     if (!def) return { id, name, raw: c, error: `unknown tool "${name || '(empty)'}". Valid tools: ${[...byName.keys()].join(', ')}` };
     const p = parseArgs(c?.function?.arguments ?? c?.arguments);
-    if (!p.ok) return { id, name, raw: c, error: `${p.error}. Resend ${name} with a valid JSON object for its arguments.` };
+    if (!p.ok) return { id, name, raw: c, error: `${/** @type {any} */ (p).error}. Resend ${name} with a valid JSON object for its arguments.` };
     const v = validateArgs(def, p.args);
-    if (!v.ok) return { id, name, raw: c, error: `${v.error}. Fix the arguments and call ${name} again.` };
+    if (!v.ok) return { id, name, raw: c, error: `${/** @type {any} */ (v).error}. Fix the arguments and call ${name} again.` };
     return { id, name, args: v.args, raw: c };
   });
   return { calls, textCalls };

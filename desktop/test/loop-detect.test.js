@@ -1,3 +1,4 @@
+// @ts-check
 // progress.js additions: page-state aware repeat keys and loop detection (A→B→A→B, same state over and over).
 const test = require('node:test');
 const assert = require('node:assert/strict');

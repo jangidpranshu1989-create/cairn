@@ -1,3 +1,4 @@
+// @ts-check
 // Safety rules: which labels/URLs count as irreversible (payments, deletes, sends) and need the user's OK.
 require('./helpers/electron-stub');
 const test = require('node:test');
@@ -37,7 +38,7 @@ test('every tool definition is a strict, well-formed schema', () => {
     assert.equal(d.type, 'function'); const f = d.function;
     assert.match(f.name, /^[a-z_]+$/); assert.ok(!names.has(f.name), 'duplicate ' + f.name); names.add(f.name);
     assert.ok(f.description && f.description.length > 10, f.name);
-    const p = f.parameters || { properties: {} };
+    const p = /** @type {any} */ (f.parameters || { properties: {} });
     for (const r of p.required || []) assert.ok(p.properties[r], `${f.name}.${r} required but not defined`);
   }
   for (const n of ['open_url', 'read_page', 'click', 'click_text', 'type', 'scroll', 'press_key', 'go_back', 'wait', 'list_tabs', 'switch_tab', 'ask_user', 'request_approval']) assert.ok(names.has(n), n);

@@ -1,3 +1,4 @@
+// @ts-check
 // LLM access for the desktop app. Zero setup and no keys on the device:
 //  1. Cairn server AI: your account quota when signed in, otherwise an anonymous per-install token. The server
 //     holds the provider keys (Groq → NVIDIA NIM → keyless fallback).
@@ -37,6 +38,7 @@ async function anonToken(force) {
 }
 
 /** POST to the server AI with account or anonymous credentials. Returns the raw Response. */
+/** @param {string} path @param {{ json?: any, form?: any, accept?: string, signal?: AbortSignal }} [o] */
 async function serverFetch(path, { json, form, accept, signal } = {}) {
   const send = async (auth) => fetch(base() + '/api' + path, {
     method: 'POST', signal: timeout(signal, 120_000),
@@ -184,7 +186,7 @@ async function chatStream(opts, onText) {
     const r = await serverFetch('/ai/chat', { json: { ...rest, stream: true }, accept: 'text/event-stream', signal });
     if (r.ok && /event-stream/.test(r.headers.get('content-type') || '')) {
       const calls = []; const dec = new TextDecoder(); let buf = '', provider = r.headers.get('x-cairn-provider') || 'cairn';
-      for await (const chunk of r.body) {
+      for await (const chunk of /** @type {any} */ (r.body)) {
         buf += dec.decode(chunk, { stream: true });
         let i;
         while ((i = buf.indexOf('\n')) >= 0) {

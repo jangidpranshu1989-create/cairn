@@ -1,3 +1,4 @@
+// @ts-check
 // util.js: deadlines, condition polling, retry with backoff, abort.
 const test = require('node:test');
 const assert = require('node:assert/strict');

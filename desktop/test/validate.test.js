@@ -1,3 +1,4 @@
+// @ts-check
 // validate.js: model output → validated tool calls with actionable errors (malformed-output handling).
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -16,9 +17,9 @@ test('parseArgs accepts objects, JSON and empty input', () => {
 });
 
 test('parseArgs repairs code fences, trailing commas, single quotes and trailing junk', () => {
-  assert.deepEqual(parseArgs('```json\n{"id": 3,}\n```').args, { id: 3 });
-  assert.deepEqual(parseArgs("{'url': 'https://x.test'}").args, { url: 'https://x.test' });
-  assert.deepEqual(parseArgs('{"id": 4} and then I will read').args, { id: 4 });
+  assert.deepEqual(/** @type {any} */ (parseArgs('```json\n{"id": 3,}\n```')).args, { id: 3 });
+  assert.deepEqual(/** @type {any} */ (parseArgs("{'url': 'https://x.test'}")).args, { url: 'https://x.test' });
+  assert.deepEqual(/** @type {any} */ (parseArgs('{"id": 4} and then I will read')).args, { id: 4 });
 });
 
 test('parseArgs rejects garbage and arrays with a readable error', () => {

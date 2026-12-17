@@ -1,3 +1,4 @@
+// @ts-check
 // Benchmark tasks. Every task has an objective check that looks at what really happened — fixture server state,
 // files on disk, the live DOM of the agent's tab, or values fetched independently from the real site — never at the
 // agent's own claim of success alone. Answer checks only use values the agent could not know without doing the task.

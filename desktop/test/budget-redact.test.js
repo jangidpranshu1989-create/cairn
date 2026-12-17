@@ -1,3 +1,4 @@
+// @ts-check
 // budget.js (steps/time/tokens, user waits excluded) and redact.js (no secrets in logs/traces).
 const test = require('node:test');
 const assert = require('node:assert/strict');

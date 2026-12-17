@@ -24,6 +24,7 @@ function langInstruction(sample) {
 async function getArticle(wc) { return dom.article(wc); }
 async function readUrl(url, signal) { return withPage(url, (wc) => dom.article(wc), { settleMs: 1200, scrolls: 0, signal }); }
 
+/** @param {any} wc @param {{ userText?: string, style?: string }} [o] */
 async function summarize(wc, { userText, style = 'brief' } = {}) {
   const a = await getArticle(wc);
   if (!a.text || a.text.length < 80) throw new Error('This page has too little readable text to summarize.');

@@ -38,7 +38,7 @@ function save(kind, j, { id, at } = {}) {
 function applyRemote(kind, j) {
   if (!KINDS.includes(kind) || !j.id) return null;
   const ex = list(kind).find(x => x.id === j.id);
-  const { cvc, cvv, ...rest } = j;
+  const { cvc: _cvc, cvv: _cvv, ...rest } = j; // card security codes are never stored
   if (ex) { if ((j.updated || 0) >= (ex.updated || 0)) Object.assign(ex, rest); } else list(kind).unshift({ ...rest });
   vault().flush(); return j.id;
 }

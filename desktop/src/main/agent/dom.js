@@ -1,3 +1,4 @@
+// @ts-check
 // Scripts injected into web pages, and the node-side helpers that run them.
 // Main-frame scripts run in an isolated world (pages can't tamper with them); sub-frame scripts run through
 // WebFrameMain (cross-origin iframes included). Every call has a deadline (see driver.js), so a hung page can't block
@@ -308,7 +309,7 @@ function articleFn() {
       const el = [...document.querySelectorAll(sel)].sort((a, b) => b.innerText.length - a.innerText.length)[0];
       if (el && el.innerText.length > 600) return el;
     }
-    let best = document.body, bestScore = 0;
+    /** @type {Element} */ let best = document.body; let bestScore = 0;
     document.querySelectorAll('div,section').forEach(d => {
       const ps = d.querySelectorAll(':scope > p, :scope > div > p');
       let s = 0; ps.forEach(p => s += p.innerText.length);
@@ -539,7 +540,7 @@ module.exports = {
   scroll: (/** @type {any} */ wc, /** @type {string} */ dir) => runC(wc, null, scrollFn, [dir]),
   closeOverlay: (/** @type {any} */ wc, /** @type {number} */ x, /** @type {number} */ y) => runC(wc, null, closeOverlayFn, [x, y], 4000),
   article: (/** @type {any} */ wc) => run(wc, articleFn),
-  overlay: (/** @type {any} */ wc, /** @type {string} */ cmd, /** @type {number} */ x, /** @type {number} */ y, /** @type {string} */ label) => run(wc, overlayFn, cmd, x, y, label).catch(() => { /* cosmetic only */ }),
+  overlay: (/** @type {any} */ wc, /** @type {string} */ cmd, /** @type {number} */ x = 0, /** @type {number} */ y = 0, /** @type {string} */ label = '') => run(wc, overlayFn, cmd, x, y, label).catch(() => { /* cosmetic only */ }),
   pageState: (/** @type {any} */ wc) => run(wc, pageStateFn),
   _test: { preludeFn, snapshotFn, findByTextFn, consentFn },
 };

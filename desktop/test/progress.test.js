@@ -1,3 +1,4 @@
+// @ts-check
 // Agent loop guard: the journal, repeat detection and escalation that make every task end with an answer.
 const test = require('node:test');
 const assert = require('node:assert/strict');

@@ -9,7 +9,15 @@
     "dist:win": "electron-builder --win",
     "dist:mac": "electron-builder --mac",
     "dist:linux": "electron-builder --linux",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "lint": "eslint src/main src/preload bench test",
+    "typecheck": "tsc -p tsconfig.json",
+    "test:integration": "node bench/integration-run.js",
+    "bench": "node bench/run.js",
+    "bench:local": "node bench/run.js --local",
+    "replay": "node bench/replay.js",
+    "check": "npm run lint && npm run typecheck && npm test && npm run test:integration",
+    "test:all": "npm run check && npm run bench -- --runs 3"
   },
   "keywords": [],
   "author": {
@@ -19,8 +27,13 @@
   "license": "Apache-2.0",
   "description": "Cairn — the agentic browser that shops, reads and works for you.",
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@types/node": "^20.19.43",
     "electron": "^45.4.1",
-    "electron-builder": "^26.18.0"
+    "electron-builder": "^26.18.0",
+    "eslint": "^9.39.5",
+    "globals": "^17.15.0",
+    "typescript": "^5.9.3"
   },
   "dependencies": {
     "@ghostery/adblocker-electron": "^2.20.3",

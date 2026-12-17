@@ -1,5 +1,5 @@
 // Tab manager built on WebContentsView.
-const { WebContentsView, Menu, clipboard, shell } = require('electron');
+const { WebContentsView, Menu, clipboard } = require('electron');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const store = require('./store');

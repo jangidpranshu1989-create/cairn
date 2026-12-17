@@ -1,3 +1,4 @@
+// @ts-check
 // Keeps the agent from going round in circles (same logic as Android's Progress.kt): a task journal that is always
 // sent with the system prompt, no exact repeats of navigation, never reopening out-of-stock pages, and escalation
 // hint → firm plan → forced wrap-up when nothing new happens, so every task ends with an answer.

@@ -1,3 +1,4 @@
+// @ts-check
 // Local benchmark sites. Each scenario records what really happened in `state` (GET /__state), so a task's pass/fail
 // is decided from the server's point of view, never from what the agent says. Chaos is configurable per request
 // (?chaos=latency|fail|delay|shuffle) or globally (POST /__chaos {latency, failRate, elementDelay, shuffle}).
@@ -25,6 +26,7 @@ const PRODUCTS = [
 const PAGED = Array.from({ length: 50 }, (_, i) => `Item ${['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta', 'Theta', 'Iota', 'Kappa'][i % 10]}-${i + 1}`);
 
 /** @type {Record<string, (req: any, res: any, u: URL, body: Record<string,string>) => any>} */
+/** @type {Record<string, (req: any, res: any, u: URL, body: Record<string, any>, ctx: { port: number, port2: number }) => any>} */
 const routes = {
   '/': () => page('Cairn fixtures', `<h1>Cairn benchmark fixtures</h1><nav>${Object.keys(routes).filter(r => !r.startsWith('/__') && !r.startsWith('/api')).map(r => `<a href="${r}">${r}</a>`).join(' ')}</nav>`),
 

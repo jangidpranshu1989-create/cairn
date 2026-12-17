@@ -200,7 +200,6 @@ function createWindow() {
 
 // ---------- Agent wiring ----------
 function host() { if (!agentHost) agentHost = new (require('./agent/host').AgentHost)(tabs); return agentHost; }
-function agentTab() { return host().agentTab(); }
 
 function makeAgent() {
   agent = new AgentCls({
@@ -404,10 +403,10 @@ function registerIpc() {
     const wc = tabs.active?.view.webContents || win.webContents; wc.downloadURL(r.url); return true;
   }, { internal: true });
   handle('downloads:copyLink', (_e, id) => { const r = findRec(id); if (r?.url) clipboard.writeText(r.url); return !!r?.url; }, { internal: true });
-  handle('downloads:openFolder', () => shell.openPath(s().downloadDir || app.getPath('downloads')), { internal: true });
+  handle('downloads:openFolder', () => shell.openPath(store.get().settings.data.downloadDir || app.getPath('downloads')), { internal: true });
   handle('downloads:show', () => openDownloads(), { internal: true });
   handle('downloads:open', (_e, id) => { const r = findRec(id); if (r?.path && fs.existsSync(r.path)) return shell.openPath(r.path); throw new Error('File was moved or deleted'); }, { internal: true });
-  handle('downloads:reveal', (_e, id) => { const r = findRec(id); if (r?.path && fs.existsSync(r.path)) shell.showItemInFolder(r.path); else shell.openPath(s().downloadDir || app.getPath('downloads')); }, { internal: true });
+  handle('downloads:reveal', (_e, id) => { const r = findRec(id); if (r?.path && fs.existsSync(r.path)) shell.showItemInFolder(r.path); else shell.openPath(store.get().settings.data.downloadDir || app.getPath('downloads')); }, { internal: true });
   handle('downloads:cancel', (_e, id) => downloads.get(id)?.item.cancel(), { internal: true });
   handle('downloads:pause', (_e, id) => { const d = downloads.get(id); if (!d) return; if (d.item.isPaused()) { if (d.item.canResume()) d.item.resume(); } else d.item.pause(); d.rec.paused = d.item.isPaused(); d.rec.speed = 0; }, { internal: true });
   handle('downloads:clear', () => { store.get().downloads.data = []; store.get().downloads.save(); downloads = new Map([...downloads].filter(([, d]) => d.rec.state === 'progressing')); }, { internal: true });
@@ -434,7 +433,7 @@ function registerIpc() {
   // settings
   handle('settings:get', () => ({ ...store.get().settings.data, groqKey: undefined, nvidiaKey: undefined }));
   handle('settings:set', (_e, patch) => {
-    const s = store.get().settings; const v = store.get().vault;
+    const s = store.get().settings;
     for (const [k, val] of Object.entries(patch || {})) {
       if (k in store.DEFAULT_SETTINGS) s.data[k] = val;
       if (k === 'serverUrl') s.data.serverAuto = false;

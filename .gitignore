@@ -19,3 +19,5 @@ desktop/src/main/builtin.json
 android/.kotlin/
 android/chat/src/test/snapshots/
 server/src/chatbot/data/
+android/kairo/build/
+android/kairo/src/test/snapshots/

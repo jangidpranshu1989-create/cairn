@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="kairo_bg">#17120F</color>
+    <color name="kairo_glow">#2A1B12</color>
+    <color name="kairo_ink">#F6EDE1</color>
+    <color name="kairo_ink_soft">#BFAF9D</color>
+    <color name="kairo_surface">#211A16</color>
+</resources>

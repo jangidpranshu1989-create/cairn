@@ -2,6 +2,10 @@
 
 All notable changes to Cairn (browser for desktop and Android, Cairn Chat and Cairn Cloud). Versions follow the browser release tag; Cairn Chat has its own version in brackets where it changed. Full notes and downloads are on [GitHub Releases](https://github.com/jangidpranshu1989-create/cairn/releases).
 
+## [4.0.1] — 2026-12-17 (Kairo 1.0.1)
+
+- Kairo no longer closes ("Kairo keeps stopping") when you send the first message in a new chat.
+
 ## [4.0.0] — 2026-12-17 (Kairo 1.0.0)
 
 - New app: Kairo, a proactive personal agent for Android (Today, Chat, Tasks, Make, You), released alongside the browser as Kairo-Android.apk. It shows a morning brief and calendar-conflict alerts, keeps long-term goals, has memory you can forget item by item or all at once, gives each connected app read-only or send access, and asks for approval (showing destination, recipients and total) before anything risky. Payments use UPI only; trading and bank transfers are always blocked. Every action is in an audit log.

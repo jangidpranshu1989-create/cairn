@@ -51,7 +51,7 @@ class KairoWidget : AppWidgetProvider() {
         /** Coalesces bursts of changes (one task step writes several times) into one redraw. */
         fun changed(ctx: Context) {
             pending?.let(main::removeCallbacks)
-            pending = Runnable { render(ctx) }.also { main.postDelayed(it, 250) }
+            pending = Runnable { render(ctx); KairoWidgetSmall.render(ctx) }.also { main.postDelayed(it, 250) }
         }
 
         fun render(ctx: Context) {
@@ -73,6 +73,36 @@ class KairoWidget : AppWidgetProvider() {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             v.setOnClickPendingIntent(R.id.w_root, openTop); v.setOnClickPendingIntent(R.id.w_ask, ask)
             v.setContentDescription(R.id.w_ask, S.wAskKairo())
+            m.updateAppWidget(ids, v)
+        }
+    }
+}
+
+/** 2x2 widget: how many things need you (or "all handled"), the top one, and one-tap voice and chat. */
+class KairoWidgetSmall : AppWidgetProvider() {
+    override fun onUpdate(ctx: Context, m: AppWidgetManager, ids: IntArray) = render(ctx)
+
+    companion object {
+        fun render(ctx: Context) {
+            val m = AppWidgetManager.getInstance(ctx)
+            val ids = m.getAppWidgetIds(ComponentName(ctx, KairoWidgetSmall::class.java)); if (ids.isEmpty()) return
+            val k = Kairo.get(ctx); val runs = k.store.runs.value
+            val needs = runs.filter { it.status == RunStatus.NeedsYou && it.snoozedUntil < System.currentTimeMillis() }
+            val running = runs.count { it.active }
+            val v = RemoteViews(ctx.packageName, R.layout.widget_kairo_small)
+            v.setTextViewText(R.id.ws_count, if (needs.isNotEmpty()) needs.size.toString() else "")
+            v.setTextViewText(R.id.ws_status, when {
+                needs.isNotEmpty() -> S.wNeedsYou(needs.size) + " · " + needs.first().title
+                running > 0 -> S.wRunning(running)
+                else -> S.wAllClear()
+            })
+            fun open(code: Int, i: Intent) = PendingIntent.getActivity(ctx, code, i.setClass(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val top = needs.firstOrNull()
+            v.setOnClickPendingIntent(R.id.ws_root, open(51, Intent().apply { top?.let { putExtra(Notifier.EXTRA_RUN, it.id) } ?: putExtra(Notifier.EXTRA_TAB, "today") }))
+            v.setOnClickPendingIntent(R.id.ws_mic, open(52, Intent().putExtra(Notifier.EXTRA_TAB, "chat").putExtra(Notifier.EXTRA_VOICE, true)))
+            v.setOnClickPendingIntent(R.id.ws_chat, open(53, Intent().putExtra(Notifier.EXTRA_TAB, "chat")))
+            v.setContentDescription(R.id.ws_mic, S.voice()); v.setContentDescription(R.id.ws_chat, S.wAskKairo())
             m.updateAppWidget(ids, v)
         }
     }

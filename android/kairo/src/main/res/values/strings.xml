@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_desc">Kairo: what needs you and what is running, live</string>
+    <string name="widget_small_desc">Kairo 2x2: who needs you, plus one-tap voice and chat</string>
 </resources>

@@ -16,7 +16,7 @@ reset();
 
 const esc = (/** @type {any} */ s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] || c);
 const page = (/** @type {string} */ title, /** @type {string} */ body, extra = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title><meta name="viewport" content="width=device-width"><style>
-body{font-family:system-ui,sans-serif;margin:24px;max-width:900px} .card{border:1px solid #ccc;padding:10px;margin:8px 0;border-radius:6px}
+body{font-family:system-ui,sans-serif;margin:24px;max-width:900px} .card{border:1px solid #ccc;padding:10px;margin:8px 0;border-radius:6px} #list .card{min-height:90px}
 button,input,select{font-size:15px;padding:6px 10px;margin:4px} .err{color:#b00} nav a{margin-right:12px}</style>${extra}</head><body>${body}</body></html>`;
 
 const PRODUCTS = [

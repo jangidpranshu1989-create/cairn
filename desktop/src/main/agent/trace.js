@@ -55,7 +55,8 @@ class Tracer {
   }
   /** @param {string} type @param {Record<string, any>} [data] */
   event(type, data = {}) {
-    const ev = { ms: Date.now() - this.t0, type, ...this.redactor.value(data) };
+    // `at` = ms since the task started (event fields like `ms` are durations and never overwrite it).
+    const ev = { ...this.redactor.value(data), type, at: Date.now() - this.t0 };
     this.events.push(ev);
     if (this.dir) { try { fs.appendFileSync(path.join(this.dir, 'trace.jsonl'), JSON.stringify(ev) + '\n'); } catch (e) { this.logger?.warn('trace write failed', { error: /** @type {Error} */ (e).message }); } }
     return ev;
@@ -75,10 +76,21 @@ class Tracer {
   /** @param {Record<string, any>} summary */
   close(summary) {
     const s = { taskId: this.taskId, ms: Date.now() - this.t0, ...this.redactor.value(summary) };
+    this.scrub();
     if (this.dir) { try { fs.writeFileSync(path.join(this.dir, 'summary.json'), JSON.stringify(s, null, 2)); } catch (e) { this.logger?.warn('trace summary failed', { error: /** @type {Error} */ (e).message }); } }
     return s;
   }
 }
+
+/** Secrets can be learned mid-task (a password field is only known to be one after typing into it), so the finished
+ *  trace is re-redacted with everything the task registered. */
+Tracer.prototype.scrub = function () {
+  if (!this.dir || !this.redactor.secrets.size) return;
+  const f = path.join(this.dir, 'trace.jsonl');
+  try { fs.writeFileSync(f, fs.readFileSync(f, 'utf8').split('\n').map(l => (l ? this.redactor.text(l) : l)).join('\n')); }
+  catch (e) { this.logger?.warn('trace scrub failed', { error: /** @type {Error} */ (e).message }); }
+  this.events = this.events.map(e => this.redactor.value(e));
+};
 
 /** Keeps the newest `keep` trace folders. @param {string} root @param {number} keep */
 function prune(root, keep) {

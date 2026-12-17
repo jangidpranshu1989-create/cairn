@@ -282,7 +282,8 @@ class Agent {
         const w0 = wc(); const here = w0?.getURL() || ''; const t0 = Date.now();
         const state = w0 ? await stateHash(w0) : '';
         budget.step();
-        tr.event('tool_call', { step: budget.steps, name, args, url: here });
+        // Typed text is logged with the result, once we know whether the field was a password/OTP field.
+        tr.event('tool_call', { step: budget.steps, name, args: name === 'type' && args.text != null ? { ...args, text: `[${String(args.text).length} chars]` } : args, url: here });
         /** @type {string} */ let result = '';
         if (call.error) result = `ERROR: ${call.error}`;
         else if (prog.shouldSkip(name, args, here, state)) { ctx.step('spark', 'Already tried that → trying something else'); result = prog.skipMessage(name, args, here, state); }
@@ -292,7 +293,7 @@ class Agent {
             if (!ok) result = 'User declined this action.';
           }
           if (!result) result = USER_WAIT.has(name) ? await execute(name, args, ctx) : await withTimeout(execute(name, args, ctx), TOOL_TIMEOUT_MS, name, () => { ctx.step('warn', `${name} took too long → moving on`); return `ERROR: ${name} timed out (the page didn't respond). Try a different action or another site.`; });
-          if (name === 'type' && args.text && /\(hidden value\)/.test(result)) ctx.redactor.add(args.text);
+          if (name === 'type' && args.text && /\(hidden value\)/.test(result)) { ctx.redactor.add(args.text); ctx.logger.redactor.add(args.text); }
         } catch (e) {
           if (ctx.signal.aborted) throw new Error('Stopped');
           if (/** @type {any} */ (e).blocked) throw e;
@@ -305,7 +306,7 @@ class Agent {
         const w1 = wc();
         prog.record(name, args, w1?.getURL() || here, w1?.getTitle() || '', result, state);
         prog.relax();
-        tr.event('tool_result', { step: budget.steps, name, ms, url: w1?.getURL() || '', result: String(result).slice(0, 4000), shot: await tr.screenshot(w1, budget.steps) });
+        tr.event('tool_result', { step: budget.steps, name, ms, url: w1?.getURL() || '', ...(name === 'type' && !/\(hidden value\)/.test(result) ? { typed: String(args.text ?? '') } : {}), result: String(result).slice(0, 4000), shot: await tr.screenshot(w1, budget.steps) });
         this.messages.push({ role: 'tool', tool_call_id: call.id, content: String(result).slice(0, 14000) });
       }
       // CAPTCHA / 2FA / login wall on screen: pause and ask the user instead of letting the model loop on it.

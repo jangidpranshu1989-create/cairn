@@ -7,16 +7,26 @@ OUT=${OUT:-proof}; PKG=app.kairo; ACT=$PKG/.MainActivity
 mkdir -p "$OUT"; BAD=0
 adb install -r "$1"
 adb logcat -c
+# Emulator boot noise (e.g. "Pixel Launcher isn't responding") must not cover the app.
+adb shell settings put global hide_error_dialogs 1 || true
 
 wait_for() { # wait_for <seconds> <command...>: poll until the command succeeds
   local end=$((SECONDS + $1)); shift
   until "$@"; do [ $SECONDS -ge $end ] && return 1; adb shell true; done
 }
-focused() { adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | grep -q "$PKG"; }
+# Kairo must own the focused window (not just be the focused app): a system dialog on top would spoil the shot.
+focused() {
+  local f; f=$(adb shell dumpsys window | tr -d '\r' | grep -m1 'mCurrentFocus')
+  case "$f" in
+    *"$PKG"*) return 0 ;;
+    *"Not Responding"*|*Application\ Error*) echo "Dismissing system dialog: $f"; adb shell input keyevent KEYCODE_BACK; return 1 ;;
+    *) return 1 ;;
+  esac
+}
 drawn() { adb shell dumpsys gfxinfo $PKG | grep -qE 'Total frames rendered: [1-9]'; }
 # The window's system bar appearance as WindowManager sees it (dark icons = APPEARANCE_LIGHT_STATUS_BARS).
-appearance() { adb shell dumpsys window windows | tr -d '\r' | awk -v p="$PKG" '/Window #/{w=($0 ~ p)} w && /appearance|insetsFlags/' ; }
-light_icons() { appearance | grep -q 'LIGHT_STATUS_BARS'; }
+appearance() { adb shell dumpsys window windows | tr -d '\r' | awk -v p="$PKG" '/^  Window #/{w=($0 ~ p)} w'; }
+light_icons() { appearance | grep -qiE 'LIGHT_STATUS_BAR'; }
 
 shot() { # shot <name> <night yes|no> <font scale>
   adb shell am force-stop $PKG
@@ -29,6 +39,7 @@ shot() { # shot <name> <night yes|no> <font scale>
   # Light theme must ask for dark status bar icons; wait for WindowManager to have it, then the screenshot shows it.
   if [ "$2" = no ] && ! wait_for 15 light_icons; then appearance > "$OUT/appearance-$1.txt"; echo "FAIL: $1 has light status bar icons on a light background"; BAD=1; fi
   appearance > "$OUT/appearance-$1.txt"
+  adb shell dumpsys window windows > "$OUT/window-$1.txt"
   adb exec-out screencap -p > "$OUT/$1.png"
   adb shell dumpsys gfxinfo $PKG > "$OUT/gfxinfo-$1.txt"
 }

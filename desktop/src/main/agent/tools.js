@@ -109,10 +109,13 @@ async function stateNotes(w) {
     st.product && !st.stock && 'NOTE: stock not confirmed yet: find the buy box (Add to Cart / Buy Now vs Currently unavailable) on this page before deciding; don\'t assume out of stock.'].filter(Boolean).join('\n');
 }
 
+// A page saying its content failed to load for now ("error 503", "try again", "temporarily unavailable").
+const TRANSIENT_PAGE = /\b(error|status)\s*:?\s*(5\d\d|429)\b|\b(5\d\d|429)\s+(error|service unavailable|bad gateway|too many requests)|temporarily unavailable|try again (later|in a (few|moment))|please try again|could not load|couldn't load|failed to load|something went wrong/i;
+
 /** Full page read: elements + visible text, trimmed to a budget. @param {any} w @param {number} maxText @param {number} maxEls */
 async function readPage(w, maxText, maxEls) {
   const s = await dom.snapshot(w, maxText, maxEls);
-  const notes = [await stateNotes(w), s.modal && `NOTE: a dialog is open: "${s.modal}". Deal with it first.`, s.consent && 'NOTE: a cookie banner is visible.', s.total > s.count && `(${s.total - s.count} more elements not listed — scroll to see them)`].filter(Boolean).join('\n');
+  const notes = [await stateNotes(w), s.modal && `NOTE: a dialog is open: "${s.modal}". Deal with it first.`, s.consent && 'NOTE: a cookie banner is visible.', TRANSIENT_PAGE.test(s.text || '') && 'NOTE: the page shows a temporary loading error. Retry (Retry/Try again button or reload), using wait for_text for the content, up to 3 times before reporting it as unavailable.', s.total > s.count && `(${s.total - s.count} more elements not listed — scroll to see them)`].filter(Boolean).join('\n');
   const dlg = driverFor(w).dialogs.slice(-1)[0];
   const dnote = dlg && Date.now() - dlg.at < 30000 ? `\nNOTE: the page showed a ${dlg.type}: "${dlg.message.slice(0, 160)}" (${dlg.accepted ? 'accepted' : 'dismissed'}).` : '';
   return `URL: ${s.url}\nTitle: ${s.title}\nScroll: ${s.scroll.y}/${s.scroll.max}\n${notes}${dnote}\nElements:\n${s.elements || '(none)'}\n\nVisible text:\n${s.text}`;
@@ -355,7 +358,7 @@ async function execute(name, args, ctx) {
 const safeHost = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
 
 module.exports = {
-  _test: { FINAL_ACTION, CONTINUE_ACTION, STEP_ACTION, NOT_A_STEP, PAY_URL, DESTRUCTIVE }, DEFS, execute, webSearch };
+  _test: { TRANSIENT_PAGE, FINAL_ACTION, CONTINUE_ACTION, STEP_ACTION, NOT_A_STEP, PAY_URL, DESTRUCTIVE }, DEFS, execute, webSearch };
 
 /** "flipkart.com · ambrane 20000 mah power bank" / "amazon.in · search: power bank" instead of a bare host. */
 function navLabel(url) {

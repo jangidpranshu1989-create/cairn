@@ -18,7 +18,7 @@ function normUrl(raw) {
 const short = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 
 class Progress {
-  constructor(maxJournal = 16) { this.max = maxJournal; this.journal = []; this.calls = new Map(); this.urls = new Map(); this.oos = new Set(); this.steps = 0; this.lastFresh = 0; this.strikes = 0; this.skipped = 0; this.loops = 0; this.states = new Map(); this.recent = []; }
+  constructor(maxJournal = 16) { this.max = maxJournal; this.journal = []; this.calls = new Map(); this.urls = new Map(); this.oos = new Set(); this.steps = 0; this.lastFresh = 0; this.strikes = 0; this.skipped = 0; this.loops = 0; this.states = new Map(); this.recent = []; this.heights = new Map(); }
   // `state` is a hash of the page (url + content + form values + scroll) before the action. The same action on a
   // page that has changed (next page of results, more items after scrolling) is new; on an unchanged page it's a repeat.
   key(name, args, url, state) {
@@ -56,7 +56,11 @@ class Progress {
     if (u) this.urls.set(u, (this.urls.get(u) || 0) + 1);
     const oos = OOS.test(result.slice(0, 6000)); if (oos && u) this.oos.add(u);
     const failed = /^(ERROR|SKIPPED|NOT DONE)/.test(result);
-    if (!failed && (newUrl || (first && !['read_page', 'wait', 'scroll'].includes(name)) || ['add_to_cart', 'go_to_checkout', 'compare_prices', 'request_approval', 'ask_user'].includes(name))) this.lastFresh = this.steps;
+    // The page got taller (an infinite feed loaded more items): scrolling/reading it is progress, not idling.
+    const hm = result.match(/(?:Scrolled (?:down|up) to y=|Scroll: )\d+\/(\d+)/); const h = hm ? Number(hm[1]) : 0;
+    const grew = !!(u && h && this.heights.has(u) && h > /** @type {number} */ (this.heights.get(u)) + 100);
+    if (u && h) this.heights.set(u, Math.max(h, this.heights.get(u) || 0));
+    if (!failed && (newUrl || grew || (first && !['read_page', 'wait', 'scroll'].includes(name)) || ['add_to_cart', 'go_to_checkout', 'compare_prices', 'request_approval', 'ask_user'].includes(name))) this.lastFresh = this.steps;
     const page = title ? `"${short(title, 60)}"` : u.slice(0, 80);
     const price = (result.match(/(?:₹|Rs\.?\s?|\$|£|€)\s?[\d,]{2,9}/) || [])[0];
     let line;

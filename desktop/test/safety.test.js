@@ -3,7 +3,7 @@
 require('./helpers/electron-stub');
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { _test: { FINAL_ACTION, PAY_URL, DESTRUCTIVE, STEP_ACTION, NOT_A_STEP }, DEFS } = require('../src/main/agent/tools');
+const { _test: { TRANSIENT_PAGE, FINAL_ACTION, PAY_URL, DESTRUCTIVE, STEP_ACTION, NOT_A_STEP }, DEFS } = require('../src/main/agent/tools');
 const { friendlyNetError } = require('../src/main/agent/actions');
 
 test('payment / order buttons are final actions', () => {
@@ -49,4 +49,10 @@ test('every tool definition is a strict, well-formed schema', () => {
     for (const r of p.required || []) assert.ok(p.properties[r], `${f.name}.${r} required but not defined`);
   }
   for (const n of ['open_url', 'read_page', 'click', 'click_text', 'type', 'scroll', 'press_key', 'go_back', 'wait', 'list_tabs', 'switch_tab', 'ask_user', 'request_approval']) assert.ok(names.has(n), n);
+});
+
+test('temporary page errors are recognised so the agent retries them', () => {
+  for (const t of ['Could not load status (error 503). Try again.', '502 Bad Gateway', 'Service temporarily unavailable', 'Something went wrong, please try again', 'Error: 429'])
+    assert.ok(TRANSIENT_PAGE.test(t), t);
+  for (const t of ['All systems operational', 'Error handling in JavaScript', 'Order #5031 shipped', 'Room 503 is on floor 5']) assert.ok(!TRANSIENT_PAGE.test(t), t);
 });

@@ -53,11 +53,11 @@ fun Mascot(state: MascotState, size: Dp = 40.dp, modifier: Modifier = Modifier, 
     val once = remember(state) { Animatable(0f) }
     LaunchedEffect(state) { if (!reduce && (state == MascotState.NeedsYou || state == MascotState.Happy)) once.animateTo(1f, tween(900)) }
     val phase = if (reduce) 0f else t
-    val body = K.c.mascot
-    Canvas(modifier.size(size).semantics { contentDescription = "$label: ${state.name}" }) { drawGhost(state, phase, once.value, body, reduce) }
+    val body = K.c.mascot; val dark = K.c.dark
+    Canvas(modifier.size(size).semantics { contentDescription = "$label: ${state.name}" }) { drawGhost(state, phase, once.value, body, reduce, dark) }
 }
 
-private fun DrawScope.drawGhost(state: MascotState, t: Float, once: Float, body: Color, reduce: Boolean) {
+private fun DrawScope.drawGhost(state: MascotState, t: Float, once: Float, body: Color, reduce: Boolean, dark: Boolean) {
     val w = size.width; val h = size.height
     val wave = sin(t * 2 * PI).toFloat()
     val bob = when (state) {
@@ -96,7 +96,7 @@ private fun DrawScope.drawGhost(state: MascotState, t: Float, once: Float, body:
             drawPath(p, Brush.radialGradient(listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0f)), center = Offset(w * 0.36f, h * 0.3f), radius = w * 0.36f))
             drawPath(p, Brush.radialGradient(listOf(Color(0x00C98A55), Color(0x40C98A55)), center = Offset(w * 0.4f, h * 0.4f), radius = w * 0.55f))
             drawOval(Color.White.copy(alpha = 0.7f), topLeft = Offset(w * 0.3f, h * 0.22f), size = Size(w * 0.1f, h * 0.06f))
-            drawPath(p, Color(0x1A7A4A1E), style = Stroke(w * 0.015f))
+            drawPath(p, if (dark) Color(0x1A7A4A1E) else Color(0x667A4A1E), style = Stroke(w * if (dark) 0.015f else 0.022f)) // light theme: visible edge on cream
 
             // Cheeks.
             drawCircle(Cheek.copy(alpha = 0.55f), radius = w * 0.05f, center = Offset(w * 0.33f, h * 0.55f))

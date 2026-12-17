@@ -79,7 +79,7 @@ private fun DrawScope.drawRoom(part: DayPart, sc: SceneColors, t: Float, dark: B
     drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = if (dark) 0.25f else 0.05f)), startY = h * 0.5f, endY = h))
 
     // Window (top right) with the sky.
-    val win = Offset(w * 0.66f, h * 0.1f); val ws = Size(w * 0.26f, h * 0.42f)
+    val win = Offset(w * 0.72f, h * 0.1f); val ws = Size(w * 0.22f, h * 0.38f)
     drawRoundRect(sc.frame, win - Offset(6f, 6f), Size(ws.width + 12f, ws.height + 12f), CornerRadius(22f))
     drawRoundRect(Brush.verticalGradient(listOf(sc.skyTop, sc.skyBottom), startY = win.y, endY = win.y + ws.height), win, ws, CornerRadius(16f))
     val inWin = Offset(win.x + ws.width * 0.68f, win.y + ws.height * 0.32f)
@@ -100,12 +100,12 @@ private fun DrawScope.drawRoom(part: DayPart, sc: SceneColors, t: Float, dark: B
     drawLine(sc.frame, Offset(win.x, win.y + ws.height / 2), Offset(win.x + ws.width, win.y + ws.height / 2), 6f)
     // Morning/day sun patch on the wall.
     if (part == DayPart.Morning || part == DayPart.Day) {
-        val p = Path().apply { moveTo(win.x, win.y + ws.height); lineTo(win.x + ws.width, win.y + ws.height); lineTo(w * 0.52f, h * 0.98f); lineTo(w * 0.22f, h * 0.98f); close() }
+        val p = Path().apply { moveTo(win.x, win.y + ws.height); lineTo(win.x + ws.width, win.y + ws.height); lineTo(w * 0.9f, h * 0.98f); lineTo(w * 0.62f, h * 0.98f); close() }
         drawPath(p, Brush.verticalGradient(listOf(sc.wallGlow.copy(alpha = 0.45f), sc.wallGlow.copy(alpha = 0f)), startY = win.y + ws.height, endY = h))
     }
 
     // Lamp: cord, shade, bulb and its pool of light. Brighter in the evening and at night, with a faint flicker.
-    val lx = w * 0.72f; val shadeY = h * 0.18f
+    val lx = w * 0.64f; val shadeY = h * 0.16f // between the text and the window, never over either
     val flick = 0.96f + 0.04f * sin(t * 2 * PI * 3).toFloat()
     val glow = sc.lamp * flick
     drawCircle(Brush.radialGradient(listOf(sc.wallGlow.copy(alpha = 0.75f * glow), sc.wallGlow.copy(alpha = 0f)), Offset(lx - w * 0.02f, sy - 40f), w * 0.42f), w * 0.42f, Offset(lx - w * 0.02f, sy - 40f))
@@ -121,9 +121,9 @@ private fun DrawScope.drawRoom(part: DayPart, sc: SceneColors, t: Float, dark: B
     }
 
     // Shelf with chai (steam rises) and a small plant.
-    drawRoundRect(sc.shelf, Offset(w * 0.38f, sy), Size(w * 0.62f, 14f), CornerRadius(7f))
-    drawRect(Color.Black.copy(alpha = if (dark) 0.25f else 0.08f), Offset(w * 0.38f, sy + 14f), Size(w * 0.62f, 8f))
-    val cupX = w * 0.5f
+    drawRoundRect(sc.shelf, Offset(w * 0.56f, sy), Size(w * 0.44f, 14f), CornerRadius(7f))
+    drawRect(Color.Black.copy(alpha = if (dark) 0.25f else 0.08f), Offset(w * 0.56f, sy + 14f), Size(w * 0.44f, 8f))
+    val cupX = w * 0.6f
     drawRoundRect(sc.cup, Offset(cupX, sy - 30f), Size(30f, 30f), CornerRadius(6f, 10f))
     drawArc(sc.cup, -90f, 180f, false, Offset(cupX + 22f, sy - 24f), Size(16f, 16f), style = Stroke(4f))
     drawRect(Color(0xFFB0703F), Offset(cupX + 3f, sy - 27f), Size(24f, 5f))

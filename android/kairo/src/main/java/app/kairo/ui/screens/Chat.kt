@@ -57,7 +57,9 @@ fun ChatScreen(app: AppState) {
         Box(Modifier.weight(1f)) {
             if (msgs.isEmpty()) EmptyChat(app)
             else LazyColumn(state = list, contentPadding = PaddingValues(horizontal = Space.screen, vertical = Space.x3), verticalArrangement = Arrangement.spacedBy(Space.x5)) {
-                items(msgs, key = { it.id }) { m -> Message(app, chat!!, m, runs, m == msgs.last { it.role == "assistant" || it.role == "error" }.takeIf { msgs.any { x -> x.role != "user" } }) }
+                // The newest reply gets Regenerate. A new chat has only the user's message until the reply arrives.
+                val lastReply = msgs.lastOrNull { it.role == "assistant" || it.role == "error" }?.id
+                items(msgs, key = { it.id }) { m -> Message(app, chat!!, m, runs, m.id == lastReply) }
                 if (app.thinking) item { Row(verticalAlignment = Alignment.CenterVertically) { Mascot(MascotState.Thinking, 28.dp); Spacer(Modifier.width(Space.x2)); Skeleton(Modifier.width(160.dp).height(14.dp)) } }
             }
         }
@@ -77,7 +79,7 @@ private fun EmptyChat(app: AppState) {
 }
 
 @Composable
-private fun Message(app: AppState, chat: Chat, m: Msg, runs: List<Run>, last: Boolean?) {
+private fun Message(app: AppState, chat: Chat, m: Msg, runs: List<Run>, last: Boolean) {
     val c = K.c; val clip = LocalClipboardManager.current
     when (m.role) {
         "user" -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -103,7 +105,7 @@ private fun Message(app: AppState, chat: Chat, m: Msg, runs: List<Run>, last: Bo
                 IconBtn(Lucide.volume2, S.speak(), { app.voice.speak(MdText.strip(m.text)) })
                 IconBtn(Lucide.thumbsUp, S.like(), { app.store.updateChat(chat.id) { ch -> ch.copy(messages = ch.messages.map { if (it.id == m.id) it.copy(liked = !it.liked) else it }) } }, tint = if (m.liked) c.accentAI else c.inkSoft)
                 IconBtn(Lucide.share2, S.share(), { app.share(MdText.strip(m.text)) })
-                if (last == true) IconBtn(Lucide.refreshCw, S.regenerate(), { app.regenerate(chat.id) })
+                if (last) IconBtn(Lucide.refreshCw, S.regenerate(), { app.regenerate(chat.id) })
             }
         }
     }

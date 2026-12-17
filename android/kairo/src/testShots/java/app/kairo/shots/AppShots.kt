@@ -52,11 +52,13 @@ class AppShots {
             Msg("m1", "user", "Is mahine ka bijli bill kitna hai? Pichle mahine se compare karo", now - 12 * m),
             Msg("m2", "assistant", "Is mahine ka bill **₹1,240** hai, pichle mahine se **₹240 kam** [1].\n\n| Mahina | Units | Bill |\n|---|---|---|\n| Oct | 210 | ₹1,480 |\n| Nov | 180 | ₹1,240 |\n\n> [!tip] 22 Dec tak pay karoge to late fee nahi lagegi.\n\nBachat: \\(\\frac{240}{1480} \\approx 16\\%\\)", now - 11 * m, src, remembered = null),
         ), now - 11 * m))
+        // A new chat right after its first message is sent: only the user's message, the reply is still coming.
+        s.upsertChat(Chat("ch2", "Kal ka mausam", null, listOf(Msg("m3", "user", "Kal Jaipur ka mausam kaisa rahega?", now)), now))
     }
 
-    @Composable private fun Screen(theme: String, tab: String, page: String? = null, approval: String? = null) {
+    @Composable private fun Screen(theme: String, tab: String, page: String? = null, approval: String? = null, chat: String = "ch1", thinking: Boolean = false) {
         val ctx = LocalContext.current
-        val app = remember { val k = Kairo.get(ctx); seed(k.store, theme); AppState(k, MainScope(), stub).also { it.tab = tab; it.chatId = "ch1"; it.page = page; it.approvalFor = approval } }
+        val app = remember { val k = Kairo.get(ctx); seed(k.store, theme); AppState(k, MainScope(), stub).also { it.tab = tab; it.chatId = chat; it.thinking = thinking; it.page = page; it.approvalFor = approval } }
         KairoRoot(app)
     }
 
@@ -74,5 +76,7 @@ class AppShots {
     @Test fun privacyDark() = paparazzi.snapshot { Screen("Dark", "you", page = "privacy") }
     @Test fun approvalLight() = paparazzi.snapshot { Screen("Light", "tasks", approval = "r0") }
     @Test fun connectedLight() = paparazzi.snapshot { Screen("Light", "you", page = "connected") }
+    /** Regression: sending the first message of a new chat closed the app ("Kairo keeps stopping"). */
+    @Test fun chatFirstMessage() = paparazzi.snapshot { Screen("Light", "chat", chat = "ch2", thinking = true) }
     @Test fun notificationsDark() = paparazzi.snapshot { Screen("Dark", "you", page = "notifications") }
 }

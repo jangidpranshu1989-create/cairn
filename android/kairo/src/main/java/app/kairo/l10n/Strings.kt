@@ -338,4 +338,17 @@ object S {
     val errCaptcha = s("err_captcha", "Site check kar rahi hai ki aap insaan ho", "The site wants to check you're human", "साइट जाँच रही है कि आप इंसान हैं")
     val errBridge = s("err_bridge", "Cairn Browser se baat nahi ho pa rahi", "Can't reach Cairn Browser", "Cairn Browser से बात नहीं हो पा रही")
     val errGeneric = s("err_generic", "Ek chhoti si dikkat aayi, doosra tareeka try kar raha hoon", "Small hiccup, trying another way", "एक छोटी सी दिक्कत आई, दूसरा तरीका आज़मा रहा हूँ")
+    // ---- agent
+    val runPlanning = s("run_planning", "Plan bana raha hoon", "Making a plan", "योजना बना रहा हूँ")
+    val runWorking = s("run_working", "Aage badh raha hoon", "Moving ahead", "आगे बढ़ रहा हूँ")
+    val runStopped = s("run_stopped", "Aapne rok diya", "You stopped this", "आपने रोक दिया")
+    val runTooLong = s("run_too_long", "Bahut lamba ho gaya, yahan tak pahunch paaya. Aap ek baar dekh lo.", "This took too many steps. Here's how far I got; please take a look.", "बहुत लंबा हो गया, यहाँ तक पहुँच पाया। आप एक बार देख लो।")
+    val runDoneAsk = s("run_done_ask", "Mere hisaab se ho gaya. Aap confirm karo.", "I think it's done. Please confirm.", "मेरे हिसाब से हो गया। आप पुष्टि करो।")
+    val runInjection = s("run_injection", "Page pe kuch ajeeb instructions the, maine unhe nazarandaaz kiya", "The page had odd instructions; I ignored them", "पेज पर कुछ अजीब निर्देश थे, मैंने उन्हें नज़रअंदाज़ किया")
+    val runNeedsApproval = s("run_needs_approval", "Aapke haan ka intezaar", "Waiting for your OK", "आपकी हाँ का इंतज़ार")
+    val blocked = s("blocked", "Ye kaam Kairo nahi karta", "Kairo doesn't do this", "ये काम Kairo नहीं करता")
+    val blockOthers = s("block_others", "Kisi aur ke account mein kaam main nahi karta", "I don't act in someone else's account", "किसी और के अकाउंट में काम मैं नहीं करता")
+    val outcomeUnknown = s("outcome_unknown", "Pata nahi chal paaya ki ye hua ya nahi. Ek baar check karke batao, main dobara nahi karunga.", "I couldn't tell if this went through. Please check; I won't do it again on my own.", "पता नहीं चल पाया कि ये हुआ या नहीं। एक बार देखकर बताओ, मैं दोबारा नहीं करूँगा।")
+    val outcomeYes = s("outcome_yes", "Haan, ho gaya tha", "Yes, it went through", "हाँ, हो गया था")
+    val outcomeNo = s("outcome_no", "Nahi hua", "No, it didn't", "नहीं हुआ")
 }

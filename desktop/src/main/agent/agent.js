@@ -113,7 +113,7 @@ class Agent {
     const dir = this.traceDir();
     const logger = this.logger = loggerFor(dir);
     const redactor = new Redactor();
-    const tracer = new Tracer({ dir, taskId: this.hooks.taskId, redactor, logger, screenshots: this.hooks.screenshots !== false });
+    const tracer = new Tracer({ dir, taskId: this.hooks.taskId, redactor, logger, screenshots: this.hooks.screenshots !== false, keep: Number(process.env.CAIRN_TRACE_KEEP) || 40 });
     this.tracer = tracer;
     this.messages[0] = { role: 'system', content: systemPrompt() };
     let pageNote = '';

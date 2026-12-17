@@ -18,6 +18,10 @@ Full 30-second demos (1080x1920): [Home and answers](https://github.com/jangidpr
 
 </div>
 
+## Agent reliability and tests
+
+Desktop agent setup, tests and the end-to-end benchmark: [desktop/README.md](desktop/README.md). Results: [FINAL_REPORT.md](FINAL_REPORT.md).
+
 ## What's new in 3.9
 
 Full history: [CHANGELOG.md](CHANGELOG.md).

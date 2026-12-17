@@ -184,6 +184,7 @@ function trustScore(item, store, med) {
 /**
  * compare(query, { country, onProgress, signal }) → { query, results: [...ranked], stores: [{name, count, error}] }
  */
+/** @param {string} query @param {{ country?: string, onProgress?: (p: any) => void, signal?: AbortSignal, maxStores?: number }} [o] */
 async function compare(query, { country = 'IN', onProgress = () => {}, signal, maxStores } = {}) {
   const stores = (STORES[country] || STORES.IN).slice(0, maxStores || 10);
   onProgress({ text: `Searching ${stores.length} stores: ${stores.map(s => s.name).join(', ')}` });

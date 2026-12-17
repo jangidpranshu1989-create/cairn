@@ -1,5 +1,8 @@
+// @ts-check
 // Tool definitions (OpenAI function-calling schema) + implementations for the Cairn agent.
 const dom = require('./dom');
+const actions = require('./actions');
+const { driverFor } = require('./driver');
 const shopping = require('./shopping');
 const pageTools = require('../page-tools');
 const store = require('../store');
@@ -14,15 +17,17 @@ const DEFS = [
   fn('web_search', 'Search the web and get top results (title, url, snippet). Use for facts, finding pages, reviews.', { query: S('search query') }, ['query']),
   fn('compare_prices', 'Search many trusted online stores in parallel (in the background) for a product and return listings ranked by price with trust scores. ALWAYS use this for "cheapest / best price / sasta" shopping requests.', { product: S('precise product, e.g. "iPhone 16 128GB"'), country: S('ISO country: IN, US, GB. Default from settings') }, ['product']),
   fn('open_url', 'Open a URL in the visible agent tab (user can watch).', { url: S('absolute URL'), new_tab: B('open in a new tab') }, ['url']),
-  fn('read_page', 'Get the current page: url, title, numbered interactive elements and visible text. Call after every navigation before clicking.'),
+  fn('read_page', 'Get the current page: url, title, numbered interactive elements (including inside iframes and shadow DOM) and visible text. Actions already return a short "Page now" view; call this for the full list.'),
   fn('click', 'Click an element by its [id] from read_page.', { id: N('element id') }, ['id']),
   fn('click_text', 'Click the visible button/link whose text best matches (e.g. "Add to Cart"). Use when you know the label.', { text: S('visible label') }, ['text']),
   fn('type', 'Type text into an input by [id]. Replaces existing text.', { id: N('element id'), text: S('text to type'), submit: B('press Enter after typing') }, ['id', 'text']),
   fn('select_option', 'Choose an option in a <select> by [id].', { id: N('element id'), option: S('option text or value') }, ['id', 'option']),
   fn('scroll', 'Scroll the page.', { direction: { type: 'string', enum: ['down', 'up', 'top', 'bottom'] } }, ['direction']),
-  fn('press_key', 'Press a keyboard key on the page.', { key: { type: 'string', enum: ['Enter', 'Escape', 'Tab', 'ArrowDown', 'ArrowUp', 'Backspace'] } }, ['key']),
+  fn('press_key', 'Press a keyboard key on the page (focused element).', { key: { type: 'string', enum: ['Enter', 'Escape', 'Tab', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Space', 'PageDown', 'PageUp'] } }, ['key']),
   fn('go_back', 'Go back in the agent tab history.'),
-  fn('wait', 'Wait for the page to update.', { seconds: N('1-8') }, ['seconds']),
+  fn('wait', 'Wait until the page is ready, or until some text appears (for_text). Returns early as soon as it is true.', { seconds: N('max seconds, 1-15'), for_text: S('optional text to wait for') }),
+  fn('list_tabs', 'List the tabs the agent opened (e.g. after a link opened a new tab).'),
+  fn('switch_tab', 'Make another agent tab current, by id from list_tabs.', { id: N('tab id') }, ['id']),
   fn('read_article', 'Read the main article text of a URL in the BACKGROUND without disturbing the user (or the current page if url omitted). Use for "read this Wikipedia article to me".', { url: S('article URL (optional)') }),
   fn('read_aloud', 'Speak text aloud to the user with text-to-speech. source="last_article" speaks the article fetched by read_article; source="text" speaks the given text (e.g. a summary).', { source: { type: 'string', enum: ['last_article', 'text'] }, text: S('text when source=text'), language: S('BCP-47 like en-IN, hi-IN') }, ['source']),
   fn('summarize_page', 'Summarize the current page and show it to the user.'),
@@ -40,34 +45,21 @@ const DEFS = [
 const FINAL_ACTION = /place (your )?order|pay(ment)?\s*(now|securely|₹|rs\.?|inr|\$|£|€|\d)|confirm (and pay|order|purchase|payment|booking)|complete (purchase|order|payment|booking)|proceed to pay|make payment|submit order|pay with|pay using|authori[sz]e payment|ऑर्डर (करें|दें|प्लेस)|भुगतान|पेमेंट/i;
 // On a checkout / payment page even a generic or icon-only button ("Continue", "Next", "→", "") can be the paying click.
 const CONTINUE_ACTION = /^\s*$|continue|proceed|confirm|submit|next|done|ok\b|verify|pay|buy|order|use this|आगे|जारी|पुष्टि|→|›|>/i;
+// A checkout button that names a later, non-paying step ("Continue to shipping", "Next: delivery address"). Anything that
+// mentions paying, ordering or buying is never exempt.
+const STEP_ACTION = /^(continue|proceed|next|go)\b[\s:,-]*(to\s+)?(the\s+)?(shipping|delivery|address|shipping address|delivery address|review|contact( details| info(rmation)?)?)\b/i;
+const NOT_A_STEP = /pay|order|buy|purchase|confirm|₹|\$|£|€|भुगतान/i;
 const PAY_URL = /\/(checkout|payment|payments|pay|buy|order-?summary|place-?order|billing)(\b|\/|\?|$)|[?&](step|stage)=(pay|payment)|razorpay|paytm|payu|cashfree|billdesk|ccavenue|stripe\.com\/pay|checkout\.stripe|phonepe|juspay/i;
 
 /** The order total shown on a checkout page (e.g. "₹84,490"), or '' when none is visible. */
 async function pageAmount(w) {
-  return String(await w.executeJavaScript(`(() => {
+  return String(await dom.run(w, () => {
     const t = (document.body && document.body.innerText || '').slice(0, 200000);
-    const re = /(order total|grand total|total payable|amount payable|total amount|amount to pay|you pay|to pay|total|कुल)[^\\n\\d₹]{0,20}(₹|rs\\.?|inr)\\s*([\\d,]+(?:\\.\\d{1,2})?)/gi;
+    const re = /(order total|grand total|total payable|amount payable|total amount|amount to pay|you pay|to pay|total|कुल)[^\n\d₹]{0,20}(₹|rs\.?|inr)\s*([\d,]+(?:\.\d{1,2})?)/gi;
     let m, best = '', rank = 99;
     while ((m = re.exec(t))) { const r = /order total|grand total|payable|amount to pay|you pay/i.test(m[1]) ? 0 : 1; if (r <= rank) { rank = r; best = '₹' + m[3]; } }
     return best;
-  })()`, true)).slice(0, 30);
-}
-
-async function settle(wc, ms = 3500) {
-  const start = Date.now();
-  await new Promise(r => setTimeout(r, 350));
-  while (wc.isLoading() && Date.now() - start < ms) await new Promise(r => setTimeout(r, 150));
-  await new Promise(r => setTimeout(r, 400));
-}
-
-async function mouseClick(ctx, wc, x, y, label) {
-  await dom.overlay(wc, 'move', x, y, label);
-  await new Promise(r => setTimeout(r, 420));
-  await dom.overlay(wc, 'click', x, y, label);
-  wc.sendInputEvent({ type: 'mouseMove', x, y });
-  wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
-  wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
-  await settle(wc);
+  })).slice(0, 30);
 }
 
 async function onPaymentPage(w) {
@@ -79,7 +71,8 @@ async function onPaymentPage(w) {
 
 async function guardFinal(ctx, label, w) {
   const finalLabel = FINAL_ACTION.test(label || '');
-  if (!finalLabel && !(CONTINUE_ACTION.test(label || '') && await onPaymentPage(w))) return null;
+  const step = STEP_ACTION.test((label || '').trim()) && !NOT_A_STEP.test(label || '');
+  if (!finalLabel && (step || !(CONTINUE_ACTION.test(label || '') && await onPaymentPage(w)))) return null;
   if (ctx.approved) { ctx.approved = false; return null; } // one approval == one final click
   return `BLOCKED: "${(label || 'this button').slice(0, 60)}" ${finalLabel ? 'looks like placing an order or paying' : 'is on a checkout/payment page and may place the order'}. Call request_approval first (with the exact amount shown on the page, merchant, item), then retry this click only if approved.`;
 }
@@ -89,6 +82,47 @@ async function guardEnter(ctx, w) {
   if (!(await onPaymentPage(w))) return null;
   if (ctx.approved) { ctx.approved = false; return null; }
   return 'BLOCKED: pressing Enter on this checkout/payment page may place the order or pay. Call request_approval first (with the exact amount shown on the page, merchant, item), then retry only if approved.';
+}
+
+
+// Actions that delete, send or otherwise can't be undone. Clicking them needs the user's confirmation.
+const DESTRUCTIVE = /\b(delete|remove (my |this )?account|send( (now|message|email|invite|money))?$|unsubscribe|deactivate|transfer( funds| money)?|close (my |this )?account|cancel (my |this )?(order|subscription|membership|booking)|erase|wipe|empty (the )?(trash|bin)|permanently|factory reset|revoke|terminate|withdraw)\b|हटाएं|मिटाएं|भेजें/i;
+
+/** Confirmation gate for destructive clicks (independent of payments). @param {any} ctx @param {string} label @param {any} w */
+async function guardDestructive(ctx, label, w) {
+  const l = String(label || '').trim();
+  if (!l || l.length > 60 || !DESTRUCTIVE.test(l)) return null;
+  if (ctx.confirmedLabel && ctx.confirmedLabel === l) { ctx.confirmedLabel = ''; return null; }
+  if (!ctx.confirmAction) return `BLOCKED: "${l}" looks irreversible and there is no way to ask the user. Do not click it; tell the user.`;
+  ctx.step('lock', `Asking you before "${l.slice(0, 40)}"`);
+  const ok = await ctx.confirmAction({ action: l, url: w.getURL(), kind: 'destructive' });
+  if (ok) return null;
+  return `BLOCKED: the user did NOT allow "${l}". Do not try it another way. Tell the user it was not done.`;
+}
+
+/** Notes about the page's state that change what the agent should do. @param {any} w */
+async function stateNotes(w) {
+  const st = await dom.pageState(w).catch(() => ({}));
+  return [st.captcha && 'NOTE: a CAPTCHA/human check is shown — use ask_user to have the user solve it in the tab (do not try to solve it).', st.otp && 'NOTE: page asks for an OTP/verification code — use ask_user to have the user enter it in the tab themselves and reply "done" (never ask for the code in chat).', st.hasPassword && 'NOTE: login form present. Use credentials only if the user gave them in the task; otherwise ask_user to log in.', st.payment && 'NOTE: this looks like a checkout/payment step. request_approval before placing order or paying.',
+    st.product && st.stock === 'out' && (st.variantOos ? `NOTE: OUT OF STOCK for the selected variant (${st.variantOos}). Try one other variant on this page that fits the request, else move to the next candidate.` : 'NOTE: OUT OF STOCK. Move to the next candidate; don\'t reopen this page.'),
+    st.product && st.stock === 'in' && 'NOTE: in stock (Add to Cart / Buy available).',
+    st.product && !st.stock && 'NOTE: stock not confirmed yet: find the buy box (Add to Cart / Buy Now vs Currently unavailable) on this page before deciding; don\'t assume out of stock.'].filter(Boolean).join('\n');
+}
+
+// A page saying its content failed to load for now ("error 503", "try again", "temporarily unavailable").
+const TRANSIENT_PAGE = /\b(error|status)\s*:?\s*(5\d\d|429)\b|\b(5\d\d|429)\s+(error|service unavailable|bad gateway|too many requests)|temporarily unavailable|try again (later|in a (few|moment))|please try again|could not load|couldn't load|failed to load|something went wrong/i;
+
+/** Full page read: elements + visible text, trimmed to a budget. @param {any} w @param {number} maxText @param {number} maxEls */
+async function readPage(w, maxText, maxEls) {
+  const s = await dom.snapshot(w, maxText, maxEls);
+  const notes = [await stateNotes(w), s.modal && `NOTE: a dialog is open: "${s.modal}". Deal with it first.`, s.consent && 'NOTE: a cookie banner is visible.', TRANSIENT_PAGE.test(s.text || '') && 'NOTE: the page shows a temporary loading error. Retry (Retry/Try again button or reload), using wait for_text for the content, up to 3 times before reporting it as unavailable.', s.total > s.count && `(${s.total - s.count} more elements not listed — scroll to see them)`].filter(Boolean).join('\n');
+  const dlg = driverFor(w).dialogs.slice(-1)[0];
+  const dnote = dlg && Date.now() - dlg.at < 30000 ? `\nNOTE: the page showed a ${dlg.type}: "${dlg.message.slice(0, 160)}" (${dlg.accepted ? 'accepted' : 'dismissed'}).` : '';
+  return `URL: ${s.url}\nTitle: ${s.title}\nScroll: ${s.scroll.y}/${s.scroll.max}\n${notes}${dnote}\nElements:\n${s.elements || '(none)'}\n\nVisible text:\n${s.text}`;
+}
+/** Compact view after a page-changing action, so the agent needn't call read_page every time. @param {any} w @param {any} _ctx */
+async function pageNow(w, _ctx) {
+  try { return '--- Page now ---\n' + await readPage(w, 1200, 80); } catch (e) { return `(could not read the page yet: ${/** @type {Error} */ (e).message})`; }
 }
 
 /** The agent may only send files Cairn created or downloaded, never arbitrary files from the computer. */
@@ -132,66 +166,111 @@ async function execute(name, args, ctx) {
       return items.length ? 'Shown.' : 'No such indices.';
     }
     case 'open_url': {
-      let url = String(args.url).trim();
+      let url = String(args.url || '').trim();
+      if (!url) return 'ERROR: url is empty.';
+      if (/^(javascript|data|file|chrome|devtools):/i.test(url)) return 'ERROR: only http(s) pages can be opened.';
       if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
       ctx.step('nav', `Opening ${navLabel(url)}`);
-      const tab = args.new_tab ? ctx.newAgentTab(url) : ctx.agentTab();
-      if (!args.new_tab) await tab.webContents.loadURL(url).catch(() => {});
-      await settle(tab.webContents, 8000);
-      await dom.overlay(tab.webContents, 'move', 40, 40, 'Cairn');
-      return `Opened ${tab.webContents.getURL()} — "${tab.webContents.getTitle()}" [This page is source [${ctx.cite(tab.webContents.getTitle(), tab.webContents.getURL())}]]. Call read_page to see it.`;
+      const tab = args.new_tab ? ctx.newAgentTab('about:blank') : ctx.agentTab();
+      const w = tab.webContents;
+      const r = await actions.navigate(w, url, { signal: ctx.signal });
+      if (!r.ok) return `ERROR: could not open ${url}: ${r.error}. ${r.status >= 400 ? 'Check the URL or try another page.' : 'Do not retry the same URL more than once; try web_search or another site.'}`;
+      dom.overlay(w, 'move', 40, 40, 'Cairn');
+      const n = ctx.cite(w.getTitle(), w.getURL());
+      return `Opened ${w.getURL()} — "${w.getTitle()}" [This page is source [${n}]]${r.consent ? ` (dismissed cookie banner: "${r.consent}")` : ''}${r.ready && !r.ready.ready ? ` (note: ${r.ready.why})` : ''}.\n` + await pageNow(w, ctx);
     }
     case 'read_page': {
       const w = wc();
       ctx.step('read', `Reading ${safeHost(w.getURL())}`);
-      const s = await dom.snapshot(w);
-      const st = await dom.pageState(w).catch(() => ({}));
-      const notes = [st.captcha && 'NOTE: a CAPTCHA/human check is shown — use ask_user to have the user solve it.', st.otp && 'NOTE: page asks for an OTP — use ask_user to have the user enter it in the tab themselves and reply "done" (never ask for the code in chat).', st.hasPassword && 'NOTE: login form present. Saved passwords may autofill; otherwise ask_user to log in.', st.payment && 'NOTE: this looks like a checkout/payment step. request_approval before placing order or paying.',
-        st.product && st.stock === 'out' && (st.variantOos ? `NOTE: OUT OF STOCK for the selected variant (${st.variantOos}). Try one other variant on this page that fits the request, else move to the next candidate.` : 'NOTE: OUT OF STOCK. Move to the next candidate; don\'t reopen this page.'),
-        st.product && st.stock === 'in' && 'NOTE: in stock (Add to Cart / Buy available).',
-        st.product && !st.stock && 'NOTE: stock not confirmed yet: find the buy box (Add to Cart / Buy Now vs Currently unavailable) on this page before deciding; don\'t assume out of stock.'].filter(Boolean).join('\n');
-      return `URL: ${s.url}\nTitle: ${s.title}\nScroll: ${s.scroll.y}/${s.scroll.max}\n${notes}\nElements:\n${s.elements}\n\nVisible text:\n${s.text}`;
+      await actions.settle(w, { timeout: 5000, signal: ctx.signal });
+      return readPage(w, 3500, 220);
     }
-    case 'click': {
-      const w = wc();
-      const loc = await dom.locate(w, args.id);
-      if (!loc) return `Element ${args.id} not found — call read_page again.`;
-      const blocked = await guardFinal(ctx, loc.text, w);
-      if (blocked) return blocked;
-      ctx.step('click', `Clicking "${loc.text.slice(0, 50) || loc.tag}"`);
-      await mouseClick(ctx, w, loc.x, loc.y, loc.text.slice(0, 30));
-      return `Clicked [${args.id}] "${loc.text.slice(0, 80)}". Now at ${w.getURL()}`;
-    }
+    case 'click':
     case 'click_text': {
       const w = wc();
-      const loc = await dom.findByText(w, args.text);
-      if (!loc) return `No visible element with text "${args.text}". Use read_page.`;
-      const blocked = await guardFinal(ctx, loc.text, w);
+      const t = name === 'click' ? await dom.target(w, args.id) : await dom.targetByText(w, args.text);
+      if (t.error) return `ERROR: ${t.error}`;
+      const label = t.prep.text || t.text || t.it?.label || t.prep.tag;
+      const blocked = await guardFinal(ctx, label, w) || await guardDestructive(ctx, label, w);
       if (blocked) return blocked;
-      ctx.step('click', `Clicking "${loc.text.slice(0, 50)}"`);
-      await mouseClick(ctx, w, loc.x, loc.y, loc.text.slice(0, 30));
-      return `Clicked "${loc.text.slice(0, 80)}". Now at ${w.getURL()}`;
+      ctx.step('click', `Clicking "${String(label).slice(0, 50)}"`);
+      const r = await actions.click(w, t, { signal: ctx.signal });
+      if (!r.ok) return `ERROR: ${r.error}${r.notes.length ? ` (${r.notes.join('; ')})` : ''}`;
+      const what = name === 'click' ? `[${args.id}] "${String(label).slice(0, 80)}"` : `"${String(label).slice(0, 80)}"${t.exact ? '' : ' (closest match)'}`;
+      const head = r.change ? `Clicked ${what} → ${r.change}.` : `Clicked ${what}, but NOTHING CHANGED on the page.`;
+      let w2 = wc();
+      if (w2 !== w) { await actions.settle(w2, { timeout: 10000, signal: ctx.signal }); r.change = `opened a new tab (${w2.getURL()}) — you are now working in it; list_tabs/switch_tab to go back`; }
+      else w2 = w;
+      const head2 = r.change ? `Clicked ${what} → ${r.change}.` : head;
+      return `${head2}${r.notes.length ? ` Notes: ${r.notes.join('; ')}.` : ''}\n` + (r.change ? await pageNow(w2, ctx) : 'Try a different element, scroll to reveal it, or read_page to check the page.');
     }
     case 'type': {
       const w = wc();
-      const loc = await dom.locate(w, args.id);
-      if (!loc) return `Element ${args.id} not found.`;
+      const t = await dom.target(w, args.id);
+      if (t.error) return `ERROR: ${t.error}`;
       if (args.submit) { const blocked = await guardEnter(ctx, w); if (blocked) return blocked; }
-      ctx.step('type', `Typing "${loc.type === 'password' ? '••••' : String(args.text).slice(0, 40)}"`);
-      await mouseClick(ctx, w, loc.x, loc.y, 'typing');
-      await dom.focus(w, args.id, true);
-      w.insertText(String(args.text));
-      if (args.submit) { await pressKey(w, 'Enter'); await settle(w, 8000); }
-      return `Typed into [${args.id}]${args.submit ? ' and pressed Enter' : ''}.`;
+      const secret = t.prep.sensitive || ctx.redactor?.isSecret?.(String(args.text));
+      ctx.step('type', `Typing "${secret ? '••••' : String(args.text).slice(0, 40)}"`);
+      const r = await actions.type(w, t, String(args.text ?? ''));
+      if (!r.ok) return `ERROR: ${r.error}`;
+      let out = `Typed into [${args.id}]${secret ? ' (hidden value)' : ''}${r.strategy !== 'keyboard' ? ` using ${r.strategy}` : ''}${r.notes.length ? ` — ${r.notes.join('; ')}` : ''}.`;
+      if (args.submit) {
+        const s2 = await actions.submit(w, t, { signal: ctx.signal });
+        out += s2.change ? ` Submitted → ${s2.change}.\n${await pageNow(w, ctx)}` : ' Pressed Enter but nothing changed — find and click the submit button.';
+      }
+      return out;
     }
-    case 'select_option': return dom.select(wc(), args.id, args.option);
-    case 'scroll': { ctx.step('scroll', `Scrolling ${args.direction}`); const y = await dom.scroll(wc(), args.direction); await new Promise(r => setTimeout(r, 500)); return `Scrolled to y=${y}`; }
+    case 'select_option': {
+      const w = wc();
+      const t = await dom.target(w, args.id);
+      if (t.error) return `ERROR: ${t.error}`;
+      const r = await dom.select(w, t.frame, t.id, String(args.option ?? ''));
+      if (r.error) return `ERROR: ${r.error === 'option not found' ? `no option "${args.option}". Options: ${(r.options || []).join(' | ')}` : r.error === 'not a select' ? `[${args.id}] is not a <select>; click it to open the list, then click the option` : 'the element is gone — call read_page'}`;
+      if (!r.ok) return `ERROR: the page rejected the option "${r.selected}".`;
+      await actions.settle(w, { timeout: 4000, signal: ctx.signal });
+      return `Selected "${r.selected}" in [${args.id}].`;
+    }
+    case 'scroll': {
+      ctx.step('scroll', `Scrolling ${args.direction}`);
+      const r = await actions.scroll(wc(), args.direction);
+      if (!r.moved && !r.grew) return `Scroll ${args.direction} did nothing: already at the ${/up|top/.test(args.direction) ? 'top' : 'end'} (y=${r.y}/${r.max}). Don't scroll this way again.`;
+      return `Scrolled ${args.direction}${r.container ? ` inside ${r.container}` : ''} to y=${r.y}/${r.max}${r.grew > 20 ? ' — more content loaded' : ''}. Call read_page to see it.`;
+    }
     case 'press_key': {
-      if (/^(enter|return|numpadenter)$/i.test(String(args.key || '').trim())) { const blocked = await guardEnter(ctx, wc()); if (blocked) return blocked; }
-      await pressKey(wc(), args.key); await settle(wc()); return `Pressed ${args.key}`;
+      const k = String(args.key || '').trim();
+      if (!actions.KEYS[k]) return `ERROR: unsupported key "${k}". Use one of: ${Object.keys(actions.KEYS).join(', ')}.`;
+      if (k === 'Enter') { const blocked = await guardEnter(ctx, wc()); if (blocked) return blocked; }
+      const w = wc(); const before = await dom.signature(w);
+      actions.key(w, k);
+      const eff = await actions.effect(w, before, { signal: ctx.signal });
+      return `Pressed ${k}${eff.change ? ` → ${eff.change}.\n${await pageNow(w, ctx)}` : ' (no visible change).'}`;
     }
-    case 'go_back': { if (wc().navigationHistory.canGoBack()) wc().navigationHistory.goBack(); await settle(wc()); return `Back at ${wc().getURL()}`; }
-    case 'wait': { await new Promise(r => setTimeout(r, Math.min(8, Math.max(1, args.seconds || 2)) * 1000)); return 'Waited.'; }
+    case 'go_back': {
+      const r = await actions.back(wc(), { signal: ctx.signal });
+      return r.ok ? `Back at ${r.url}.\n${await pageNow(wc(), ctx)}` : `ERROR: ${r.error}.`;
+    }
+    case 'wait': {
+      const w = wc();
+      const secs = Math.min(15, Math.max(1, Number(args.seconds) || 3));
+      if (args.for_text) {
+        ctx.step('wait', `Waiting for "${String(args.for_text).slice(0, 40)}"`);
+        const r = await dom.waitText(w, String(args.for_text), secs * 1000);
+        return r.found ? `"${args.for_text}" is now on the page (after ${(r.ms / 1000).toFixed(1)}s).\n${await pageNow(w, ctx)}` : `"${args.for_text}" did not appear within ${secs}s.`;
+      }
+      const r = await actions.settle(w, { timeout: secs * 1000, signal: ctx.signal });
+      return r.ready ? `Page is ready (settled in ${(r.ms / 1000).toFixed(1)}s).` : `Waited ${secs}s; page still busy: ${r.why}.`;
+    }
+    case 'list_tabs': {
+      const tabs = ctx.listTabs ? ctx.listTabs() : [];
+      return tabs.length ? 'Agent tabs:\n' + tabs.map((/** @type {any} */ t) => `${t.id}${t.active ? ' (current)' : ''}: ${t.title} — ${t.url}`).join('\n') : 'Only the current tab is open.';
+    }
+    case 'switch_tab': {
+      if (!ctx.switchTab) return 'ERROR: switching tabs is not available here.';
+      const ok = ctx.switchTab(Number(args.id));
+      if (!ok) return `ERROR: no agent tab ${args.id}. Use list_tabs.`;
+      await actions.settle(wc(), { timeout: 5000, signal: ctx.signal });
+      return `Switched to tab ${args.id}: ${wc().getURL()}\n${await pageNow(wc(), ctx)}`;
+    }
     case 'read_article': {
       ctx.step('read', args.url ? `Reading article in background: ${safeHost(args.url)}` : 'Reading this article');
       const a = args.url ? await pageTools.readUrl(args.url, ctx.signal) : await pageTools.getArticle(wc());
@@ -272,21 +351,14 @@ async function execute(name, args, ctx) {
       const answer = await ctx.ask(args.question);
       return `User replied: ${answer}`;
     }
-    default: return `Unknown tool ${name}`;
+    default: return `ERROR: unknown tool ${name}`;
   }
 }
 
-async function pressKey(wc, key) {
-  const map = { Enter: 'Return', Escape: 'Escape', Tab: 'Tab', ArrowDown: 'Down', ArrowUp: 'Up', Backspace: 'Backspace' };
-  const k = map[key] || key;
-  wc.sendInputEvent({ type: 'keyDown', keyCode: k });
-  if (key === 'Enter') wc.sendInputEvent({ type: 'char', keyCode: '\r' });
-  wc.sendInputEvent({ type: 'keyUp', keyCode: k });
-}
 const safeHost = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
 
 module.exports = {
-  _test: { FINAL_ACTION, CONTINUE_ACTION, PAY_URL }, DEFS, execute, webSearch };
+  _test: { TRANSIENT_PAGE, FINAL_ACTION, CONTINUE_ACTION, STEP_ACTION, NOT_A_STEP, PAY_URL, DESTRUCTIVE }, DEFS, execute, webSearch };
 
 /** "flipkart.com · ambrane 20000 mah power bank" / "amazon.in · search: power bank" instead of a bare host. */
 function navLabel(url) {

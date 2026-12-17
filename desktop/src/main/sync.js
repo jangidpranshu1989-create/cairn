@@ -159,7 +159,7 @@ function apply(kind, j) {
       v().flush(); return j.origin + '\n' + j.username;
     }
     case 'passkeys': {   // used by ./passkeys.js to sign in on this computer
-      const list = v().data.passkeys ||= []; const { updated, ...pk } = j; const i = list.findIndex(p => p.credId === pk.credId);
+      const list = v().data.passkeys ||= []; const { updated: _updated, ...pk } = j; const i = list.findIndex(p => p.credId === pk.credId);
       if (i >= 0) list[i] = pk; else list.push(pk); v().flush(); return pk.credId;
     }
     case 'cards': case 'addresses': return require('./autofill').applyRemote(kind, j);

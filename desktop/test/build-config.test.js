@@ -1,3 +1,4 @@
+// @ts-check
 // Release config: the installer names the README and website link to must match what electron-builder produces.
 const test = require('node:test');
 const assert = require('node:assert/strict');

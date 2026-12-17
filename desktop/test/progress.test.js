@@ -1,3 +1,4 @@
+// @ts-check
 // Agent loop guard: the journal, repeat detection and escalation that make every task end with an answer.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -38,4 +39,17 @@ test('escalates nudge → firm → wrap when nothing new happens', () => {
 test('time budget forces a wrap-up', () => {
   const p = new Progress();
   assert.equal(p.verdict(120, 100, 50), 'wrap');
+});
+
+test('scrolling an infinite feed that keeps loading counts as progress; scrolling a page that stopped growing does not', () => {
+  const grow = new Progress(); const u = 'http://x.test/feed';
+  grow.record('open_url', { url: u }, u, 'Feed', 'Opened … Scroll: 0/442');
+  let h = 442;
+  for (let i = 0; i < 12; i++) { h += 1200; grow.record(i % 2 ? 'read_page' : 'scroll', { direction: 'down' }, u, 'Feed', i % 2 ? `URL: ${u}\nScroll: ${h - 400}/${h}` : `Scrolled down to y=${h - 400}/${h}. Call read_page to see it.`, 's' + i); }
+  assert.equal(grow.verdict(0, 1e9, 40), 'ok');
+
+  const flat = new Progress();
+  flat.record('open_url', { url: u }, u, 'Feed', 'Opened … Scroll: 0/442');
+  for (let i = 0; i < 12; i++) flat.record(i % 2 ? 'read_page' : 'scroll', { direction: i % 4 < 2 ? 'down' : 'up' }, u, 'Feed', i % 2 ? `Scroll: 442/1642` : `Scrolled down to y=442/1642.`, 's' + (i % 3));
+  assert.notEqual(flat.verdict(0, 1e9, 40), 'ok');
 });

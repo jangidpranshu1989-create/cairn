@@ -24,6 +24,7 @@ function langInstruction(sample) {
 async function getArticle(wc) { return dom.article(wc); }
 async function readUrl(url, signal) { return withPage(url, (wc) => dom.article(wc), { settleMs: 1200, scrolls: 0, signal }); }
 
+/** @param {any} wc @param {{ userText?: string, style?: string }} [o] */
 async function summarize(wc, { userText, style = 'brief' } = {}) {
   const a = await getArticle(wc);
   if (!a.text || a.text.length < 80) throw new Error('This page has too little readable text to summarize.');
@@ -110,9 +111,16 @@ async function visibleScreenshot(wc) {
 }
 
 async function downloadUrl(session, url, filename) {
-  const r = await session.fetch(url);
-  if (!r.ok) throw new Error(`Download failed (${r.status})`);
-  const buf = Buffer.from(await r.arrayBuffer());
+  if (!/^https?:/i.test(String(url))) throw new Error('only http(s) URLs can be downloaded');
+  const signal = AbortSignal.timeout(90_000);
+  let r;
+  try { r = await session.fetch(url, { signal }); } catch (e) { throw new Error(signal.aborted ? 'Download timed out after 90s' : `Download failed: ${e.message}`); }
+  if (!r.ok) throw new Error(`Download failed (HTTP ${r.status})`);
+  const len = Number(r.headers.get('content-length') || 0);
+  if (len > 200 * 1024 * 1024) throw new Error('Download is larger than 200 MB; open the link in a tab instead');
+  let buf;
+  try { buf = Buffer.from(await r.arrayBuffer()); } catch (e) { throw new Error(signal.aborted ? 'Download timed out after 90s' : `Download failed: ${e.message}`); }
+  if (!filename) { const cd = r.headers.get('content-disposition') || ''; const m = cd.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i); if (m) filename = decodeURIComponent(m[1]); }
   let name = filename || decodeURIComponent(new URL(url).pathname.split('/').pop() || 'download');
   const file = path.join(outDir(), name.replace(/[\\/:*?"<>|]/g, '_'));
   fs.writeFileSync(file, buf);

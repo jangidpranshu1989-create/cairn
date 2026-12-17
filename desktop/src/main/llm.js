@@ -1,3 +1,4 @@
+// @ts-check
 // LLM access for the desktop app. Zero setup and no keys on the device:
 //  1. Cairn server AI: your account quota when signed in, otherwise an anonymous per-install token. The server
 //     holds the provider keys (Groq → NVIDIA NIM → keyless fallback).
@@ -10,8 +11,20 @@ const cloud = require('./cloud');
 const FREE = [
   { name: 'Kilo', url: 'https://ai-gateway.kilo.ai/api/v1/chat/completions', models: { smart: ['nvidia/nemotron-3.5-lightning:free', 'nvidia/nemotron-3.5-super-vl:free'], fast: ['nvidia/nemotron-3.5-lightning:free'], vision: ['nvidia/nemotron-3.5-super-vl:free'] } },
   { name: 'OVHcloud', url: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions', json: true, models: { smart: ['gpt-oss-120b', 'Qwen3.8-27B'], fast: ['gpt-oss-20b', 'Qwen3.8-27B'], vision: ['qwen3-vl-30b-a3b'] } },
-  { name: 'Pollinations', url: 'https://text.pollinations.ai/openai', models: { smart: ['openai'], fast: ['openai'] } },
+  { name: 'Pollinations', url: 'https://text.pollinations.ai/openai', noTools: true, models: { smart: ['openai'], fast: ['openai'] } },
 ];
+const { delay } = require('./agent/util');
+// Custom OpenAI-compatible endpoint (e.g. a local model or a benchmark gateway):
+// CAIRN_AI_URL=https://…/v1/chat/completions CAIRN_AI_MODEL=model[,fallback] [CAIRN_AI_KEY=…]. CAIRN_AI=free skips
+// Cairn Cloud and uses the keyless providers directly (the benchmark does this so it doesn't use the cloud quota).
+function providers() {
+  if (process.env.CAIRN_AI_URL) {
+    const models = String(process.env.CAIRN_AI_MODEL || 'default').split(',').map(m => m.trim()).filter(Boolean);
+    return [{ name: 'Custom', url: process.env.CAIRN_AI_URL, key: process.env.CAIRN_AI_KEY || '', models: { smart: models, fast: models, vision: models } }];
+  }
+  return FREE;
+}
+const cloudDisabled = () => process.env.CAIRN_AI === 'free' || !!process.env.CAIRN_AI_URL;
 const base = () => store.get().settings.data.serverUrl.replace(/\/$/, '');
 const timeout = (signal, ms) => (signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms));
 
@@ -25,6 +38,7 @@ async function anonToken(force) {
 }
 
 /** POST to the server AI with account or anonymous credentials. Returns the raw Response. */
+/** @param {string} path @param {{ json?: any, form?: any, accept?: string, signal?: AbortSignal }} [o] */
 async function serverFetch(path, { json, form, accept, signal } = {}) {
   const send = async (auth) => fetch(base() + '/api' + path, {
     method: 'POST', signal: timeout(signal, 120_000),
@@ -42,8 +56,19 @@ async function serverFetch(path, { json, form, accept, signal } = {}) {
 }
 async function okJson(r) {
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(j.error || `AI error ${r.status}`), { status: r.status });
+  if (!r.ok) {
+    const msg = typeof j.error === 'string' ? j.error : j.error?.message || j.message || '';
+    throw Object.assign(new Error(msg ? `AI error ${r.status}: ${msg.slice(0, 160)}` : `AI error ${r.status}`), { status: r.status, retryAfter: retryAfterMs(r, msg) });
+  }
   return j;
+}
+
+/** How long the provider asked us to wait (Retry-After header, or "retry after 10s" in the message), in ms; 0 if unknown. */
+function retryAfterMs(r, msg) {
+  const h = Number(r.headers?.get?.('retry-after'));
+  if (Number.isFinite(h) && h > 0) return h * 1000;
+  const m = String(msg || '').match(/retry (?:after|in) (\d+)\s*s/i);
+  return m ? Number(m[1]) * 1000 : 0;
 }
 
 function status() { return { ready: true, mode: cloud.isSignedIn() ? 'account' : 'builtin', providers: ['cairn'] }; }
@@ -51,19 +76,25 @@ function status() { return { ready: true, mode: cloud.isSignedIn() ? 'account' :
 async function freeChat(opts) {
   const tier = opts.tier || 'smart';
   let last;
-  for (const p of FREE) {
+  for (const p of /** @type {any[]} */ (providers())) {
+    if (opts.tools?.length && p.noTools) continue; // Pollinations rejects tool definitions (HTTP 400)
     for (const model of p.models[tier] || []) {
       const body = { model, messages: opts.messages, temperature: opts.temperature ?? 0.2, max_tokens: opts.maxTokens ?? 4096 };
       if (opts.tools?.length) { body.tools = opts.tools; body.tool_choice = opts.toolChoice || 'auto'; }
       if (opts.json && p.json) body.response_format = { type: 'json_object' };
       try {
-        const j = await okJson(await fetch(p.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: timeout(opts.signal, 90_000) }));
+        const j = await okJson(await fetch(p.url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(p.key ? { Authorization: 'Bearer ' + p.key } : {}) }, body: JSON.stringify(body), signal: timeout(opts.signal, 90_000) }));
         const m = j.choices?.[0]?.message;
         if (!m || (!m.content && !m.tool_calls?.length)) throw Object.assign(new Error('empty reply'), { status: 502 });
         if (Array.isArray(m.tool_calls) && !m.tool_calls.length) delete m.tool_calls;
         delete m.reasoning; delete m.reasoning_content;
         return { message: m, provider: `${p.name} · ${model}`, usage: j.usage };
-      } catch (e) { if (opts.signal?.aborted) throw e; last = e; if (e.cause?.code === 'ENOTFOUND') break; }
+      } catch (e) {
+        if (opts.signal?.aborted) throw e;
+        // Keep the most useful error: a rate limit with a known wait beats a generic failure.
+        if (!last || (e.retryAfter && (!last.retryAfter || e.retryAfter < last.retryAfter))) last = e;
+        if (e.cause?.code === 'ENOTFOUND') break;
+      }
     }
   }
   throw last || new Error('NO_AI');
@@ -75,6 +106,7 @@ async function freeChat(opts) {
  */
 async function chat(opts) {
   const { signal, ...rest } = opts;
+  if (cloudDisabled()) return freeChat(opts);
   let cloudErr;
   // Cairn Cloud, retried once after a short pause when it is busy (503), cold, redeploying (404/502) or timed out.
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -85,21 +117,21 @@ async function chat(opts) {
       if (signal?.aborted) throw e;
       cloudErr = e;
       const transient = !e.status || e.status === 404 || e.status === 408 || e.status >= 500;
-      if (attempt === 0 && transient) { await new Promise(r => setTimeout(r, 1500)); continue; }
+      if (attempt === 0 && transient) { await delay(1500, signal); continue; }
       break;
     }
   }
   if (cloudErr.status === 429 && /daily/i.test(cloudErr.message)) throw cloudErr;
   let freeErr;
-  try { return await freeChat(opts); }
+  // Say why Cairn Cloud was skipped (callers log it) instead of silently answering from a weaker free model.
+  try { return { ...(await freeChat(opts)), cloudError: `${cloudErr.message} (${base()})` }; }
   catch (e) { if (signal?.aborted) throw e; freeErr = e; }
   // Both failed. Cairn Cloud on Render's free tier answers 404 from its edge (x-render-routing: no-server) for the
   // 30-60 s it takes to wake up, so wait for it patiently (~40 s) instead of failing after 2 s.
   const transientCloud = (e) => !e.status || [404, 408, 425, 502, 503, 504].includes(e.status) || (e.status === 429 && !/daily|limit/i.test(e.message));
   if (transientCloud(cloudErr) && Date.now() - downAt > 30_000) {
     for (const wait of [2000, 3000, 5000, 7000, 10000, 12000]) {
-      await new Promise(r => setTimeout(r, wait));
-      if (signal?.aborted) throw new Error('aborted');
+      await delay(wait, signal);
       try {
         const j = await okJson(await serverFetch('/ai/chat', { json: { ...rest, stream: false }, signal }));
         downAt = 0;
@@ -108,7 +140,7 @@ async function chat(opts) {
     }
   }
   downAt = Date.now();
-  void freeErr;
+  if (!cloudErr.status && freeErr) cloudErr.message += ` (free fallback: ${freeErr.message})`;
   throw cloudErr.status && cloudErr.status !== 503 && cloudErr.status !== 404 ? cloudErr : new Error('NO_AI');
 }
 let downAt = 0;
@@ -155,7 +187,7 @@ async function chatStream(opts, onText) {
     const r = await serverFetch('/ai/chat', { json: { ...rest, stream: true }, accept: 'text/event-stream', signal });
     if (r.ok && /event-stream/.test(r.headers.get('content-type') || '')) {
       const calls = []; const dec = new TextDecoder(); let buf = '', provider = r.headers.get('x-cairn-provider') || 'cairn';
-      for await (const chunk of r.body) {
+      for await (const chunk of /** @type {any} */ (r.body)) {
         buf += dec.decode(chunk, { stream: true });
         let i;
         while ((i = buf.indexOf('\n')) >= 0) {
@@ -219,4 +251,4 @@ async function speech(text) {
   return Buffer.from(await r.arrayBuffer());
 }
 
-module.exports = { chat, chatStream, stream, complete, completeJSON, transcribe, speech, status, warm };
+module.exports = { _test: { retryAfterMs }, chat, chatStream, stream, complete, completeJSON, transcribe, speech, status, warm };

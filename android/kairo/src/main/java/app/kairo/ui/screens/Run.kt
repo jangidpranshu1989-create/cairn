@@ -190,7 +190,8 @@ fun HandoffCard(app: AppState, r: Run, ask: Ask, primary: Boolean = true) {
             }
             HandoffReason.PermissionNeeded -> {
                 Text(S.hPermTitle(ask.why.ifBlank { site }), style = K.t.bodyStrong, color = c.ink)
-                if (!app.k.bridge.available()) Text(S.openBrowserFirst(), style = K.t.body, color = c.inkSoft)
+                if (!app.k.bridge.available()) { Text(S.openBrowserFirst(), style = K.t.body, color = c.inkSoft)
+                    KButton(S.installBrowser(), { app.k.bridge.install() }, kind = BtnKind.Secondary, icon = Lucide.globe) }
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.x2)) {
                     KButton(S.okGotIt(), { app.answer(r.id, Answer.Value("granted")) }, Modifier.weight(1f), kind = pk)
                     KButton(S.skip(), { app.answer(r.id, Answer.Value("denied")) }, Modifier.weight(1f), kind = BtnKind.Secondary)

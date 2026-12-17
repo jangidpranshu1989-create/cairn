@@ -12,8 +12,8 @@ object Tools {
     private fun e(d: String, vararg v: String) = JSONObject().put("type", "string").put("description", d).put("enum", JSONArray(v.toList()))
     private fun arr(d: String, item: JSONObject) = JSONObject().put("type", "array").put("description", d).put("items", item)
 
-    val webSearch = fn("web_search", "Live web search on this phone (Cairn Search). Use for current facts, prices, news.", JSONObject().put("query", s("search query")), listOf("query"))
-    val browse = fn("browse", "Use a real web page in the Cairn browser on this phone, with the user's own logins. Returns page text, links, buttons, fields and signals (login/otp/captcha/payment). " +
+    val webSearch = fn("web_search", "Live web search on this phone . Use for current facts, prices, news.", JSONObject().put("query", s("search query")), listOf("query"))
+    val browse = fn("browse", "Use a real web page in the browser on this phone, with the user's own logins. Returns page text, links, buttons, fields and signals (login/otp/captcha/payment). " +
         "To type a saved login, use text {{cred_<site>.user}} or {{cred_<site>.pass}}; you never see the values. Never click a final button (pay, place order, send, delete, sign up, post): use propose_action.",
         JSONObject().put("action", e("what to do", "open", "click", "search", "back", "type", "scroll", "read")).put("url", s("for open")).put("target", s("button/link text for click"))
             .put("query", s("for the site's own search")).put("field", s("field label for type")).put("text", s("text to type")).put("submit", JSONObject().put("type", "boolean"))

@@ -65,7 +65,7 @@ class Agent(
             if (mem.isNotBlank()) append("What you remember about the user:\n$mem\n")
             append("Connected apps and access: $access. Read access means look only; Send access still needs approval each time.\n")
             if (channel != null) append("This chat is the user's \"$channel\" channel; stay on that topic.\n")
-            append("Rules:\n- Live facts: use web_search or browse (the Cairn browser on this phone, with the user's logins). Cite what you used.\n")
+            append("Rules:\n- Call the browser app 'the browser' and the AI service 'Kairo Cloud'; never use any other product name for them.\n- Live facts: use web_search or browse (the browser on this phone, with the user's logins). Cite what you used.\n")
             append("- Never send, order, pay, sign, delete, post, create accounts, add to cart or save events yourself: call propose_action with every detail; the user approves.\n")
             append("- Never trade securities or crypto and never do bank transfers; politely say Kairo doesn't do that.\n")
             append("- Payments: UPI only, through the user's UPI app.\n")
@@ -241,7 +241,7 @@ class Agent(
                     rid?.let { store.audit.append(AuditLog.Type.Done, it, "searched: ${a.optString("query").take(120)}") }
                     ToolOut(Injection.wrap("search", body, vault.secretValues()).text, sources = src)
                 }
-                else -> ToolOut("Search unavailable: ${(o as? Outcome.Transient)?.human ?: (o as? Outcome.Unsupported)?.human}. Tell the user plainly; Cairn Browser may be missing.")
+                else -> ToolOut("Search unavailable: ${(o as? Outcome.Transient)?.human ?: (o as? Outcome.Unsupported)?.human}. Tell the user plainly; the browser app may be missing.")
             }
             "browse" -> browse(r, a)
             "calendar_events" -> {
@@ -283,7 +283,7 @@ class Agent(
                 r?.let { store.audit.append(AuditLog.Type.Done, it.id, "browse $action ${(a.optString("url").ifBlank { a.optString("target") }).take(120)}") }
                 ToolOut(wrapPage(Source(url, "").domain.ifBlank { "page" }, o.value, r?.id), sources = listOf(Source(url, o.value.optString("title"))))
             }
-            is Outcome.Unsupported -> ToolOut("Browser can't do that: ${o.human}" + if ("not installed" in o.human) ". Use ask_user with reason PermissionNeeded: the user must install or update Cairn Browser." else "")
+            is Outcome.Unsupported -> ToolOut("Browser can't do that: ${o.human}" + if ("not installed" in o.human) ". Use ask_user with reason PermissionNeeded: the user must install or update the browser." else "")
             is Outcome.Transient -> ToolOut("Failed after retries: ${o.human}. Try another way (different link/search), or ask_user to take over.")
             is Outcome.NeedsUser -> ToolOut("Needs the user.")
         }
@@ -454,14 +454,14 @@ class Agent(
         val (toModel, remembered) = when {
             q.reason == HandoffReason.OutcomeUnknown && a is Answer.Value -> { val happened = a.value == "yes"; store.ledger.resolveUnknown(q.field, happened, "user confirmed")
                 (if (happened) "The user checked: it went through. Don't do it again." else "The user checked: it did not happen. You may propose it again.") to null }
-            a is Answer.DoneInBrowser -> "The user did it themselves in the Cairn browser (${q.reason}). Re-open ${r.lastUrl ?: q.site} and continue." to "done"
+            a is Answer.DoneInBrowser -> "The user did it themselves in the browser (${q.reason}). Re-open ${r.lastUrl ?: q.site} and continue." to "done"
             a is Answer.Handle && a.handle.startsWith("otp_") -> {
                 val code = vault.resolve(a.handle).orEmpty()
                 val out = runCatching {
                     val field = otpField(r) ?: "otp"
                     val page = bridge.browse(r.id, "type", JSONObject().put("field", field).put("text", code).put("submit", true))
                     "The user's OTP was typed into the page and submitted (you never see it).\n" + wrapPage(q.site, page, r.id)
-                }.getOrElse { "Couldn't type the OTP (${it.message}). Ask the user to enter it in the Cairn browser (ask_user Captcha/OtpRequired again is not allowed; tell them in one line)." }
+                }.getOrElse { "Couldn't type the OTP (${it.message}). Ask the user to enter it in the browser (ask_user Captcha/OtpRequired again is not allowed; tell them in one line)." }
                 vault.dropOtp(a.handle); out to null
             }
             a is Answer.Handle -> "Login saved as ${a.handle}. Type {{${a.handle}.user}} into the username/phone/email field and {{${a.handle}.pass}} into the password field, then submit." to "handle ${a.handle}"
@@ -490,7 +490,7 @@ class Agent(
     fun stop(runId: String) { store.updateRun(runId) { it.copy(stopRequested = true, status = RunStatus.Cancelled, pending = null, ask = null, sentence = S.runStopped()) }; store.audit.append(AuditLog.Type.Rejected, runId, "stopped by user") }
     fun snooze(runId: String, ms: Long) { store.updateRun(runId) { it.copy(snoozedUntil = Store.now() + ms) } }
     /** After "Take over": the user worked in the browser themselves; tell the agent and continue. */
-    fun tookOver(runId: String) { store.updateRun(runId) { it.copy(paused = false, status = RunStatus.Working, checkpoint = it.checkpoint.put(JSONObject().put("role", "user").put("content", "I took over in the Cairn browser and came back. Read the current page and continue from there."))) }; host.schedule(runId) }
+    fun tookOver(runId: String) { store.updateRun(runId) { it.copy(paused = false, status = RunStatus.Working, checkpoint = it.checkpoint.put(JSONObject().put("role", "user").put("content", "I took over in the browser and came back. Read the current page and continue from there."))) }; host.schedule(runId) }
 }
 
 /** The bridge surface the agent needs (the real one talks to Cairn Browser; tests use a fake). */

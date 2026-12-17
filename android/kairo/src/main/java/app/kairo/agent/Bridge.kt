@@ -19,6 +19,8 @@ class Bridge(private val ctx: Context) : BridgeApi {
     companion object {
         const val PKG = "app.cairn.browser"
         const val AUTHORITY = "app.cairn.browser.web"
+        /** The browser's APK on the project's GitHub releases (signed with the same key). */
+        const val DOWNLOAD = "https://github.com/jangidpranshu1989-create/cairn/releases/latest/download/Cairn-Android.apk"
     }
     private val uri = Uri.parse("content://$AUTHORITY")
 
@@ -49,6 +51,7 @@ class Bridge(private val ctx: Context) : BridgeApi {
     suspend fun clearSite(domain: String) = call("clear_site", JSONObject().put("domain", domain))
 
     /** Opens [url] in the Cairn browser (secure login, captcha, take over). Falls back to any browser. */
+    fun install() = open(DOWNLOAD)
     fun open(url: String) {
         val i = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { ctx.startActivity(Intent(i).setPackage(PKG)) }.onFailure { runCatching { ctx.startActivity(i) } }

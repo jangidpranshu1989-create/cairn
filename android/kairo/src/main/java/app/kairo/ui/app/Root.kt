@@ -44,7 +44,9 @@ fun KairoRoot(app: AppState) {
                 }
                 @OptIn(ExperimentalLayoutApi::class) val ime = WindowInsets.isImeVisible
                 if (doc == null && !ime) {
-                    if (app.tab != "chat") AskKairoFab(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = Space.screen, bottom = 92.dp)) { app.tab = "chat" }
+                    // Content fades out behind the floating tab bar instead of being cut by it (no floating button on top).
+                    if (app.tab != "chat") Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().height(88.dp)
+                        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(K.c.bg.copy(alpha = 0f), K.c.bg.copy(alpha = 0.92f)))))
                     PillTabBar(listOf(
                         TabSpec("today", S.tabToday(), Lucide.sun), TabSpec("chat", S.tabChat(), Lucide.messageCircle), TabSpec("tasks", S.tabTasks(), Lucide.listTodo, badge),
                         TabSpec("make", S.tabMake(), Lucide.fileText), TabSpec("you", S.tabYou(), Lucide.user),
@@ -58,12 +60,3 @@ fun KairoRoot(app: AppState) {
     }
 }
 
-@Composable
-private fun AskKairoFab(modifier: Modifier, onClick: () -> Unit) {
-    val c = K.c
-    Row(modifier.height(48.dp).clip(Radii.chip).background(c.accentAI).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = S.askKairo() }
-        .padding(horizontal = Space.x4), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Lucide.sparkles, null, tint = c.surface, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(Space.x2))
-        Text(S.askKairo(), style = K.t.bodyStrong, color = c.surface)
-    }
-}

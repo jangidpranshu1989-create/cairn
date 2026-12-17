@@ -17,6 +17,14 @@ import app.kairo.system.Proactive
 import app.kairo.ui.scene.DayPart
 import app.kairo.ui.scene.LampCorner
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import app.kairo.system.Workers
@@ -60,6 +68,8 @@ fun TodayScreen(app: AppState) {
                 }
             }
         }
+        // Ask bar: the one way to start talking from Today (replaces the floating button that covered cards).
+        item { AskBar({ app.tab = "chat" }, { app.tab = "chat"; app.voice.start(false) }) }
         crash?.let { report -> item {
             KCard(Modifier.fillMaxWidth()) {
                 Text(S.crashTitle(), style = K.t.bodyStrong, color = c.ink); Text(S.crashSub(), style = K.t.body, color = c.inkSoft)
@@ -130,5 +140,21 @@ fun ProactiveCard(app: AppState, card: Card) {
             KChip(S.notUseful(), icon = Lucide.thumbsDown, selected = card.feedback == -1, onClick = { Proactive(app.k).feedback(card, false); app.store.updateCard(card.id) { it.copy(dismissed = true) } })
             KChip(S.snooze(), icon = Lucide.alarmClock, onClick = { app.store.updateCard(card.id) { it.copy(snoozedUntil = System.currentTimeMillis() + 3 * 3_600_000L) } })
         } }
+    }
+}
+
+@Composable
+private fun AskBar(onAsk: () -> Unit, onMic: () -> Unit) {
+    val c = K.c
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Radii.chip).background(c.surface).border(1.dp, c.line, Radii.chip)
+        .clickable(role = Role.Button, onClickLabel = S.askKairo(), onClick = onAsk).padding(start = Space.x4, end = Space.x1, top = Space.x1, bottom = Space.x1),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(Lucide.sparkles, null, tint = c.accentAI, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(Space.x3))
+        Text(S.askKairo(), style = K.t.body, color = c.inkSoft, modifier = Modifier.weight(1f))
+        Box(Modifier.size(48.dp).clip(CircleShape).background(c.accentAI).clickable(role = Role.Button, onClickLabel = S.voice(), onClick = onMic)
+            .semantics { contentDescription = S.voice() }, contentAlignment = Alignment.Center) {
+            Icon(Lucide.mic, null, tint = c.surface, modifier = Modifier.size(22.dp))
+        }
     }
 }

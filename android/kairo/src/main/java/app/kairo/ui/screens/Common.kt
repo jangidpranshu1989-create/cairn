@@ -90,5 +90,5 @@ fun SwitchRow(checked: Boolean, onChange: (Boolean) -> Unit, label: String, sub:
  * (56dp) and the phone's own navigation bar (0dp with gestures, about 48dp with buttons).
  */
 @Composable
-fun belowTabBar(withFab: Boolean = true): androidx.compose.ui.unit.Dp =
+fun belowTabBar(withFab: Boolean = false): androidx.compose.ui.unit.Dp =
     androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + (if (withFab) 140.dp else 84.dp)

@@ -6,11 +6,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
-import android.os.Bundle
 import android.provider.CalendarContract
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.compose.runtime.*
@@ -133,40 +129,40 @@ class AppState(val k: Kairo, private val scope: CoroutineScope, private val laun
     val voice = Voice()
 
     /**
-     * Live voice: you speak, words appear as you say them (partial results), Kairo answers out loud, then listens
-     * again. Speaking or tapping while Kairo talks stops it (barge-in).
+     * Live voice with Kairo's own mic (no Google dialog): you speak, a waveform shows you are heard, Kairo stops by itself
+     * when you pause, the audio is transcribed on Kairo Cloud, and the text is sent. In live mode Kairo answers out loud
+     * and listens again. Tapping while Kairo talks stops it.
      */
     inner class Voice {
         var listening by mutableStateOf(false); var partial by mutableStateOf(""); var speaking by mutableStateOf(false); var live by mutableStateOf(false)
-        private var sr: SpeechRecognizer? = null
+        var transcribing by mutableStateOf(false)
+        private val mic = app.kairo.system.Mic(k.ctx)
+        val level get() = mic.level
         private var tts: TextToSpeech? = null
         private fun locale() = when (L.lang) { Lang.English -> Locale("en", "IN"); else -> Locale("hi", "IN") }
-
-        fun available() = SpeechRecognizer.isRecognitionAvailable(k.ctx)
+        /** Whisper language hint: Hindi and English are fixed; Hinglish is left to auto-detect. */
+        private fun sttLang() = when (L.lang) { Lang.English -> "en"; Lang.Hindi -> "hi"; Lang.Hinglish -> null }
 
         fun start(liveMode: Boolean) = launcher.requestMic {
-            live = liveMode; stopSpeaking()
-            val r = sr ?: SpeechRecognizer.createSpeechRecognizer(k.ctx).also { sr = it }
-            r.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(p: Bundle?) { listening = true; partial = "" }
-                override fun onBeginningOfSpeech() { stopSpeaking() }
-                override fun onRmsChanged(v: Float) {}
-                override fun onBufferReceived(b: ByteArray?) {}
-                override fun onEndOfSpeech() { listening = false }
-                override fun onError(e: Int) { listening = false; if (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) { if (!live) partial = "" } else live = false }
-                override fun onPartialResults(b: Bundle?) { b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { partial = it } }
-                override fun onEvent(t: Int, b: Bundle?) {}
-                override fun onResults(b: Bundle?) {
-                    listening = false
-                    val text = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                    partial = ""
-                    if (text.isNotBlank()) send(text, speakReply = live)
-                }
-            })
-            r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true).putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale().toLanguageTag()))
+            live = liveMode; stopSpeaking(); partial = ""
+            if (!mic.start(scope, onAutoStop = { finish() })) { live = false; toast(S.micBusy()); return@requestMic }
+            listening = true
         }
-        fun stop() { live = false; listening = false; runCatching { sr?.stopListening() }; stopSpeaking() }
+
+        /** Stops recording and sends what was said. */
+        fun finish() {
+            if (!listening) return
+            listening = false
+            val f = mic.stop() ?: run { if (live) live = false; return }
+            transcribing = true
+            scope.launch {
+                val r = runCatching { k.cloud.stt(f, sttLang()) }
+                transcribing = false; runCatching { f.delete() }
+                r.onSuccess { text -> if (text.isNotBlank()) send(text, speakReply = live) else { live = false; toast(S.micNoSpeech()) } }
+                 .onFailure { e -> live = false; toast(if (e is CloudException && e.quota) S.usageOut() else S.micFailed()) }
+            }
+        }
+        fun stop() { live = false; listening = false; mic.stopQuietly(); stopSpeaking() }
 
         fun speak(text: String) {
             val t = tts ?: TextToSpeech(k.ctx) { }.also { tts = it }
@@ -179,7 +175,7 @@ class AppState(val k: Kairo, private val scope: CoroutineScope, private val laun
             t.speak(text.take(3800), TextToSpeech.QUEUE_FLUSH, null, "k" + System.nanoTime())
         }
         fun stopSpeaking() { if (speaking) { runCatching { tts?.stop() }; speaking = false } }
-        fun release() { runCatching { sr?.destroy(); tts?.shutdown() } }
+        fun release() { runCatching { mic.stopQuietly(); tts?.shutdown() } }
     }
 
     // ------------------------------------------------------------- settings helpers

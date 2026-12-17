@@ -7,6 +7,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
@@ -15,7 +16,7 @@ import java.util.concurrent.TimeUnit
 class CloudException(val status: Int, msg: String, val quota: Boolean = false) : Exception(msg)
 
 /**
- * Kairo's AI goes through Cairn Cloud (no keys in the app): an anonymous per-install token from /api/ai/device, then
+ * Kairo's AI goes through Kairo Cloud (no keys in the app): an anonymous per-install token from /api/ai/device, then
  * OpenAI-format chat completions with tool calling on /api/ai/chat. The server picks the provider (Groq and others).
  * With the training opt-out on, every request carries `noTraining: true` and the header `X-No-Training: 1`.
  */
@@ -64,5 +65,29 @@ class Cloud(private val ctx: Context, private val onUsage: (limit: Int?) -> Unit
             return@withContext m
         }
         @Suppress("UNREACHABLE_CODE") JSONObject()
+    }
+
+    /**
+     * Kairo's own mic: the recording (m4a, 16 kHz mono) goes to /api/ai/stt (Whisper large-v3-turbo on the server).
+     * [lang] is an ISO-639-1 hint ("hi", "en") or null to let Whisper detect Hinglish itself.
+     */
+    suspend fun stt(file: java.io.File, lang: String?): String = withContext(Dispatchers.IO) {
+        var attempt = 0
+        while (true) {
+            val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+                .addFormDataPart("audio", "voice.m4a", file.asRequestBody("audio/mp4".toMediaType()))
+                .apply { if (lang != null) addFormDataPart("language", lang) }.build()
+            val req = Request.Builder().url("$base/api/ai/stt").header("Authorization", "Bearer ${token()}").apply { if (noTraining()) header("X-No-Training", "1") }.post(body).build()
+            val res = http.newCall(req).execute()
+            val text = res.use { it.body?.string().orEmpty() }
+            if (res.code == 401 && attempt == 0) { prefs.edit().remove("token").apply(); attempt++; continue }
+            if (!res.isSuccessful) {
+                val j = runCatching { JSONObject(text) }.getOrNull()
+                throw CloudException(res.code, j?.optString("error")?.ifBlank { null } ?: "stt ${res.code}", quota = j?.optString("code") == "quota")
+            }
+            onUsage(null)
+            return@withContext JSONObject(text).optString("text").trim()
+        }
+        @Suppress("UNREACHABLE_CODE") ""
     }
 }

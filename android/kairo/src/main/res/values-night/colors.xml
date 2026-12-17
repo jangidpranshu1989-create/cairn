@@ -5,4 +5,7 @@
     <color name="kairo_ink">#F6EDE1</color>
     <color name="kairo_ink_soft">#BFAF9D</color>
     <color name="kairo_surface">#211A16</color>
+    <color name="kairo_jamun">#B79CE0</color>
+    <color name="kairo_kesar">#FF9A4D</color>
+    <color name="kairo_line">#3A2F27</color>
 </resources>

@@ -303,11 +303,16 @@ class Agent(
             }
             "web_search" -> when (val o = ladder(rid) { bridge.search(a.optString("query")) }) {
                 is Outcome.Ok -> {
-                    val rs = o.value.optJSONArray("results") ?: JSONArray()
-                    val src = (0 until rs.length()).map { rs.getJSONObject(it).let { x -> Source(x.optString("url"), x.optString("title")) } }
-                    val body = (0 until rs.length()).joinToString("\n\n") { i -> rs.getJSONObject(i).let { x -> "[${cite?.invoke(src[i]) ?: (i + 1)}] ${x.optString("title")} — ${x.optString("url")}\n${x.optString("snippet")}\n${x.optString("text").take(1800)}" } }
-                    rid?.let { store.audit.append(AuditLog.Type.Done, it, "searched: ${a.optString("query").take(120)}") }
-                    ToolOut(Injection.wrap("search", body, vault.secretValues()).text, sources = src)
+                    val q = a.optString("query")
+                    val all = o.value.optJSONArray("results") ?: JSONArray()
+                    // Unrelated results are dropped before they count as sources or reach the model.
+                    val rs = (0 until all.length()).map { all.getJSONObject(it) }.filter { x -> Relevance.relevant(q, x.optString("title"), x.optString("snippet"), x.optString("url")) }
+                    val dropped = all.length() - rs.size
+                    val src = rs.map { x -> Source(x.optString("url"), x.optString("title")) }
+                    val body = rs.indices.joinToString("\n\n") { i -> rs[i].let { x -> "[${cite?.invoke(src[i]) ?: (i + 1)}] ${x.optString("title")} — ${x.optString("url")}\n${x.optString("snippet")}\n${x.optString("text").take(1800)}" } }
+                    rid?.let { store.audit.append(AuditLog.Type.Done, it, "searched: ${q.take(120)}") }
+                    val note = if (rs.isEmpty()) "No relevant results for this query" + (if (dropped > 0) " ($dropped unrelated results dropped)" else "") + ". Try different words; if search keeps failing, say so plainly." else ""
+                    ToolOut(note.ifEmpty { Injection.wrap("search", body, vault.secretValues()).text }, sources = src)
                 }
                 else -> ToolOut("Search unavailable: ${(o as? Outcome.Transient)?.human ?: (o as? Outcome.Unsupported)?.human}. Tell the user plainly; the browser app may be missing.")
             }

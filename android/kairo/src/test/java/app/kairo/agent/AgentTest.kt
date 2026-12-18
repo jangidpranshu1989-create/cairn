@@ -216,6 +216,17 @@ class AgentTest {
         assertTrue(JSONArray(t2.third.seen[0]).getJSONObject(0).getString("content").contains("Reply in English"))
     }
 
+    @Test fun unrelatedSearchResultsAreDroppedBeforeTheModelSeesThem() = runBlocking {
+        val (agent, _, t) = setup(call("web_search", JSONObject().put("query", "PM Surya Ghar solar subsidy")), say("Subsidy per kW milti hai [1]."))
+        val (bridge, _, script) = t
+        bridge.results = { _ -> JSONObject().put("results", JSONArray()
+            .put(JSONObject().put("title", "PM Surya Ghar subsidy").put("url", "https://pmsuryaghar.gov.in/").put("snippet", "solar rooftop subsidy per kW"))
+            .put(JSONObject().put("title", "Pizza - Wikipedia").put("url", "https://en.m.wikipedia.org/wiki/Pizza").put("snippet", "Italian dish"))) }
+        val r = agent.chatTurn("c", msgs("PM Surya Ghar solar subsidy kitni hai"), null) {}
+        assertEquals(listOf("https://pmsuryaghar.gov.in/"), r.sources.map { it.url })
+        assertTrue(script.seen.last().contains("pmsuryaghar.gov.in")); assertFalse(script.seen.last().contains("Pizza"))
+    }
+
     @Test fun researchNeedsEightSourcesPlanCitationsAndStreamsEverySteplive() = runBlocking {
         val (agent, _, t) = setup(
             call("update_plan", JSONObject().put("sentence", "Specs, battery, camera aur price check karunga")),

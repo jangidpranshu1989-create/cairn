@@ -20,6 +20,10 @@ interface AgentHost {
     fun calendar(fromDays: Int, days: Int): List<CalEvent>?
     fun calendarAllowed(): Boolean
     fun addGoal(g: Goal)
+    /** Writes [d] as a real file ("pdf", "docx", "md"). Kairo checks it exists and isn't empty before saying it's ready. */
+    fun export(d: Doc, format: String): java.io.File? = null
+    /** Downloads a public https file. Returns the file and its MIME type; throws with a plain reason when it can't. */
+    suspend fun download(url: String, name: String): Pair<java.io.File, String> = throw UnsupportedOperationException("downloads aren't available here")
 }
 
 /** What the UI must do after an approval: nothing (a worker runs it), or start an activity (compose, UPI, calendar). */
@@ -47,19 +51,29 @@ class Agent(
         const val UNDO_MS = 10_000L
         private val FINAL = Regex("(?i)\\b(place order|pay|pay now|buy now|confirm (order|booking|payment)|checkout and pay|submit order|send|post|publish|delete|remove account|sign up|create account|register|transfer|proceed to pay|book now)\\b")
         private const val EXEC = "__exec"
+
+        /** A research answer needs this many distinct sources (different pages) before Kairo lets the model answer. */
+        const val MIN_SOURCES = 8
+        fun protocol(lang: Lang) = "\nResearch mode. Protocol:\n" +
+            "1. First call update_plan with a short plan in ${lang.name} (what you'll check, 3-5 angles).\n" +
+            "2. Run several web_search queries from different angles (official, data, news, reviews, India-specific) and browse the strongest pages until you have at least $MIN_SOURCES distinct sources.\n" +
+            "3. Answer with short headings and bullets. Put [n] after every fact, n = the source number shown in the tool results. Tables: max 4 short columns.\n" +
+            "4. End with the answer itself or a one-line takeaway. No closing question.\n"
     }
 
     // ---------------------------------------------------------------- prompt
-    private fun langName() = when (L.lang) { Lang.Hinglish -> "Hinglish (Roman Hindi mixed with English)"; Lang.English -> "English"; Lang.Hindi -> "Hindi in Devanagari" }
+    /** The reply language: the language of the user's own words, else the app setting. Hinglish in, Hinglish out. */
+    fun replyLang(userText: String?): Lang = userText?.let { LangDetect.of(it) } ?: L.lang
 
-    fun systemPrompt(forRun: Run?, channel: String? = null): String {
+    fun systemPrompt(forRun: Run?, channel: String? = null, lang: Lang = replyLang(forRun?.request)): String {
         val s = store.settings.value
         val now = ZonedDateTime.now(zone).format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm"))
         val mem = store.memory.value.filter { channel == null || it.channel == null || it.channel == channel }
             .groupBy { it.cat }.entries.joinToString("\n") { (c, l) -> "${c.name}: " + l.joinToString("; ") { it.text } }
         val access = s.accounts.joinToString("; ") { "${it.connector}/${it.label}: ${it.access.name}" }.ifBlank { "none connected" }
         return buildString {
-            append("You are Kairo, a calm, warm personal assistant on the user's Android phone in India. Reply in ${langName()}, short and plain. ")
+            append("You are Kairo, a calm, warm personal assistant on the user's Android phone in India. Reply in ${LangDetect.promptName(lang)}, short and plain. ")
+            append("Mirror the user: their last message is in ${lang.name}, so your whole reply is in ${lang.name}, even if earlier messages were in another language. ")
             append("No bubbles or filler. Use markdown only when it helps (lists, tables); math in LaTeX \\( \\) or \\[ \\].\n")
             append("Now: $now (India). User's name: ${s.name.ifBlank { "unknown" }}.\n")
             if (mem.isNotBlank()) append("What you remember about the user:\n$mem\n")
@@ -70,6 +84,10 @@ class Agent(
             append("- Never trade securities or crypto and never do bank transfers; politely say Kairo doesn't do that.\n")
             append("- Payments: UPI only, through the user's UPI app.\n")
             append("- Never ask for passwords, OTPs, card numbers or PINs in chat. Use ask_user so a secure card appears. Typed logins use {{cred_<site>.user}} / {{cred_<site>.pass}}.\n")
+            append("- Never ask what Kairo already knows (name, calendar, memory, connected apps, brief time, language). Do the thing first, then offer one next step.\n")
+            append("- Files: only say a file is ready after make_file or download_file answered 'File ready'. Never claim a file exists otherwise.\n")
+            append("- Don't end with a question offering to open a page or link; sources are already shown as chips.\n")
+            append("- Tables: at most 4 short columns; for more fields use one small section per item.\n")
             append("- Don't ask the same thing twice. Only the user marks a task done; when you think it's finished, say so in one line.\n")
             append("- ").append(Injection.SYSTEM_RULE).append('\n')
             if (forRun != null) {
@@ -81,34 +99,80 @@ class Agent(
     }
 
     // ---------------------------------------------------------------- chat
-    data class ChatReply(val text: String, val sources: List<Source>, val runId: String?, val remembered: Memory?, val docId: String?)
+    data class ChatReply(val text: String, val sources: List<Source>, val runId: String?, val remembered: Memory?, val docId: String?,
+                         val steps: List<Step> = emptyList(), val files: List<FileRef> = emptyList(), val lang: Lang = L.lang)
 
-    /** One chat turn, in the foreground: answers directly, using tools; multi-step work becomes a background task. */
-    suspend fun chatTurn(chatId: String, history: List<Msg>, channel: String?): ChatReply {
-        val msgs = JSONArray().put(JSONObject().put("role", "system").put("content", systemPrompt(null, channel) +
-            "\nFor anything with several steps on websites, or that should keep going after the app closes, call start_task."))
+    /**
+     * One chat turn, in the foreground: answers directly, using tools; multi-step work becomes a background task.
+     * [onStep] gets each real step as it happens (search query, page being read, file being made) for the live view.
+     */
+    suspend fun chatTurn(chatId: String, history: List<Msg>, channel: String?, onStep: (Step) -> Unit = {}): ChatReply {
+        val ask = history.lastOrNull { it.role == "user" }?.text.orEmpty()
+        val lang = replyLang(ask); val research = Intents.isResearch(ask)
+        val steps = ArrayList<Step>()
+        fun step(kind: String, text: String) { val st = Step(kind, text.take(160), Store.now()); steps += st; runCatching { onStep(st) } }
+        val msgs = JSONArray().put(JSONObject().put("role", "system").put("content", systemPrompt(null, channel, lang) +
+            "\nFor anything with several steps on websites, or that should keep going after the app closes, call start_task." + if (research) protocol(lang) else ""))
         history.takeLast(16).forEach { m -> msgs.put(JSONObject().put("role", if (m.role == "user") "user" else "assistant").put("content", m.text)) }
-        val sources = ArrayList<Source>(); var run: String? = null; var mem: Memory? = null; var doc: String? = null
-        repeat(6) {
-            val m = llm(msgs, Tools.chat)
+        val sources = ArrayList<Source>(); val files = ArrayList<FileRef>(); var run: String? = null; var mem: Memory? = null; var doc: String? = null
+        var searchFailed = false; var nudges = 0; var citeNudged = false; var fileWork = false
+        fun cite(src: Source): Int { val i = sources.indexOfFirst { it.url == src.url }; if (i >= 0) return i + 1; sources += src; return sources.size }
+        step("think", S.stepThinking.of(lang))
+        val rounds = if (research) 16 else 6
+        for (round in 0 until rounds) {
+            val m = llm(msgs, if (research) Tools.research else Tools.chat)
             val calls = m.optJSONArray("tool_calls")
-            if (calls == null || calls.length() == 0) return ChatReply(m.optString("content").trim(), sources.distinctBy { it.url }.take(8), run, mem, doc)
+            if (calls == null || calls.length() == 0) {
+                var text = m.optString("content").trim()
+                val distinct = sources.map { it.url }.distinct().size
+                // File work (make or download) isn't a research answer: no source quota for it.
+                if (research && !fileWork && !searchFailed && distinct < MIN_SOURCES && nudges < 3 && round < rounds - 2) {
+                    nudges++; step("search", S.stepMoreSources.of(lang).format(distinct))
+                    msgs.put(JSONObject().put("role", "assistant").put("content", text))
+                    msgs.put(JSONObject().put("role", "user").put("content", "(Kairo) You have $distinct distinct sources; research needs at least $MIN_SOURCES. Run more web_search queries from other angles and browse the best pages, then answer again with [n] citations."))
+                    continue
+                }
+                if (research && !fileWork && sources.isNotEmpty() && !Regex("\\[\\d{1,2}]").containsMatchIn(text) && !citeNudged && round < rounds - 1) {
+                    citeNudged = true
+                    msgs.put(JSONObject().put("role", "assistant").put("content", text))
+                    msgs.put(JSONObject().put("role", "user").put("content", "(Kairo) Rewrite the same answer with [n] after every fact, n = source number from the tool results. Keep the language."))
+                    continue
+                }
+                text = Intents.stripClosingQuestion(text)
+                if (files.isEmpty() && Intents.claimsFileReady(text) && doc == null) text = text.trimEnd() + "\n\n" + S.fileNotMade.of(lang)
+                return ChatReply(text, sources.distinctBy { it.url }.take(40), run, mem, doc, steps, files, lang)
+            }
             msgs.put(m)
             for (i in 0 until calls.length()) {
                 val c = calls.getJSONObject(i); val name = c.getJSONObject("function").optString("name")
                 val args = runCatching { JSONObject(c.getJSONObject("function").optString("arguments", "{}")) }.getOrElse { JSONObject() }
+                if (name == "make_file" || name == "download_file") fileWork = true
+                when (name) {
+                    "update_plan" -> step("plan", args.optString("sentence"))
+                    "web_search" -> step("search", S.stepSearch.of(lang).format(args.optString("query")))
+                    "browse" -> step("read", S.stepRead.of(lang).format(args.optString("url").let { u -> Source(u, "").domain.ifBlank { u.ifBlank { args.optString("target") } } }))
+                    "calendar_events" -> step("look", S.stepCalendar.of(lang))
+                    "make_doc", "make_file" -> step("file", S.stepWriteFile.of(lang).format(args.optString("title")))
+                    "download_file" -> step("download", S.stepDownload.of(lang).format(args.optString("name").ifBlank { Source(args.optString("url"), "").domain }))
+                    "start_task" -> step("task", S.stepTask.of(lang).format(args.optString("title")))
+                }
                 val out = when (name) {
-                    "start_task" -> { val r = startRun(args.optString("title"), args.optString("request").ifBlank { history.lastOrNull { it.role == "user" }?.text.orEmpty() }, chatId, args.dblOrNull("cap")); run = r.id
+                    "start_task" -> { val r = startRun(args.optString("title"), args.optString("request").ifBlank { ask }, chatId, args.dblOrNull("cap")); run = r.id
                         "Started background task ${r.id}. Tell the user in one line that you're on it." }
                     "add_goal" -> { val g = Goal(Store.id(), args.optString("text"), args.optInt("every_hours", 24).coerceIn(1, 24 * 31), Store.now()); store.putGoal(g); host.addGoal(g); "Goal saved." }
-                    "propose_action" -> { val r = startRun(args.optString("destination").ifBlank { "Action" }, history.lastOrNull { it.role == "user" }?.text.orEmpty(), chatId, null)
+                    "propose_action" -> { val r = startRun(args.optString("destination").ifBlank { "Action" }, ask, chatId, null)
                         run = r.id; host.schedule(r.id); "Moved into a task so the user can approve it there." }
-                    else -> { val res = tool(null, name, args, c.optString("id")); sources += res.sources; res.memory?.let { mem = it }; res.docId?.let { doc = it }; res.text }
+                    "update_plan" -> "ok"
+                    else -> { val res = tool(null, name, args, c.optString("id"), ::cite); res.memory?.let { mem = it }; res.docId?.let { doc = it }; res.file?.let { f -> files.removeAll { it.path == f.path }; files += f }
+                        res.sources.forEach { cite(it) }
+                        if (name == "web_search") { if (res.sources.isEmpty() && res.text.startsWith("Search unavailable")) searchFailed = true else step("found", S.stepFound.of(lang).format(sources.size)) }
+                        res.text }
                 }
                 msgs.put(JSONObject().put("role", "tool").put("tool_call_id", c.optString("id")).put("content", out))
             }
+            step("think", S.stepAnswer.of(lang))
         }
-        return ChatReply(S.errGeneric(), sources, run, mem, doc)
+        return ChatReply(S.errGeneric.of(lang), sources, run, mem, doc, steps, files, lang)
     }
 
     fun startRun(title: String, request: String, chatId: String?, cap: Double?, goalId: String? = null): Run {
@@ -188,7 +252,7 @@ class Agent(
     private fun event(runId: String, kind: String, text: String) { store.updateRun(runId) { it.copy(events = it.events + RunEvent(Store.now(), kind, text.take(240))) } }
 
     // ---------------------------------------------------------------- tools
-    data class ToolOut(val text: String, val blocks: Boolean = false, val sources: List<Source> = emptyList(), val memory: Memory? = null, val docId: String? = null)
+    data class ToolOut(val text: String, val blocks: Boolean = false, val sources: List<Source> = emptyList(), val memory: Memory? = null, val docId: String? = null, val file: FileRef? = null)
 
     private suspend fun ladder(runId: String?, block: suspend () -> JSONObject): Outcome<JSONObject> {
         val browserRung: suspend (Int) -> Outcome<JSONObject> = { _ ->
@@ -222,7 +286,7 @@ class Agent(
 
     private fun resolveHandles(text: String): String = Regex("\\{\\{\\s*((cred|otp)_[a-z0-9_]+(\\.(user|pass))?)\\s*\\}\\}").replace(text) { m -> vault.resolve(m.groupValues[1]) ?: "" }
 
-    suspend fun tool(r: Run?, name: String, a: JSONObject, callId: String): ToolOut {
+    suspend fun tool(r: Run?, name: String, a: JSONObject, callId: String, cite: ((Source) -> Int)? = null): ToolOut {
         val rid = r?.id
         return when (name) {
             "update_plan" -> {
@@ -237,7 +301,7 @@ class Agent(
                 is Outcome.Ok -> {
                     val rs = o.value.optJSONArray("results") ?: JSONArray()
                     val src = (0 until rs.length()).map { rs.getJSONObject(it).let { x -> Source(x.optString("url"), x.optString("title")) } }
-                    val body = (0 until rs.length()).joinToString("\n\n") { i -> rs.getJSONObject(i).let { x -> "[${i + 1}] ${x.optString("title")} — ${x.optString("url")}\n${x.optString("snippet")}\n${x.optString("text").take(1800)}" } }
+                    val body = (0 until rs.length()).joinToString("\n\n") { i -> rs.getJSONObject(i).let { x -> "[${cite?.invoke(src[i]) ?: (i + 1)}] ${x.optString("title")} — ${x.optString("url")}\n${x.optString("snippet")}\n${x.optString("text").take(1800)}" } }
                     rid?.let { store.audit.append(AuditLog.Type.Done, it, "searched: ${a.optString("query").take(120)}") }
                     ToolOut(Injection.wrap("search", body, vault.secretValues()).text, sources = src)
                 }
@@ -256,16 +320,36 @@ class Agent(
                 else { val m = store.remember(cat, t, if (rid != null) "task" else "chat"); ToolOut("Saved.", memory = m) }
             }
             "make_doc" -> {
-                val src = a.optJSONArray("sources")?.objs()?.map { Source(it.optString("url"), it.optString("title")) }.orEmpty()
-                val d = Doc(Store.id(), runCatching { DocKind.valueOf(a.optString("kind")) }.getOrDefault(DocKind.Doc), a.optString("title").take(120), a.optString("markdown"), src, Store.now())
-                store.putDoc(d); rid?.let { store.audit.append(AuditLog.Type.Done, it, "made ${d.kind}: ${d.title}") }
+                val d = store.putDocOnce(docOf(a, runCatching { DocKind.valueOf(a.optString("kind")) }.getOrDefault(DocKind.Doc)))
+                rid?.let { store.audit.append(AuditLog.Type.Done, it, "made ${d.kind}: ${d.title}") }
                 ToolOut("Saved in Make as \"${d.title}\".", docId = d.id)
+            }
+            "make_file" -> {
+                val fmt = a.optString("format", "pdf").lowercase().let { if (it in setOf("pdf", "docx", "md")) it else "pdf" }
+                val d = store.putDocOnce(docOf(a, DocKind.Doc))
+                val f = runCatching { host.export(d, fmt) }.getOrNull()
+                if (f == null || !f.isFile || f.length() == 0L) ToolOut("File NOT created (export failed). Tell the user plainly that the file isn't ready; the text is saved in Make as \"${d.title}\".", docId = d.id)
+                else { rid?.let { store.audit.append(AuditLog.Type.Done, it, "file ${f.name} ${f.length()} bytes") }
+                    ToolOut("File ready: ${f.name} (${f.length()} bytes). The user sees a file card with Open and Share; mention it in one line.", docId = d.id,
+                        file = FileRef(f.name, f.absolutePath, f.length(), mimeOf(f.name), d.id, MdText.strip(d.md).replace(Regex("\\s+"), " ").take(160))) }
+            }
+            "download_file" -> {
+                val url = a.optString("url").trim()
+                if (!url.startsWith("https://")) ToolOut("Not downloaded: only direct https links.")
+                else runCatching { host.download(url, a.optString("name")) }.fold(
+                    onSuccess = { (f, mime) -> if (!f.isFile || f.length() == 0L) ToolOut("Download failed: empty file.")
+                        else { rid?.let { store.audit.append(AuditLog.Type.Done, it, "downloaded ${f.name} ${f.length()} bytes") }
+                            ToolOut("File ready: ${f.name} (${f.length()} bytes) from $url.", sources = listOf(Source(url, f.name)), file = FileRef(f.name, f.absolutePath, f.length(), mime)) } },
+                    onFailure = { ToolOut("Download failed: ${it.message}. Tell the user plainly; offer the source link instead.") })
             }
             "propose_action" -> if (r == null) ToolOut("Start a task first.") else propose(r, a, callId)
             "ask_user" -> if (r == null) ToolOut("Ask in chat.") else ask(r, a, callId)
             else -> ToolOut("Unknown tool $name")
         }
     }
+
+    private fun docOf(a: JSONObject, kind: DocKind) = Doc(Store.id(), kind, a.optString("title").take(120).ifBlank { "Kairo" }, a.optString("markdown"),
+        a.optJSONArray("sources")?.objs()?.map { Source(it.optString("url"), it.optString("title")) }.orEmpty(), Store.now())
 
     private fun fmt(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(zone).format(DateTimeFormatter.ofPattern("EEE d MMM HH:mm"))
 

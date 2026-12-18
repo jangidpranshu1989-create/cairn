@@ -36,10 +36,33 @@ data class Source(val url: String, val title: String) {
     companion object { fun of(j: JSONObject) = Source(j.str("u"), j.str("t")) }
 }
 
-data class Msg(val id: String, val role: String, val text: String, val at: Long, val sources: List<Source> = emptyList(), val runId: String? = null, val queued: Boolean = false, val liked: Boolean = false, val remembered: String? = null) {
+/** One live step while Kairo works ("Search: …", "Padh raha hoon …"), shown in real time and kept on the reply. */
+data class Step(val kind: String, val text: String, val at: Long) {
+    fun json() = JSONObject().put("k", kind).put("t", text).put("at", at)
+    companion object { fun of(j: JSONObject) = Step(j.str("k"), j.str("t"), j.optLong("at")) }
+}
+
+/** The MIME type for a file name Kairo makes or downloads. */
+fun mimeOf(name: String) = when (name.substringAfterLast('.', "").lowercase()) {
+    "pdf" -> "application/pdf"; "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"; "md" -> "text/markdown"
+    "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"; "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    "csv" -> "text/csv"; "txt" -> "text/plain"; "png" -> "image/png"; "jpg", "jpeg" -> "image/jpeg"; "webp" -> "image/webp"; else -> "application/octet-stream"
+}
+
+/** A real file on the phone, made or downloaded by Kairo. Shown as a card in chat only after it exists with size > 0. */
+data class FileRef(val name: String, val path: String, val size: Long, val mime: String, val docId: String? = null, val preview: String = "") {
+    fun json() = JSONObject().put("n", name).put("p", path).put("sz", size).put("m", mime).put("doc", docId ?: JSONObject.NULL).put("pv", preview)
+    companion object { fun of(j: JSONObject) = FileRef(j.str("n"), j.str("p"), j.optLong("sz"), j.str("m"), j.strOrNull("doc"), j.str("pv")) }
+}
+
+/** [kind] "brief" shows today's brief inline; [offers] are one-tap replies such as daily brief times ("07:30"). */
+data class Msg(val id: String, val role: String, val text: String, val at: Long, val sources: List<Source> = emptyList(), val runId: String? = null, val queued: Boolean = false, val liked: Boolean = false, val remembered: String? = null,
+               val steps: List<Step> = emptyList(), val files: List<FileRef> = emptyList(), val docId: String? = null, val kind: String? = null, val offers: List<String> = emptyList()) {
     fun json() = JSONObject().put("id", id).put("r", role).put("t", text).put("at", at).put("s", sources.toJsonArray { it.json() }).put("run", runId ?: JSONObject.NULL)
         .put("q", queued).put("lk", liked).put("mem", remembered ?: JSONObject.NULL)
-    companion object { fun of(j: JSONObject) = Msg(j.str("id"), j.str("r"), j.str("t"), j.optLong("at"), j.optJSONArray("s")?.objs()?.map(Source::of).orEmpty(), j.strOrNull("run"), j.optBoolean("q"), j.optBoolean("lk"), j.strOrNull("mem")) }
+        .put("st", steps.toJsonArray { it.json() }).put("f", files.toJsonArray { it.json() }).put("doc", docId ?: JSONObject.NULL).put("k", kind ?: JSONObject.NULL).put("of", offers.toJsonArray { it })
+    companion object { fun of(j: JSONObject) = Msg(j.str("id"), j.str("r"), j.str("t"), j.optLong("at"), j.optJSONArray("s")?.objs()?.map(Source::of).orEmpty(), j.strOrNull("run"), j.optBoolean("q"), j.optBoolean("lk"), j.strOrNull("mem"),
+        j.optJSONArray("st")?.objs()?.map(Step::of).orEmpty(), j.optJSONArray("f")?.objs()?.map(FileRef::of).orEmpty(), j.strOrNull("doc"), j.strOrNull("k"), j.optJSONArray("of")?.strs().orEmpty()) }
 }
 
 data class Chat(val id: String, val title: String, val channel: String?, val messages: List<Msg>, val updated: Long) {

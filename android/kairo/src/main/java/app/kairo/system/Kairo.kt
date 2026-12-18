@@ -29,6 +29,9 @@ class Kairo private constructor(val ctx: Context) {
         override fun calendarAllowed() = hasCalendar()
         override fun calendar(fromDays: Int, days: Int): List<CalEvent>? = events(LocalDate.now(zone).plusDays(fromDays.toLong()), days)
         override fun addGoal(g: Goal) = Workers.goals(ctx)
+        override fun export(d: Doc, format: String): File? = runCatching { when (format) {
+            "docx" -> Exporter.docx(ctx, d, Exporter.saved(ctx)); "md" -> Exporter.md(ctx, d, Exporter.saved(ctx)); else -> Exporter.pdf(ctx, d, Exporter.saved(ctx)) } }.getOrNull()
+        override suspend fun download(url: String, name: String): Pair<File, String> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Downloader.fetch(url, name, Exporter.saved(ctx)) }
     }
     val agent = Agent(store, vault, { m, t -> cloud.chat(m, t) }, bridge, host, zone)
 

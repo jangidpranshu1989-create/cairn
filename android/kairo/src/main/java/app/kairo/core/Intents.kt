@@ -1,0 +1,68 @@
+package app.kairo.core
+
+import app.kairo.l10n.Lang
+
+/** Which language a message is written in, so Kairo can reply in the same one (Hinglish in, Hinglish out). */
+object LangDetect {
+    /** Roman-Hindi words that are not ordinary English words. One is enough to call a message Hinglish. */
+    private val strong = setOf(
+        "hai", "hain", "hoon", "hu", "kya", "kyu", "kyun", "kaise", "kaisa", "kaisi", "kitna", "kitne", "kitni", "kab", "kahan", "kaha", "kaun", "kaunsa", "kaunsi",
+        "karo", "karna", "karni", "karke", "kar", "kr", "krna", "kro", "krke", "kiya", "kiye", "diya", "dena", "do", "de", "dedo", "lena", "lo", "le", "chahiye", "chaiye",
+        "mujhe", "muje", "mera", "meri", "mere", "tera", "teri", "tum", "tumhe", "aap", "apna", "apni", "hum", "humko", "hame", "usko", "unko", "isko", "inko", "yeh", "ye", "woh", "vo", "wo",
+        "nahi", "nahin", "nhi", "haan", "han", "accha", "acha", "theek", "thik", "bhai", "yaar", "abhi", "phir", "fir", "toh", "bhi", "aur", "lekin", "par", "sirf", "bas", "sab", "kuch", "koi",
+        "aaj", "kal", "parso", "subah", "shaam", "raat", "roz", "har", "din", "baje", "wala", "waala", "wali", "waali", "raha", "rahi", "rahe", "gaya", "gayi", "hoga", "hogi", "tha", "thi",
+        "bhejo", "bhejna", "bhej", "batao", "bata", "bataiye", "dikhao", "dikha", "samjhao", "likho", "likh", "padho", "dhundo", "dhoondo", "banao", "bana", "mangwao", "lagao", "chalo",
+        "mein", "mai", "main", "hamesha", "zaroor", "jaldi", "thoda", "zyada", "jyada", "bahut", "bohot", "achha", "kaam", "baat", "paise", "kitne", "liye", "ke", "ki", "ka", "ko", "se",
+    )
+    /** Roman-Hindi words that are also English or names ("do", "main", "par"): they count only in pairs, never in English sentences. */
+    private val ambiguous = setOf("do", "de", "par", "bas", "har", "din", "main", "mai", "ke", "ki", "ka", "ko", "se", "le", "lo", "koi", "han", "to", "me", "na", "h", "pe", "ho", "sab", "kal")
+    private val englishOnly = Regex("(?i)\\b(the|is|are|was|what|how|please|can|could|would|should|my|your|today|tomorrow|send|show|make|find|this|that|with|for|and)\\b")
+
+    /** The message's language, or null when it is too short to tell (then the app setting applies). */
+    fun of(text: String): Lang? {
+        val t = text.trim(); if (t.isEmpty()) return null
+        val letters = t.count { it.isLetter() }; if (letters == 0) return null
+        val deva = t.count { it in '\u0900'..'\u097F' }
+        if (deva * 2 >= letters) return Lang.Hindi
+        val words = Regex("[A-Za-z']+").findAll(t.lowercase()).map { it.value.trim('\'') }.filter { it.isNotEmpty() }.toList()
+        if (words.isEmpty()) return null
+        val clear = words.count { it in strong && it !in ambiguous }
+        val amb = words.count { it in ambiguous }
+        val english = englishOnly.findAll(t).count()
+        return when {
+            clear >= 2 || (clear == 1 && english <= clear + amb) -> Lang.Hinglish
+            amb >= 2 && english == 0 -> Lang.Hinglish
+            words.size <= 1 && english == 0 -> null
+            else -> Lang.English
+        }
+    }
+
+    fun promptName(l: Lang) = when (l) { Lang.Hinglish -> "Hinglish (Roman-script Hindi mixed with English, like the user writes)"; Lang.English -> "English"; Lang.Hindi -> "Hindi in Devanagari" }
+}
+
+/** Requests Kairo answers from what it already knows, without asking the model or the user. */
+object Intents {
+    private val brief = Regex("(?i)(daily\\s*brief|aaj\\s*ka\\s*brief|today'?s\\s*brief|my\\s*brief|morning\\s*brief|subah\\s*ka\\s*brief|briefing|\\bbrief\\s*(bhej|de|do|dikha|chahiye|chaiye|send|show|please|pls)|^\\s*brief\\s*[?.!]*\\s*$|दैनिक\\s*ब्रीफ|ब्रीफ)")
+    /** "Daily brief bhejna", "aaj ka brief dikhao", "send my brief". Not "brief me about X" or "a brief history of". */
+    fun isBrief(text: String): Boolean = brief.containsMatchIn(text) && !Regex("(?i)brief\\s+(me\\s+)?(about|on|history|summary of)\\b").containsMatchIn(text)
+    /** The user wants it every day, so offering a daily time is the obvious next step. */
+    fun wantsDaily(text: String) = Regex("(?i)\\b(daily|roz|rozana|har\\s*din|every\\s*day|each\\s*morning|subah)\\b|रोज़|रोज|हर दिन").containsMatchIn(text)
+
+    private val research = Regex("(?i)\\b(research|deep\\s*dive|in[- ]depth|report|compare|comparison|vs\\.?|versus|tulna|analy[sz]e|analysis|study|survey|sources|citations?|cite|papers?|literature|market\\s*size|pros\\s*and\\s*cons|best\\s+\\w+\\s+(under|for|in))\\b|शोध|रिसर्च|तुलना")
+    /** Questions that deserve a plan, many sources and citations. */
+    fun isResearch(text: String) = research.containsMatchIn(text)
+
+    private val closing = Regex("(?i)^(\\s*[-*>]*\\s*)?(would you like|do you want|want me to|shall i|should i|kya (main|mai|me)|kya aap chahenge|kya aapko|chahiye to bata|bataiye agar|batao agar|let me know if|kya main .* khol)[^\\n]*\\?\\s*$|^[^\\n]*(khol(u|oon|un|dun|du)|open (a|any|one|the|that|this)?\\s*(page|link|site|source|article))[^\\n]*\\?\\s*$")
+    /** Drops a trailing "Want me to open a page?" style question. The answer is complete without it. */
+    fun stripClosingQuestion(text: String): String {
+        val lines = text.trimEnd().lines().toMutableList()
+        while (lines.isNotEmpty() && lines.last().isBlank()) lines.removeAt(lines.size - 1)
+        if (lines.size > 1 && closing.containsMatchIn(lines.last())) { lines.removeAt(lines.size - 1); while (lines.isNotEmpty() && (lines.last().isBlank() || lines.last().trim() == "---")) lines.removeAt(lines.size - 1) }
+        return lines.joinToString("\n")
+    }
+
+    private val readyClaim = Regex("(?i)\\b(ready|taiyaar|taiyar|ban\\s*gay[ai]|bana\\s*di(ya|i|ye)|saved|save\\s*kar\\s*di|attached|download(ed)?\\s*(ho\\s*gay[ai]|kar\\s*di)|here'?s?\\s+(is\\s+)?(your|the)\\s+(pdf|file|doc|document)|file\\s+(is\\s+)?ready)\\b")
+    private val fileWord = Regex("(?i)\\b(pdf|docx|word|file|document|doc|sheet|excel|ppt|paper|report)\\b|फ़ाइल|फाइल")
+    /** The reply says a file is ready, but nothing was actually made this turn. */
+    fun claimsFileReady(text: String) = readyClaim.containsMatchIn(text) && fileWord.containsMatchIn(text)
+}

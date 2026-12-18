@@ -43,6 +43,15 @@ object Tools {
     val newGoal = fn("add_goal", "Create a long-term goal Kairo works on in the background on a schedule (e.g. check electricity bill monthly, watch a price).",
         JSONObject().put("text", s("goal")).put("every_hours", n("how often, hours")), listOf("text"))
 
-    val chat: JSONArray get() = JSONArray(listOf(webSearch, browse, calendar, remember, makeDoc, startTask, newGoal, propose))
-    val run: JSONArray get() = JSONArray(listOf(plan, webSearch, browse, calendar, remember, makeDoc, propose, ask))
+    val makeFile = fn("make_file", "Create a real file on the phone (PDF, DOCX or Markdown) from markdown, e.g. notes, an assignment or a report. It is also kept in Make. " +
+        "Only say the file is ready after this tool answers 'File ready'. Put [n] after facts from sources.",
+        JSONObject().put("format", e("file type", "pdf", "docx", "md")).put("title", s("title")).put("markdown", s("full markdown content"))
+            .put("sources", arr("sources used", JSONObject().put("type", "object").put("properties", JSONObject().put("url", s("url")).put("title", s("title"))))), listOf("format", "title", "markdown"))
+    val download = fn("download_file", "Download a public file (PDF paper, DOCX, PPTX, XLSX, CSV, TXT, image) from a direct https link into the phone, e.g. an arXiv or journal PDF found with web_search. " +
+        "Max 30 MB. Use only links that are free to download; never bypass paywalls or logins.",
+        JSONObject().put("url", s("direct https link to the file")).put("name", s("short file name")), listOf("url"))
+    val chat: JSONArray get() = JSONArray(listOf(webSearch, browse, calendar, remember, makeDoc, makeFile, download, startTask, newGoal, propose))
+    /** Research turns also get update_plan, so the plan shows up live. */
+    val research: JSONArray get() = JSONArray(listOf(plan, webSearch, browse, calendar, remember, makeDoc, makeFile, download, startTask, propose))
+    val run: JSONArray get() = JSONArray(listOf(plan, webSearch, browse, calendar, remember, makeDoc, makeFile, download, propose, ask))
 }

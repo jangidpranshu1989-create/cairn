@@ -386,4 +386,34 @@ object S {
     val nEmailWhyAsk = s("n_email_why_ask", "%s ne kuch poocha hai, jawab ka intezaar hai", "%s asked you something and is waiting", "%s ने कुछ पूछा है, जवाब का इंतज़ार है")
     val nEmailWhyImp = s("n_email_why_imp", "Isme deadline ya zaroori kaam ki baat hai", "It mentions a deadline or something important", "इसमें डेडलाइन या ज़रूरी काम की बात है")
     val nOrderWhy = s("n_order_why", "Aapke %s order ki nayi khabar", "News on your %s order", "आपके %s ऑर्डर की नई खबर")
+
+    // ---- live activity (real steps, shown while Kairo works)
+    val stepThinking = s("step_thinking", "Soch raha hoon", "Thinking", "सोच रहा हूँ")
+    val stepSearch = s("step_search", "Search: %s", "Searching: %s", "खोज: %s")
+    val stepFound = s("step_found", "%d sources mile", "Found %d sources", "%d स्रोत मिले")
+    val stepRead = s("step_read", "Padh raha hoon: %s", "Reading %s", "पढ़ रहा हूँ: %s")
+    val stepCalendar = s("step_calendar", "Calendar dekh raha hoon", "Checking your calendar", "कैलेंडर देख रहा हूँ")
+    val stepWriteFile = s("step_write_file", "File bana raha hoon: %s", "Making the file: %s", "फ़ाइल बना रहा हूँ: %s")
+    val stepDownload = s("step_download", "Download kar raha hoon: %s", "Downloading %s", "डाउनलोड कर रहा हूँ: %s")
+    val stepAnswer = s("step_answer", "Jawab likh raha hoon", "Writing the answer", "जवाब लिख रहा हूँ")
+    val stepTask = s("step_task", "Task shuru: %s", "Task started: %s", "काम शुरू: %s")
+    val stepMoreSources = s("step_more_sources", "Aur sources dhoondh raha hoon (%d/8)", "Looking for more sources (%d/8)", "और स्रोत ढूँढ रहा हूँ (%d/8)")
+    val stepsSummary = s("steps_summary", "%d steps · %d sources", "%d steps · %d sources", "%d कदम · %d स्रोत")
+    val liveNow = s("live_now", "Abhi", "Now", "अभी")
+
+    // ---- files in chat
+    val fileOpen = s("file_open", "Kholo", "Open", "खोलो")
+    val fileNotMade = s("file_not_made", "File abhi bani nahi hai. Bolo to dobara banata hoon.", "The file isn't made yet. Say the word and I'll make it again.", "फ़ाइल अभी बनी नहीं है। कहो तो फिर से बनाता हूँ।")
+    val fileNoApp = s("file_no_app", "Is file ko kholne wala app nahi mila", "No app on this phone can open this file", "इस फ़ाइल को खोलने वाला ऐप नहीं मिला")
+    val docInMake = s("doc_in_make", "Make mein", "In Make", "Make में")
+
+    // ---- brief in chat
+    val briefHere = s("brief_here", "Ye raha aaj ka brief.", "Here's today's brief.", "ये रहा आज का ब्रीफ़।")
+    val briefOfferDaily = s("brief_offer_daily", "Roz kis time bhejun? Abhi %s baje aata hai.", "What time should I send it every day? Now it comes at %s.", "रोज़ किस समय भेजूँ? अभी %s बजे आता है।")
+    val briefSetDaily = s("brief_set_daily", "Theek hai, roz %s baje brief bhejunga.", "Done. I'll send your brief every day at %s.", "ठीक है, रोज़ %s बजे ब्रीफ़ भेजूँगा।")
+    val briefNoThanks = s("brief_no_thanks", "Abhi nahi", "Not now", "अभी नहीं")
+    val briefOkNoDaily = s("brief_ok_no_daily", "Theek hai. Jab chahiye, bas \"brief\" likh dena.", "Okay. Just type \"brief\" whenever you want it.", "ठीक है। जब चाहिए, बस \"ब्रीफ़\" लिख देना।")
+    val clashWhich = s("clash_which", "Kaunsi rakhun?", "Which one should I keep?", "कौन सी रखूँ?")
+    val clashKept = s("clash_kept", "%s rakha. %s ko calendar mein badal ya hata do.", "Kept %s. Move or remove %s in your calendar.", "%s रखा। %s को कैलेंडर में बदलो या हटाओ।")
+    val more = s("more", "Aur", "More", "और")
 }

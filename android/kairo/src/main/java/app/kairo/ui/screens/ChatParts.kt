@@ -70,7 +70,7 @@ fun LiveActivity(steps: List<Step>) {
                 if (sources != null) Text(sources, style = K.t.caption, color = c.accentAI)
             }
         }
-        val done = steps.dropLast(1).filter { it.kind != "think" }.takeLast(5)
+        val done = steps.dropLast(1).filter { it.kind != "think" && it.kind != "found" }.takeLast(5)
         if (done.isNotEmpty()) {
             Spacer(Modifier.height(Space.x3))
             Column(verticalArrangement = Arrangement.spacedBy(Space.x2)) { done.forEach { StepLine(it, done = true) } }

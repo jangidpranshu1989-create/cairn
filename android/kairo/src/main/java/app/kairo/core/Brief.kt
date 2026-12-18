@@ -12,6 +12,10 @@ data class BriefInput(
 data class BriefDoc(val glance: String, val bullets: List<String>, val markdown: String)
 
 object BriefComposer {
+    /** Field separator inside a `> [!clash]` line. */
+    const val CLASH_SEP = " ¦ "
+    data class Clash(val a: String, val b: String, val at: String, val idA: String, val idB: String)
+    fun parseClash(body: String): Clash? = body.split(CLASH_SEP).map { it.trim() }.takeIf { it.size >= 5 }?.let { Clash(it[0], it[1], it[2], it[3], it[4]) }
     private fun hm(ms: Long, z: java.time.ZoneId) = java.time.Instant.ofEpochMilli(ms).atZone(z).toLocalTime().let { "%d:%02d".format(java.util.Locale.ROOT, it.hour, it.minute) }
 
     /** [t] picks the language (the caller passes the active one's strings). */
@@ -26,24 +30,21 @@ object BriefComposer {
         i.bills.firstOrNull()?.let { bullets += t.bill(it.biller, it.amountRupees, it.dueText) }
         if (bullets.size < 3) i.tasksDue.firstOrNull()?.let { bullets += t.task(it) }
         if (bullets.isEmpty()) bullets += t.calm
+        // Content first, and only sections that have something in them. A clash shows once, as a [!clash] block the app
+        // turns into "Kaunsi rakhun?" buttons (fields: a ¦ b ¦ time ¦ id of a ¦ id of b).
         val md = StringBuilder()
-        md.append("# ").append(t.title).append("\n\n").append(glance).append("\n\n")
-        md.append("## ").append(t.hCalendar).append("\n")
-        if (i.events.isEmpty()) md.append("- ").append(t.none).append("\n")
-        i.events.sortedBy { it.start }.forEach { md.append("- ").append(if (it.allDay) t.allDay else hm(it.start, i.zone) + "–" + hm(it.end, i.zone)).append(" · ").append(it.title).append("\n") }
-        conflicts.forEach { md.append("> [!warning] ").append(t.conflict(it.a.title, it.b.title, hm(maxOf(it.a.start, it.b.start), i.zone))).append("\n") }
-        md.append("\n## ").append(t.hEmails).append("\n")
-        if (replies.isEmpty()) md.append("- ").append(t.none).append("\n")
-        replies.take(5).forEach { md.append("- **").append(it.from).append("**: ").append(it.subject).append("\n") }
-        md.append("\n## ").append(t.hTasks).append("\n")
-        if (i.tasksDue.isEmpty()) md.append("- ").append(t.none).append("\n")
-        i.tasksDue.forEach { md.append("- [ ] ").append(it).append("\n") }
-        md.append("\n## ").append(t.hMoney).append("\n")
-        if (i.bills.isEmpty() && i.orders.isEmpty()) md.append("- ").append(t.none).append("\n")
-        i.bills.forEach { md.append("- ").append(t.bill(it.biller, it.amountRupees, it.dueText)).append("\n") }
-        i.orders.forEach { md.append("- ").append(it.merchant).append(": ").append(it.status.name).append("\n") }
+        md.append("# ").append(t.title).append("\n\n").append(glance).append("\n")
+        conflicts.forEach { md.append("\n> [!clash] ").append(listOf(it.a.title, it.b.title, hm(maxOf(it.a.start, it.b.start), i.zone), it.a.id, it.b.id).joinToString(CLASH_SEP) { f -> f.replace(CLASH_SEP, " ") }).append("\n") }
+        if (i.events.isNotEmpty()) { md.append("\n## ").append(t.hCalendar).append("\n")
+            i.events.sortedBy { it.start }.forEach { md.append("- ").append(if (it.allDay) t.allDay else hm(it.start, i.zone) + "–" + hm(it.end, i.zone)).append(" · ").append(it.title).append("\n") } }
+        if (replies.isNotEmpty()) { md.append("\n## ").append(t.hEmails).append("\n"); replies.take(5).forEach { md.append("- **").append(it.from).append("**: ").append(it.subject).append("\n") } }
+        if (i.tasksDue.isNotEmpty()) { md.append("\n## ").append(t.hTasks).append("\n"); i.tasksDue.forEach { md.append("- [ ] ").append(it).append("\n") } }
+        if (i.bills.isNotEmpty() || i.orders.isNotEmpty()) { md.append("\n## ").append(t.hMoney).append("\n")
+            i.bills.forEach { md.append("- ").append(t.bill(it.biller, it.amountRupees, it.dueText)).append("\n") }
+            i.orders.forEach { md.append("- ").append(it.merchant).append(": ").append(it.status.name).append("\n") } }
         if (i.batched.isNotEmpty()) { md.append("\n## ").append(t.hBatched).append("\n"); i.batched.forEach { md.append("- ").append(it.title).append(" (").append(it.reason).append(")\n") } }
-        md.append("\n## ").append(t.hProud).append("\n- ").append(i.doneYesterday.firstOrNull() ?: t.proudDefault).append("\n")
+        i.doneYesterday.firstOrNull()?.let { md.append("\n## ").append(t.hProud).append("\n- ").append(it).append("\n") }
+        if (i.events.isEmpty() && replies.isEmpty() && i.tasksDue.isEmpty() && i.bills.isEmpty() && i.orders.isEmpty() && i.batched.isEmpty()) md.append("\n").append(t.calm).append("\n")
         return BriefDoc(glance, bullets.take(3), md.toString())
     }
 }

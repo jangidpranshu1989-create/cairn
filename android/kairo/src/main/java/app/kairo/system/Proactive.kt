@@ -85,7 +85,8 @@ class Proactive(private val k: Kairo) {
     }
 
     /** Builds today's brief from what Kairo already knows (no AI call, so it always arrives) and saves it in Make. */
-    fun brief(): Doc {
+    /** [notify] false when the user asked for it in chat: it shows right there, no push. */
+    fun brief(notify: Boolean = true): Doc {
         val since = System.currentTimeMillis() - 24 * 3_600_000L
         val recent = store.cards.value.filter { it.at >= since && !it.dismissed }
         fun p(c: Card) = runCatching { JSONObject(c.payload) }.getOrElse { JSONObject() }
@@ -102,9 +103,9 @@ class Proactive(private val k: Kairo) {
         store.putDoc(d)
         store.putCard(Card("brief-" + today(), Trigger.Brief.name, S.dailyBrief(), b.bullets.joinToString("\n"), S.nBriefWhy("%d:%02d".format(store.settings.value.briefHour, store.settings.value.briefMinute)),
             System.currentTimeMillis(), listOf("open"), JSONObject().put("t", "brief").put("doc", d.id).put("glance", b.glance).toString(), pushed = true))
-        k.notifier.brief(d.id, b.glance, S.nBriefWhy("%d:%02d".format(store.settings.value.briefHour, store.settings.value.briefMinute)))
+        if (notify) k.notifier.brief(d.id, b.glance, S.nBriefWhy("%d:%02d".format(store.settings.value.briefHour, store.settings.value.briefMinute)))
         store.audit.append(AuditLog.Type.Notify, "-", "brief delivered ${today()}")
-        prefs.edit().putString("last_brief", today()).apply()
+        if (notify) prefs.edit().putString("last_brief", today()).apply()
         return d
     }
 }

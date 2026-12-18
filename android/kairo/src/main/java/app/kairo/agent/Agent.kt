@@ -120,8 +120,12 @@ class Agent(
         step("think", S.stepThinking.of(lang))
         val rounds = if (research) 16 else 6
         for (round in 0 until rounds) {
-            val m = llm(msgs, if (research) Tools.research else Tools.chat)
-            val calls = m.optJSONArray("tool_calls")
+            // Last round: no more tools. Answer with what was found (and say so if it's under the source target) instead of a dead end.
+            val lastRound = round == rounds - 1
+            if (lastRound) msgs.put(JSONObject().put("role", "user").put("content", "(Kairo) Stop searching. Answer now from what you found, with [n] citations" +
+                (if (research) "; if you have fewer than $MIN_SOURCES sources, say in one line how many you found." else ".")))
+            val m = llm(msgs, if (lastRound) null else if (research) Tools.research else Tools.chat)
+            val calls = m.optJSONArray("tool_calls").takeIf { !lastRound }
             if (calls == null || calls.length() == 0) {
                 var text = m.optString("content").trim()
                 val distinct = sources.map { it.url }.distinct().size

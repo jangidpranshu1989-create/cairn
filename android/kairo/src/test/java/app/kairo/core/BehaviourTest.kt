@@ -83,7 +83,9 @@ class BehaviourTest {
     @Test fun anEmptyDayIsOneCalmLine() {
         L.lang = Lang.Hinglish
         val b = BriefComposer.compose(BriefInput(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), z), LocalBriefText)
-        assertFalse(b.markdown.contains("## ")); assertTrue(b.markdown.contains(LocalBriefText.calm))
+        assertFalse(b.markdown.contains("## "))
+        // Seen on the emulator: the calm line came twice (glance + body).
+        assertEquals("calm line exactly once", 1, b.markdown.split(LocalBriefText.calm).size - 1)
     }
 
     /** Seen on the CI emulator: a solar subsidy search came back with bank help pages and pizza places. */

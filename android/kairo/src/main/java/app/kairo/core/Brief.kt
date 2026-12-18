@@ -44,7 +44,8 @@ object BriefComposer {
             i.orders.forEach { md.append("- ").append(it.merchant).append(": ").append(it.status.name).append("\n") } }
         if (i.batched.isNotEmpty()) { md.append("\n## ").append(t.hBatched).append("\n"); i.batched.forEach { md.append("- ").append(it.title).append(" (").append(it.reason).append(")\n") } }
         i.doneYesterday.firstOrNull()?.let { md.append("\n## ").append(t.hProud).append("\n- ").append(it).append("\n") }
-        if (i.events.isEmpty() && replies.isEmpty() && i.tasksDue.isEmpty() && i.bills.isEmpty() && i.orders.isEmpty() && i.batched.isEmpty()) md.append("\n").append(t.calm).append("\n")
+        // An empty day says "nothing urgent" once (the glance line may already be it).
+        if (i.events.isEmpty() && replies.isEmpty() && i.tasksDue.isEmpty() && i.bills.isEmpty() && i.orders.isEmpty() && i.batched.isEmpty() && glance != t.calm) md.append("\n").append(t.calm).append("\n")
         return BriefDoc(glance, bullets.take(3), md.toString())
     }
 }

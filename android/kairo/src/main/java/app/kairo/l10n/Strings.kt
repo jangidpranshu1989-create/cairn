@@ -415,5 +415,11 @@ object S {
     val briefOkNoDaily = s("brief_ok_no_daily", "Theek hai. Jab chahiye, bas \"brief\" likh dena.", "Okay. Just type \"brief\" whenever you want it.", "ठीक है। जब चाहिए, बस \"ब्रीफ़\" लिख देना।")
     val clashWhich = s("clash_which", "Kaunsi rakhun?", "Which one should I keep?", "कौन सी रखूँ?")
     val clashKept = s("clash_kept", "%s rakha. %s ko calendar mein badal ya hata do.", "Kept %s. Move or remove %s in your calendar.", "%s रखा। %s को कैलेंडर में बदलो या हटाओ।")
+    val glanceToday = s("glance_today", "Aaj", "Today", "आज")
+    val glanceEvents = s("glance_events", "%d meeting", "%d meetings", "%d मीटिंग")
+    val glanceReplies = s("glance_replies", "%d email ka jawab", "%d emails to answer", "%d ईमेल का जवाब")
+    val glanceTasks = s("glance_tasks", "%d kaam", "%d tasks", "%d काम")
+    val glanceBills = s("glance_bills", "%d bill", "%d bills", "%d बिल")
+    val glanceAnd = s("glance_and", "aur", "and", "और")
     val more = s("more", "Aur", "More", "और")
 }

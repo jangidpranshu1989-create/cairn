@@ -14,7 +14,8 @@ class BehaviourTest {
         val hinglish = listOf("Daily brief bhejna", "mujhe kal ki meeting yaad dila dena", "Kya aaj baarish hogi?", "ek PDF bana do climate change pe",
             "bhai iska research karke batao", "Swiggy se khana mangwao", "kitne ka hai ye phone", "I want to know kya hai ye", "theek hai, kal subah 8 baje")
         val english = listOf("Send me the daily brief", "What is the weather today?", "Can you make a PDF on climate change?", "Compare iPhone 16 and Pixel 9",
-            "I do not know what to do", "Book a table for two", "Is the train on time")
+            "I do not know what to do", "Book a table for two", "Is the train on time",
+            "Give me three tips to wake up early", "tell me about solar subsidy", "best phone under 20000")
         val hindi = listOf("आज का मौसम कैसा है?", "मुझे कल याद दिलाना")
         hinglish.forEach { assertEquals(it, Lang.Hinglish, LangDetect.of(it)) }
         english.forEach { assertEquals(it, Lang.English, LangDetect.of(it)) }
@@ -73,6 +74,7 @@ class BehaviourTest {
         assertTrue("content first: the glance and the clash come before the calendar list", md.indexOf("[!clash]") < md.indexOf("## " + LocalBriefText.hCalendar))
         assertFalse("plain text never shows the raw clash fields", MdText.strip(md).contains("¦"))
         assertTrue(MdText.strip(md).contains("Standup × Dentist · 10:30"))
+        assertEquals("glance lists only non-zero counts", "Aaj 3 meeting.", b.glance)
     }
 
     @Test fun anEmptyDayIsOneCalmLine() {

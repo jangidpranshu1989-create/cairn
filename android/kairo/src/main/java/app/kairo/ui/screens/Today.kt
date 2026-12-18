@@ -46,7 +46,10 @@ fun TodayScreen(app: AppState) {
     val done = runs.filter { it.status == RunStatus.Done && isToday(it.updatedAt) }
     val brief = docs.firstOrNull { it.kind == DocKind.Brief && isToday(it.at) }
     val briefCard = cards.firstOrNull { it.trigger == "Brief" && isToday(it.at) }
-    val pro = cards.filter { !it.dismissed && it.trigger != "Brief" && it.snoozedUntil < now && now - it.at < 3 * 86_400_000L }.take(6)
+    // A clash already in today's brief isn't shown a second time as its own card.
+    fun inBrief(card: Card) = card.trigger == "CalendarConflict" && briefCard != null && runCatching { org.json.JSONObject(card.payload) }.getOrNull()
+        ?.let { j -> briefCard.body.contains(j.optString("a")) && briefCard.body.contains(j.optString("b")) } == true
+    val pro = cards.filter { !it.dismissed && it.trigger != "Brief" && it.snoozedUntil < now && now - it.at < 3 * 86_400_000L && !inBrief(it) }.take(6)
     val h = LocalTime.now().hour; val name = s.name.ifBlank { "" }
     var crash by remember { mutableStateOf(CrashLog.last(app.ctx)) }
     // Next thing today from the calendar (only with calendar permission; read off the main thread).
@@ -149,12 +152,13 @@ private fun AskBar(onAsk: () -> Unit, onMic: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Radii.chip).background(c.surface).border(1.dp, c.line, Radii.chip)
         .clickable(role = Role.Button, onClickLabel = S.askKairo(), onClick = onAsk).padding(start = Space.x4, end = Space.x1, top = Space.x1, bottom = Space.x1),
         verticalAlignment = Alignment.CenterVertically) {
-        Icon(Lucide.sparkles, null, tint = c.accentAI, modifier = Modifier.size(20.dp))
+        // Ask Kairo is the main action, so it is Kesar (primary); Jamun stays for AI-made content only.
+        Icon(Lucide.sparkles, null, tint = c.primaryInk, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(Space.x3))
         Text(S.askKairo(), style = K.t.body, color = c.inkSoft, modifier = Modifier.weight(1f))
-        Box(Modifier.size(48.dp).clip(CircleShape).background(c.accentAI).clickable(role = Role.Button, onClickLabel = S.voice(), onClick = onMic)
+        Box(Modifier.size(48.dp).clip(CircleShape).background(c.primary).clickable(role = Role.Button, onClickLabel = S.voice(), onClick = onMic)
             .semantics { contentDescription = S.voice() }, contentAlignment = Alignment.Center) {
-            Icon(Lucide.mic, null, tint = c.surface, modifier = Modifier.size(22.dp))
+            Icon(Lucide.mic, null, tint = c.onPrimary, modifier = Modifier.size(22.dp))
         }
     }
 }

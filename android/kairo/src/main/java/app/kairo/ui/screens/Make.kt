@@ -67,21 +67,16 @@ fun DocView(app: AppState, id: String, onClose: () -> Unit) {
         app.launch(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
         app.toast(S.exported(file.name))
     }
+    // Content first. Edit is one small button; Share and the exports live in the ⋯ menu.
     SubPage(d.title, onClose) {
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.x2)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             if (editing) KButton(S.save(), { app.store.putDoc(d.copy(md = text, updated = Store.now())); editing = false }, icon = Lucide.check)
-            else KButton(S.edit(), { text = d.md; editing = true }, kind = BtnKind.Secondary, icon = Lucide.pencil)
-            IconBtn(Lucide.share2, S.share(), { app.share(d.title + "\n\n" + MdText.strip(d.md)) })
+            else IconBtn(Lucide.pencil, S.edit(), { text = d.md; editing = true }, size = 40.dp, iconSize = 20.dp)
+            ExportMenu(app, d)
         }
-        Spacer(Modifier.height(Space.x2))
-        FadeEdgeRow { Row(horizontalArrangement = Arrangement.spacedBy(Space.x2)) {
-            KChip(S.export() + " PDF", icon = Lucide.download, onClick = { shareFile(Exporter.pdf(app.ctx, d), "application/pdf") })
-            KChip(S.export() + " DOCX", icon = Lucide.download, onClick = { shareFile(Exporter.docx(app.ctx, d), "application/vnd.openxmlformats-officedocument.wordprocessingml.document") })
-            KChip(S.export() + " MD", icon = Lucide.download, onClick = { shareFile(Exporter.md(app.ctx, d), "text/markdown") })
-        } }
-        Spacer(Modifier.height(Space.x4))
         if (editing) KInput(text, { text = it }, S.edit(), Modifier.fillMaxWidth(), singleLine = false, maxLines = 40)
-        else Markdown(d.md, sources = d.sources, onToggle = { nth, checked -> app.store.putDoc(d.copy(md = toggleCheck(d.md, nth, checked), updated = Store.now())) })
+        else Markdown(d.md, sources = d.sources, onToggle = { nth, checked -> app.store.putDoc(d.copy(md = toggleCheck(d.md, nth, checked), updated = Store.now())) },
+            onClash = if (d.kind == DocKind.Brief) { k, keepA -> app.keepClash(d.id, k, keepA) } else null)
         if (d.sources.isNotEmpty()) { Spacer(Modifier.height(Space.x4)); SourceChips(d.sources) { app.k.bridge.open(it.url) } }
     }
 }

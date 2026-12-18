@@ -222,13 +222,13 @@ private fun HoldButton(label: String, hint: String, ms: Int, bg: Color, fg: Colo
 private fun Modifier.matchParentSizeFraction(f: Float) = this.fillMaxHeight().fillMaxWidth(f.coerceIn(0f, 1f))
 
 @Composable
-fun IconBtn(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = K.c.inkSoft, bg: Color = Color.Transparent) {
+fun IconBtn(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = K.c.inkSoft, bg: Color = Color.Transparent, size: Dp = 44.dp, iconSize: Dp = 22.dp) {
     val src = remember { MutableInteractionSource() }
     val haptic = rememberHaptics()
-    Box(modifier.pressScale(src).size(44.dp).clip(CircleShape).background(bg)
+    Box(modifier.pressScale(src).size(size).clip(CircleShape).background(bg)
         .clickable(interactionSource = src, indication = null, role = Role.Button) { haptic.tap(); onClick() }
         .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+        Icon(icon, null, tint = tint, modifier = Modifier.size(iconSize))
     }
 }
 

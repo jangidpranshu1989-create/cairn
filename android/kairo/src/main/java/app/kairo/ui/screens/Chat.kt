@@ -60,7 +60,7 @@ fun ChatScreen(app: AppState) {
                 // The newest reply gets Regenerate. A new chat has only the user's message until the reply arrives.
                 val lastReply = msgs.lastOrNull { it.role == "assistant" || it.role == "error" }?.id
                 items(msgs, key = { it.id }) { m -> Message(app, chat!!, m, runs, m.id == lastReply) }
-                if (app.thinking) item { Row(verticalAlignment = Alignment.CenterVertically) { Mascot(MascotState.Thinking, 28.dp); Spacer(Modifier.width(Space.x2)); Skeleton(Modifier.width(160.dp).height(14.dp)) } }
+                if (app.thinking) item(key = "live") { LiveActivity(app.live.toList()) }
             }
         }
         Composer(app)
@@ -96,18 +96,25 @@ private fun Message(app: AppState, chat: Chat, m: Msg, runs: List<Run>, last: Bo
             KButton(S.tryAgain(), { app.regenerate(chat.id) }, kind = BtnKind.Text, icon = Lucide.refreshCw)
         }
         else -> Column(verticalArrangement = Arrangement.spacedBy(Space.x2)) {
+            if (m.steps.isNotEmpty()) StepsSummary(m.steps, m.sources.size)
             Markdown(m.text, sources = m.sources)
+            if (m.kind == "brief") m.docId?.let { BriefInline(app, it) }
+            m.files.forEach { FileCard(app, it) }
+            if (m.kind != "brief" && m.files.none { it.docId == m.docId }) m.docId?.let { DocCard(app, it) }
+            Offers(app, chat, m)
             m.runId?.let { id -> runs.firstOrNull { it.id == id }?.let { RunCard(app, it, primary = false) } }
             m.remembered?.let { mid -> if (app.store.memory.value.any { it.id == mid }) Row(verticalAlignment = Alignment.CenterVertically) {
                 KChip(S.rememberedChip(), tone = ChipTone.AI, icon = Lucide.brain); Spacer(Modifier.width(Space.x2))
                 KButton(S.undo(), { app.store.forget(mid) }, kind = BtnKind.Text) } }
             SourceChips(m.sources) { app.k.bridge.open(it.url) }
-            Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
-                IconBtn(Lucide.copy, S.copy(), { clip.setText(AnnotatedString(MdText.strip(m.text))); app.toast(S.copied()) })
-                IconBtn(Lucide.volume2, S.speak(), { app.voice.speak(MdText.strip(m.text)) })
-                IconBtn(Lucide.thumbsUp, S.like(), { app.store.updateChat(chat.id) { ch -> ch.copy(messages = ch.messages.map { if (it.id == m.id) it.copy(liked = !it.liked) else it }) } }, tint = if (m.liked) c.accentAI else c.inkSoft)
-                IconBtn(Lucide.share2, S.share(), { app.share(MdText.strip(m.text)) })
-                if (last) IconBtn(Lucide.refreshCw, S.regenerate(), { app.regenerate(chat.id) })
+            // Copy / speak / like / share / regenerate only under the latest reply, and small, so older answers stay clean.
+            if (last) Row(horizontalArrangement = Arrangement.spacedBy(0.dp), modifier = Modifier.offset(x = (-8).dp)) {
+                val sz = 40.dp; val ic = 18.dp
+                IconBtn(Lucide.copy, S.copy(), { clip.setText(AnnotatedString(MdText.strip(m.text))); app.toast(S.copied()) }, size = sz, iconSize = ic)
+                IconBtn(Lucide.volume2, S.speak(), { app.voice.speak(MdText.strip(m.text)) }, size = sz, iconSize = ic)
+                IconBtn(Lucide.thumbsUp, S.like(), { app.store.updateChat(chat.id) { ch -> ch.copy(messages = ch.messages.map { if (it.id == m.id) it.copy(liked = !it.liked) else it }) } }, tint = if (m.liked) c.accentAI else c.inkSoft, size = sz, iconSize = ic)
+                IconBtn(Lucide.share2, S.share(), { app.share(MdText.strip(m.text)) }, size = sz, iconSize = ic)
+                IconBtn(Lucide.refreshCw, S.regenerate(), { app.regenerate(chat.id) }, size = sz, iconSize = ic)
             }
         }
     }

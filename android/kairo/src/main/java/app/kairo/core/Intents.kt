@@ -58,11 +58,13 @@ object Intents {
     fun isResearch(text: String) = research.containsMatchIn(text)
 
     private val closing = Regex("(?i)^(\\s*[-*>]*\\s*)?(would you like|do you want|want me to|shall i|should i|kya (main|mai|me)|kya aap chahenge|kya aapko|chahiye to bata|bataiye agar|batao agar|let me know if|kya main .* khol)[^\\n]*\\?\\s*$|^[^\\n]*(khol(u|oon|un|dun|du)|open (a|any|one|the|that|this)?\\s*(page|link|site|source|article))[^\\n]*\\?\\s*$")
+    // A closing offer without a question mark ("Agar aap chahte hain toh main ... bata sakta hoon.") is the same thing.
+    private val offer = Regex("(?i)^(\\s*[-*>]*\\s*)?(agar (aap|aapko|tum|tumhe|chaho|chahen|chahein)\\b[^\\n]*(to|toh)\\b|if you('d| would)? (like|want|prefer)\\b|let me know if|bata(o|iye|na) agar|aur (kuch|madad) chahiye)")
     /** Drops a trailing "Want me to open a page?" style question. The answer is complete without it. */
     fun stripClosingQuestion(text: String): String {
         val lines = text.trimEnd().lines().toMutableList()
         while (lines.isNotEmpty() && lines.last().isBlank()) lines.removeAt(lines.size - 1)
-        if (lines.size > 1 && closing.containsMatchIn(lines.last())) { lines.removeAt(lines.size - 1); while (lines.isNotEmpty() && (lines.last().isBlank() || lines.last().trim() == "---")) lines.removeAt(lines.size - 1) }
+        if (lines.size > 1 && (closing.containsMatchIn(lines.last()) || offer.containsMatchIn(lines.last()))) { lines.removeAt(lines.size - 1); while (lines.isNotEmpty() && (lines.last().isBlank() || lines.last().trim() == "---")) lines.removeAt(lines.size - 1) }
         return lines.joinToString("\n")
     }
 
@@ -70,4 +72,23 @@ object Intents {
     private val fileWord = Regex("(?i)\\b(pdf|docx|word|file|document|doc|sheet|excel|ppt|paper|report)\\b|फ़ाइल|फाइल")
     /** The reply says a file is ready, but nothing was actually made this turn. */
     fun claimsFileReady(text: String) = readyClaim.containsMatchIn(text) && fileWord.containsMatchIn(text)
+}
+
+/**
+ * Keeps only search results that are about the query. A search engine can answer a bot-looking request with unrelated
+ * pages (seen on the CI emulator: bank help pages and pizza places for a solar subsidy query); those must not count as
+ * sources or reach the model. A result is relevant when its title, snippet or address has at least two of the query's
+ * distinctive words (one, if the query has only one). Queries without Latin words are not filtered.
+ */
+object Relevance {
+    private val stop = setOf("the", "and", "for", "with", "how", "what", "kya", "kaise", "kitni", "kitna", "hai", "hain", "kare", "karo", "kar",
+        "me", "mein", "aur", "ki", "ka", "ke", "ko", "se", "par", "pe", "about", "from", "this", "that", "are", "was", "best", "latest", "new",
+        "2023", "2024", "2025", "2026", "2027", "online", "official", "website", "details", "detail", "info", "information")
+    fun words(q: String): Set<String> = Regex("[a-z0-9]+").findAll(q.lowercase()).map { it.value }.filter { it.length >= 3 && it !in stop }.toSet()
+    fun relevant(query: String, title: String, snippet: String, url: String): Boolean {
+        val w = words(query); if (w.isEmpty()) return true
+        val hay = (title + " " + snippet + " " + url).lowercase()
+        val hits = w.count { hay.contains(it) }
+        return hits >= minOf(2, w.size)
+    }
 }

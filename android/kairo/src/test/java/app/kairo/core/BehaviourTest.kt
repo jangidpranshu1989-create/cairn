@@ -37,6 +37,9 @@ class BehaviourTest {
         assertEquals("## Result\n- Pixel 9 is lighter [1]\n- iPhone 16 lasts longer [2]", Intents.stripClosingQuestion(a))
         assertEquals("Done [1].", Intents.stripClosingQuestion("Done [1].\n\nWould you like me to open one of these pages?"))
         assertEquals("Done.", Intents.stripClosingQuestion("Done.\n---\nWant me to open the source link?"))
+        // Seen on the emulator: a closing offer with no question mark.
+        assertEquals("Official site 403 de raha hai [1].", Intents.stripClosingQuestion("Official site 403 de raha hai [1].\n\nAgar aap chahte hain toh main general PM Surya Ghar subsidy details bata sakta hoon."))
+        assertEquals("Done [1].", Intents.stripClosingQuestion("Done [1].\n\nIf you'd like, I can compare more phones."))
         val q = "Kaunsa phone lena hai, Pixel ya iPhone?"
         assertEquals("a single question that IS the answer stays", q, Intents.stripClosingQuestion(q))
         assertEquals("Budget kitna hai?\nPhir main options dikhata hoon.", Intents.stripClosingQuestion("Budget kitna hai?\nPhir main options dikhata hoon."))
@@ -81,5 +84,17 @@ class BehaviourTest {
         L.lang = Lang.Hinglish
         val b = BriefComposer.compose(BriefInput(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), z), LocalBriefText)
         assertFalse(b.markdown.contains("## ")); assertTrue(b.markdown.contains(LocalBriefText.calm))
+    }
+
+    /** Seen on the CI emulator: a solar subsidy search came back with bank help pages and pizza places. */
+    @Test fun unrelatedSearchResultsAreNotSources() {
+        val q = "PM Surya Ghar rooftop solar subsidy Rajasthan amount"
+        assertTrue(Relevance.relevant(q, "PM Surya Ghar: Muft Bijli Yojana", "Subsidy of Rs 30,000 per kW", "https://pmsuryaghar.gov.in/"))
+        assertTrue(Relevance.relevant(q, "Rajasthan rooftop solar subsidy 2026", "Apply via the national portal", "https://example.in/a"))
+        assertFalse(Relevance.relevant(q, "Pizza - Wikipedia", "Pizza is an Italian dish", "https://en.m.wikipedia.org/wiki/Pizza"))
+        assertFalse(Relevance.relevant(q, "HDFC Customer Care Number", "24x7 toll free", "https://www.hdfc.bank.in/contact-us/customer-care"))
+        assertFalse(Relevance.relevant(q, "Ritika Singh - IMDb", "Actress", "https://www.imdb.com/name/nm3277309/"))
+        // Hindi queries in Devanagari are not filtered (the words can't be matched against English pages).
+        assertTrue(Relevance.relevant("सोलर सब्सिडी", "Anything", "", "https://x.in"))
     }
 }

@@ -16,7 +16,11 @@ object LangDetect {
     )
     /** Roman-Hindi words that are also English or names ("do", "main", "par"): they count only in pairs, never in English sentences. */
     private val ambiguous = setOf("do", "de", "par", "bas", "har", "din", "main", "mai", "ke", "ki", "ka", "ko", "se", "le", "lo", "koi", "han", "to", "me", "na", "h", "pe", "ho", "sab", "kal")
-    private val englishOnly = Regex("(?i)\\b(the|is|are|was|what|how|please|can|could|would|should|my|your|today|tomorrow|send|show|make|find|this|that|with|for|and)\\b")
+    /** Common English words that are never Roman Hindi. */
+    private val englishWords = ("the a an is are was were be been am i you he she it we they my your his her our their this that these those what which who whom whose how why when where " +
+        "please can could would should will shall may might must give get got tell show send make find book order buy want need know think help tips three two one four five " +
+        "today tomorrow yesterday morning evening night time day week early late wake up down out about with for and or but not no yes from into over under after before " +
+        "best good bad new old more less some any all every each other just only also very really much many few first last next weather news price cost list ideas way ways").split(" ").toSet()
 
     /** The message's language, or null when it is too short to tell (then the app setting applies). */
     fun of(text: String): Lang? {
@@ -28,9 +32,10 @@ object LangDetect {
         if (words.isEmpty()) return null
         val clear = words.count { it in strong && it !in ambiguous }
         val amb = words.count { it in ambiguous }
-        val english = englishOnly.findAll(t).count()
+        val english = words.count { it in englishWords }
         return when {
-            clear >= 2 || (clear == 1 && english <= clear + amb) -> Lang.Hinglish
+            clear >= 2 && clear * 2 >= english -> Lang.Hinglish
+            clear == 1 && english <= 2 -> Lang.Hinglish
             amb >= 2 && english == 0 -> Lang.Hinglish
             words.size <= 1 && english == 0 -> null
             else -> Lang.English

@@ -1,0 +1,76 @@
+name: Kairo device proof
+# Installs the Kairo debug APK on an Android emulator, takes light/dark screenshots at 100% and 130% font size,
+# measures cold start and frames, and fails on any crash. An emulator is not a real phone; see the PR notes.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["android/kairo/**", ".github/workflows/kairo-device.yml"]
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - name: Build debug APK
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew :kairo:assembleDebug --no-daemon
+      - name: Pillow (reads status bar pixels in the proof script)
+        run: python3 -m pip install --quiet pillow
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run on emulator (API 34)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: false
+          script: OUT=proof android/kairo/ci/device-proof.sh android/kairo/build/outputs/apk/debug/kairo-debug.apk
+      - name: Summary
+        if: always()
+        run: cat proof/summary.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: kairo-device-proof
+          path: proof/
+  e2e:
+    # Real behaviour on the emulator: real Kairo Cloud model, web search through the real Cairn browser (both debug
+    # builds from this runner share one debug key, so the browser's same-signature bridge check passes).
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - name: Build browser and Kairo debug APKs
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew :app:assembleDebug :kairo:assembleDebug --no-daemon
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run end-to-end cases (API 34)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: false
+          script: OUT=e2e android/kairo/ci/e2e-proof.sh "$(ls android/app/build/outputs/apk/debug/*.apk | head -1)" android/kairo/build/outputs/apk/debug/kairo-debug.apk
+      - name: Summary
+        if: always()
+        run: cat e2e/summary.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: kairo-e2e-proof
+          path: e2e/

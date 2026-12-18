@@ -14,9 +14,12 @@ import java.util.zip.ZipOutputStream
 /** Export a Make document as PDF (Android PdfDocument), DOCX (a minimal OOXML zip) or Markdown. No third-party SDKs. */
 object Exporter {
     fun dir(ctx: Context) = File(ctx.cacheDir, "exports").apply { mkdirs() }
+    /** Files Kairo made or downloaded for a chat: kept (not cache), shared through the same FileProvider. */
+    fun saved(ctx: Context) = File(ctx.filesDir, "files").apply { mkdirs() }
+    fun safeName(t: String) = safe(t)
     private fun safe(t: String) = t.replace(Regex("[^A-Za-z0-9\\u0900-\\u097F _-]"), "").trim().ifBlank { "kairo" }.take(60)
 
-    fun md(ctx: Context, d: Doc): File = File(dir(ctx), safe(d.title) + ".md").apply { writeText(withSources(d)) }
+    fun md(ctx: Context, d: Doc, into: File = dir(ctx)): File = File(into, safe(d.title) + ".md").apply { writeText(withSources(d)) }
 
     private fun withSources(d: Doc) = d.md + if (d.sources.isEmpty()) "" else "\n\n---\n" + d.sources.mapIndexed { i, s -> "[${i + 1}] ${s.title} — ${s.url}" }.joinToString("\n")
 
@@ -26,7 +29,7 @@ object Exporter {
     private fun marks(l: String) = l.replace(Regex("\\s?\\[(\\d{1,2})](?!\\()")) { m -> m.groupValues[1].map { sup[it - '0'] }.joinToString("") }
     fun lines(d: Doc): List<Pair<String, Boolean>> {
         val src = if (d.sources.isEmpty()) emptyList() else listOf("", "Sources:") + d.sources.mapIndexed { i, s -> "Source ${i + 1}: ${s.title} — ${s.url}" }
-        return (d.md.lines().map { marks(it) } + src).mapNotNull { raw ->
+        return (MdText.clashPlain(d.md).lines().map { marks(it) } + src).mapNotNull { raw ->
             val t = raw.trim()
             if (t.startsWith("|") && Regex("^\\|?\\s*:?-{3,}").containsMatchIn(t)) return@mapNotNull null // table separator row
             val h = t.startsWith("#")
@@ -41,8 +44,8 @@ object Exporter {
         }
     }
 
-    fun pdf(ctx: Context, d: Doc): File {
-        val f = File(dir(ctx), safe(d.title) + ".pdf"); val doc = PdfDocument()
+    fun pdf(ctx: Context, d: Doc, into: File = dir(ctx)): File {
+        val f = File(into, safe(d.title) + ".pdf"); val doc = PdfDocument()
         val w = 595; val h = 842; val m = 48
         val body = TextPaint().apply { textSize = 11f; isAntiAlias = true }
         val head = TextPaint(body).apply { textSize = 15f; isFakeBoldText = true }
@@ -58,8 +61,8 @@ object Exporter {
 
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
-    fun docx(ctx: Context, d: Doc): File {
-        val f = File(dir(ctx), safe(d.title) + ".docx")
+    fun docx(ctx: Context, d: Doc, into: File = dir(ctx)): File {
+        val f = File(into, safe(d.title) + ".docx")
         val paras = (listOf(d.title to true) + lines(d)).joinToString("") { (t, head) ->
             "<w:p>" + (if (head) "<w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr>" else "") + "<w:r>" + (if (head) "<w:rPr><w:b/><w:sz w:val=\"30\"/></w:rPr>" else "") +
                 "<w:t xml:space=\"preserve\">${esc(t)}</w:t></w:r></w:p>"

@@ -77,6 +77,16 @@ class Store(val dir: File) {
     @Synchronized fun deleteGoal(id: String) { _goals.value = _goals.value.filterNot { it.id == id }; write("goals", _goals.value.toJsonArray { it.json() }.toString()); changed() }
 
     @Synchronized fun putDoc(d: Doc) { _docs.value = listOf(d) + _docs.value.filterNot { it.id == d.id }; write("docs", _docs.value.toJsonArray { it.json() }.toString()); changed() }
+    /**
+     * Saves [d] unless the same document (same kind and title, made in the last 12 hours) is already in Make:
+     * then that one is updated in place, so asking twice or the model calling make_doc twice never leaves duplicates.
+     */
+    @Synchronized fun putDocOnce(d: Doc): Doc {
+        fun key(t: String) = t.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        val same = _docs.value.firstOrNull { it.kind == d.kind && key(it.title) == key(d.title) && d.at - it.at in 0..12 * 3_600_000L }
+        val out = same?.let { d.copy(id = it.id, at = it.at, updated = d.at) } ?: d
+        putDoc(out); return out
+    }
     @Synchronized fun deleteDoc(id: String) { _docs.value = _docs.value.filterNot { it.id == id }; write("docs", _docs.value.toJsonArray { it.json() }.toString()); changed() }
 
     @Synchronized fun putCard(c: Card) { _cards.value = listOf(c) + _cards.value.filterNot { it.id == c.id }; write("cards", _cards.value.take(200).toJsonArray { it.json() }.toString()); changed() }

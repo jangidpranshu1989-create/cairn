@@ -6,11 +6,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
-import android.os.Bundle
 import android.provider.CalendarContract
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.compose.runtime.*
@@ -49,6 +45,8 @@ class AppState(val k: Kairo, private val scope: CoroutineScope, private val laun
     var page by mutableStateOf<String?>(null) // You subpages
     var toast by mutableStateOf<ToastSpec?>(null)
     var thinking by mutableStateOf(false)
+    /** The live steps of the reply being made right now (real tool calls as they happen), for the chat's activity view. */
+    val live = mutableStateListOf<Step>()
     var online by mutableStateOf(true)
 
     fun toast(t: String, action: String? = null, seconds: Int = 4, onAction: (() -> Unit)? = null) { toast = ToastSpec(t, action, seconds, onAction) }
@@ -83,13 +81,18 @@ class AppState(val k: Kairo, private val scope: CoroutineScope, private val laun
     }
 
     private fun reply(id: String, speak: Boolean) {
-        thinking = true
+        val ask = store.chat(id)?.messages?.lastOrNull { it.role == "user" }?.text.orEmpty()
+        // "Daily brief bhejna": Kairo already has everything for it, so it shows today's brief instead of asking anything.
+        if (app.kairo.core.Intents.isBrief(ask)) { briefInChat(id, ask); return }
+        thinking = true; live.clear()
         scope.launch {
             val c = store.chat(id) ?: return@launch
-            val r = runCatching { withContext(Dispatchers.IO) { k.agent.chatTurn(id, c.messages, c.channel) } }
+            val r = runCatching { withContext(Dispatchers.IO) { k.agent.chatTurn(id, c.messages, c.channel) { st -> scope.launch(Dispatchers.Main) { live += st } } } }
             thinking = false
             r.onSuccess { rep ->
-                store.updateChat(id) { ch -> ch.copy(messages = ch.messages + Msg(Store.id(), "assistant", rep.text.ifBlank { S.errGeneric() }, Store.now(), rep.sources, rep.runId, remembered = rep.remembered?.id), updated = Store.now()) }
+                store.updateChat(id) { ch -> ch.copy(messages = ch.messages + Msg(Store.id(), "assistant", rep.text.ifBlank { S.errGeneric() }, Store.now(), rep.sources, rep.runId, remembered = rep.remembered?.id,
+                    steps = rep.steps, files = rep.files, docId = rep.docId), updated = Store.now()) }
+                live.clear()
                 rep.remembered?.let { m -> toast(S.rememberedChip() + ": " + m.text.take(40), S.undo(), 6) { store.forget(m.id) } }
                 if (speak) voice.speak(MdText.strip(rep.text))
             }.onFailure { e ->
@@ -97,6 +100,67 @@ class AppState(val k: Kairo, private val scope: CoroutineScope, private val laun
                 store.updateChat(id) { ch -> ch.copy(messages = ch.messages + Msg(Store.id(), "error", msg, Store.now()), updated = Store.now()) }
             }
         }
+    }
+
+    /** Today's brief, made now from what Kairo knows, shown inline; then one-tap daily times. */
+    private fun briefInChat(id: String, ask: String) {
+        val lang = k.agent.replyLang(ask)
+        thinking = true; live.clear(); live += Step("look", S.dailyBrief.of(lang), Store.now())
+        scope.launch {
+            val d = runCatching { withContext(Dispatchers.IO) { app.kairo.system.Proactive(k).brief(notify = false) } }
+            thinking = false; live.clear()
+            d.onSuccess { doc ->
+                val s = store.settings.value; val cur = "%02d:%02d".format(s.briefHour, s.briefMinute)
+                val times = (listOf(cur) + listOf("07:00", "07:30", "08:00", "09:00")).distinct().sorted().take(4)
+                store.updateChat(id) { ch -> ch.copy(messages = ch.messages + Msg(Store.id(), "assistant", S.briefHere.of(lang), Store.now(), docId = doc.id, kind = "brief",
+                    offers = times.map { "time:$it" } + "no"), updated = Store.now()) }
+            }.onFailure { e -> store.updateChat(id) { ch -> ch.copy(messages = ch.messages + Msg(Store.id(), "error", HumanError.of(e.message ?: e.toString())(), Store.now()), updated = Store.now()) } }
+        }
+    }
+
+    /** A one-tap reply under a message (daily brief time or "not now"). Real: the time is saved and tomorrow's brief rescheduled. */
+    fun offer(chat: String, msgId: String, offer: String) {
+        val m = store.chat(chat)?.messages?.firstOrNull { it.id == msgId } ?: return
+        val lang = k.agent.replyLang(store.chat(chat)?.messages?.lastOrNull { it.role == "user" }?.text)
+        val (userSays, answer) = if (offer.startsWith("time:")) {
+            val (h, mi) = offer.removePrefix("time:").split(":").map { it.toInt() }
+            store.settings { it.copy(briefHour = h, briefMinute = mi) }; Workers.brief(k.ctx, replace = true)
+            offer.removePrefix("time:") to S.briefSetDaily.of(lang).format(offer.removePrefix("time:"))
+        } else S.briefNoThanks.of(lang) to S.briefOkNoDaily.of(lang)
+        store.updateChat(chat) { c -> c.copy(messages = c.messages.map { if (it.id == m.id) it.copy(offers = emptyList()) else it } +
+            Msg(Store.id(), "user", userSays, Store.now()) + Msg(Store.id(), "assistant", answer, Store.now()), updated = Store.now()) }
+    }
+
+    /** "Kaunsi rakhun?": keeps one event, opens the other in the calendar app to move or remove it, and marks the clash handled. */
+    fun keepClash(docId: String, k2: app.kairo.core.BriefComposer.Clash, keepA: Boolean) {
+        val (keep, other, otherId) = if (keepA) Triple(k2.a, k2.b, k2.idB) else Triple(k2.b, k2.a, k2.idA)
+        otherId.substringBefore('@').toLongOrNull()?.let { ev ->
+            val i = Intent(Intent.ACTION_VIEW, android.content.ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, ev))
+            otherId.substringAfter('@', "").toLongOrNull()?.let { i.putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, it) }
+            if (!launcher.start(i)) toast(S.fileNoApp())
+        }
+        store.docs.value.firstOrNull { it.id == docId }?.let { d ->
+            val md = d.md.lines().joinToString("\n") { l -> if (l.trimStart().startsWith("> [!clash]") && app.kairo.core.BriefComposer.parseClash(l.trimStart().removePrefix("> [!clash]").trim()) == k2) "> [!tip] " + S.clashKept(keep, other) else l }
+            store.putDoc(d.copy(md = md, updated = Store.now()))
+        }
+    }
+
+    /** Opens a file Kairo made or downloaded with an app on the phone (PDF viewer, Docs, …). */
+    fun openFile(f: FileRef) {
+        val file = java.io.File(f.path); if (!file.isFile) { toast(S.fileNotMade()); return }
+        val uri = androidx.core.content.FileProvider.getUriForFile(k.ctx, k.ctx.packageName + ".files", file)
+        if (!launcher.start(Intent(Intent.ACTION_VIEW).setDataAndType(uri, f.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))) toast(S.fileNoApp())
+    }
+    /** Exports a Make document as a real file and opens the share sheet for it. */
+    fun exportDoc(d: Doc, fmt: String) {
+        val f = runCatching { when (fmt) { "docx" -> app.kairo.system.Exporter.docx(k.ctx, d); "md" -> app.kairo.system.Exporter.md(k.ctx, d); else -> app.kairo.system.Exporter.pdf(k.ctx, d) } }.getOrNull()
+        if (f == null || !f.isFile || f.length() == 0L) { toast(S.fileNotMade()); return }
+        shareFile(FileRef(f.name, f.absolutePath, f.length(), mimeOf(f.name), d.id)); toast(S.exported(f.name))
+    }
+    fun shareFile(f: FileRef) {
+        val file = java.io.File(f.path); if (!file.isFile) { toast(S.fileNotMade()); return }
+        val uri = androidx.core.content.FileProvider.getUriForFile(k.ctx, k.ctx.packageName + ".files", file)
+        launcher.start(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(f.mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
     }
 
     fun regenerate(id: String) {
@@ -133,40 +197,40 @@ class AppState(val k: Kairo, private val scope: CoroutineScope, private val laun
     val voice = Voice()
 
     /**
-     * Live voice: you speak, words appear as you say them (partial results), Kairo answers out loud, then listens
-     * again. Speaking or tapping while Kairo talks stops it (barge-in).
+     * Live voice with Kairo's own mic (no Google dialog): you speak, a waveform shows you are heard, Kairo stops by itself
+     * when you pause, the audio is transcribed on Kairo Cloud, and the text is sent. In live mode Kairo answers out loud
+     * and listens again. Tapping while Kairo talks stops it.
      */
     inner class Voice {
         var listening by mutableStateOf(false); var partial by mutableStateOf(""); var speaking by mutableStateOf(false); var live by mutableStateOf(false)
-        private var sr: SpeechRecognizer? = null
+        var transcribing by mutableStateOf(false)
+        private val mic = app.kairo.system.Mic(k.ctx)
+        val level get() = mic.level
         private var tts: TextToSpeech? = null
         private fun locale() = when (L.lang) { Lang.English -> Locale("en", "IN"); else -> Locale("hi", "IN") }
-
-        fun available() = SpeechRecognizer.isRecognitionAvailable(k.ctx)
+        /** Whisper language hint: Hindi and English are fixed; Hinglish is left to auto-detect. */
+        private fun sttLang() = when (L.lang) { Lang.English -> "en"; Lang.Hindi -> "hi"; Lang.Hinglish -> null }
 
         fun start(liveMode: Boolean) = launcher.requestMic {
-            live = liveMode; stopSpeaking()
-            val r = sr ?: SpeechRecognizer.createSpeechRecognizer(k.ctx).also { sr = it }
-            r.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(p: Bundle?) { listening = true; partial = "" }
-                override fun onBeginningOfSpeech() { stopSpeaking() }
-                override fun onRmsChanged(v: Float) {}
-                override fun onBufferReceived(b: ByteArray?) {}
-                override fun onEndOfSpeech() { listening = false }
-                override fun onError(e: Int) { listening = false; if (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) { if (!live) partial = "" } else live = false }
-                override fun onPartialResults(b: Bundle?) { b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { partial = it } }
-                override fun onEvent(t: Int, b: Bundle?) {}
-                override fun onResults(b: Bundle?) {
-                    listening = false
-                    val text = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                    partial = ""
-                    if (text.isNotBlank()) send(text, speakReply = live)
-                }
-            })
-            r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true).putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale().toLanguageTag()))
+            live = liveMode; stopSpeaking(); partial = ""
+            if (!mic.start(scope, onAutoStop = { finish() })) { live = false; toast(S.micBusy()); return@requestMic }
+            listening = true
         }
-        fun stop() { live = false; listening = false; runCatching { sr?.stopListening() }; stopSpeaking() }
+
+        /** Stops recording and sends what was said. */
+        fun finish() {
+            if (!listening) return
+            listening = false
+            val f = mic.stop() ?: run { if (live) live = false; return }
+            transcribing = true
+            scope.launch {
+                val r = runCatching { k.cloud.stt(f, sttLang()) }
+                transcribing = false; runCatching { f.delete() }
+                r.onSuccess { text -> if (text.isNotBlank()) send(text, speakReply = live) else { live = false; toast(S.micNoSpeech()) } }
+                 .onFailure { e -> live = false; toast(if (e is CloudException && e.quota) S.usageOut() else S.micFailed()) }
+            }
+        }
+        fun stop() { live = false; listening = false; mic.stopQuietly(); stopSpeaking() }
 
         fun speak(text: String) {
             val t = tts ?: TextToSpeech(k.ctx) { }.also { tts = it }
@@ -179,7 +243,7 @@ class AppState(val k: Kairo, private val scope: CoroutineScope, private val laun
             t.speak(text.take(3800), TextToSpeech.QUEUE_FLUSH, null, "k" + System.nanoTime())
         }
         fun stopSpeaking() { if (speaking) { runCatching { tts?.stop() }; speaking = false } }
-        fun release() { runCatching { sr?.destroy(); tts?.shutdown() } }
+        fun release() { runCatching { mic.stopQuietly(); tts?.shutdown() } }
     }
 
     // ------------------------------------------------------------- settings helpers

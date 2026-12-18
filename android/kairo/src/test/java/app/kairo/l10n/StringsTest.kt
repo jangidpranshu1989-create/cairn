@@ -37,16 +37,25 @@ class StringsTest {
         for (e in S.entries) for (l in Lang.values()) {
             val t = e.of(l).lowercase()
             typos.filter { it in t }.forEach { bad += "${e.key}/$l contains typo '$it'" }
-            // Kairo never calls itself Cairn. The only allowed mentions are the partner apps it integrates with by name.
-            if ("cairn" in t.replace("cairn browser", "").replace("cairn cloud", "")) bad += "${e.key}/$l mentions Cairn outside a partner name"
+            // Master prompt v3: zero occurrences of "Cairn" in anything the user sees.
+            if ("cairn" in t) bad += "${e.key}/$l mentions Cairn"
         }
         // Source scan for hard-coded text that slipped past the localization file.
         val root = File("src/main/java/app/kairo")
         root.walkTopDown().filter { it.extension == "kt" }.forEach { f ->
             val txt = f.readText().lowercase()
             typos.filter { it in txt }.forEach { bad += "${f.name} contains typo '$it'" }
+            // Text sent to the model must not name it either, or the model repeats it to the user.
+            Regex("\"[^\"\\n]*cairn[^\"\\n]*\"").findAll(txt).map { it.value }.filterNot { it.startsWith("\"app.cairn.") || it == BROWSER_APK_URL }
+                .forEach { bad += "${f.name} has a string literal naming Cairn: $it" }
         }
         assertTrue(bad.joinToString("\n"), bad.isEmpty())
+    }
+
+    private companion object {
+        // Not shown to the user: the browser's package id and its download link. The GitHub repo and the
+        // release asset are still named that way; renaming them would break existing installs and links.
+        const val BROWSER_APK_URL = "\"https://github.com/jangidpranshu1989-create/cairn/releases/latest/download/cairn-android.apk\""
     }
 
     @Test fun formattingFillsPlaceholders() {

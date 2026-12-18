@@ -48,6 +48,13 @@ class MainActivity : ComponentActivity(), Launcher {
         i.getStringExtra(Notifier.EXTRA_CARD)?.let { app.tab = "today" }
         i.getStringExtra(Notifier.EXTRA_TAB)?.let { app.tab = it }
         i.getStringExtra(Notifier.EXTRA_DOC)?.let { app.openDoc = it }
+        // 2x2 widget mic: open Chat already listening (after the first frame, so the permission prompt can show).
+        if (i.getBooleanExtra(Notifier.EXTRA_VOICE, false)) { i.removeExtra(Notifier.EXTRA_VOICE); window.decorView.post { app.voice.start(false) } }
+        // Debug builds only (CI end-to-end proof): skip onboarding and type a message into a fresh chat, exactly like the user would.
+        if (BuildConfig.DEBUG) {
+            i.getStringExtra("kairo.debug.name")?.let { n -> app.store.settings { it.copy(name = n, onboarded = true) } }
+            i.getStringExtra("kairo.debug.ask")?.let { q -> i.removeExtra("kairo.debug.ask"); app.tab = "chat"; app.newChat(); app.send(q) }
+        }
     }
 
     override fun start(i: Intent): Boolean = try { startActivity(i); true } catch (_: ActivityNotFoundException) { false } catch (_: SecurityException) { false }

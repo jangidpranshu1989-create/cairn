@@ -80,9 +80,16 @@ object MdText {
     }
     private fun wrap(x: String) = if (x.length <= 1 || x.all { it.isLetterOrDigit() }) x else "($x)"
 
+    /** Wide tables become cards: 4+ columns whose natural width is over 115% of the space. */
+    fun tableAsCards(cols: Int, naturalWidth: Float, available: Float) = cols >= 4 && naturalWidth > available * 1.15f
+
+    /** `> [!clash] a ¦ b ¦ 16:00 ¦ idA ¦ idB` as one plain line for previews, PDF and DOCX. */
+    fun clashPlain(md: String) = md.replace(Regex("(?m)^\\s*>\\s?\\[!clash]\\s*(.*)$")) { m ->
+        BriefComposer.parseClash(m.groupValues[1])?.let { "> [!warning] ⚠ ${it.a} × ${it.b} · ${it.at}" } ?: "" }
+
     /** Plain text for list previews and pushes: no `#`, `**`, links, code fences, tables or math source. */
     fun strip(md: String): String {
-        var s = md
+        var s = clashPlain(md)
         s = s.replace(Regex("```[\\s\\S]*?(```|$)"), " ")
         s = s.replace(Regex("\\$\\$[\\s\\S]*?(\\$\\$|$)"), " ").replace(Regex("\\\\\\[[\\s\\S]*?(\\\\\\]|$)"), " ")
         s = split(s).joinToString("") { seg -> when (seg) { is Seg.Prose -> seg.text; is Seg.InlineMath -> latexToUnicode(seg.text) ?: "…"; else -> " " } }

@@ -136,7 +136,8 @@ private inline fun AnnotatedString.Builder.link(url: String, body: AnnotatedStri
 }
 
 @Composable
-fun Markdown(md: String, modifier: Modifier = Modifier, sources: List<Source> = emptyList(), style: TextStyle = K.t.chatBody, onToggle: ((Int, Boolean) -> Unit)? = null) {
+fun Markdown(md: String, modifier: Modifier = Modifier, sources: List<Source> = emptyList(), style: TextStyle = K.t.chatBody, onToggle: ((Int, Boolean) -> Unit)? = null,
+             onClash: ((app.kairo.core.BriefComposer.Clash, Boolean) -> Unit)? = null) {
     val c = K.c; val blocks = remember(md) { MdParse.blocks(md) }
     SelectionContainer(modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.x3)) {
@@ -161,12 +162,33 @@ fun Markdown(md: String, modifier: Modifier = Modifier, sources: List<Source> = 
                         }
                     }
                 }
-                is Block.Quote -> Callout(b.kind, b.text, sources, style)
+                is Block.Quote -> if (b.kind == "clash") app.kairo.core.BriefComposer.parseClash(b.text)?.let { ClashCard(it, onClash) } ?: Unit else Callout(b.kind, b.text, sources, style)
                 is Block.Code -> Box(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(c.surfaceAlt).horizontalScroll(rememberScrollState()).padding(Space.x3)) {
                     Text(b.text, style = K.t.mono, color = c.ink) }
                 is Block.Table -> MdTable(b, sources)
                 is Block.Math -> MathBlock(b.tex)
                 Block.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
+            }
+        }
+    }
+}
+
+/** A calendar clash, shown once: both events and "Kaunsi rakhun?" with one button per event. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ClashCard(k: app.kairo.core.BriefComposer.Clash, onChoose: ((app.kairo.core.BriefComposer.Clash, Boolean) -> Unit)?) {
+    val c = K.c
+    Column(Modifier.fillMaxWidth().clip(Radii.card).background(c.warningInk.copy(alpha = 0.08f))
+        .border(1.dp, c.warningInk.copy(alpha = 0.25f), Radii.card).padding(Space.x4), verticalArrangement = Arrangement.spacedBy(Space.x2)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Lucide.triangleAlert, null, tint = c.warningInk, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(Space.x2))
+            Text(app.kairo.l10n.S.briefConflictLine(k.a, k.b, k.at), style = K.t.bodyStrong.forText(k.a + k.b), color = c.ink)
+        }
+        if (onChoose != null) {
+            Text(app.kairo.l10n.S.clashWhich(), style = K.t.body, color = c.inkSoft)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.x2), verticalArrangement = Arrangement.spacedBy(Space.x2)) {
+                app.kairo.ui.components.KButton(k.a, { onChoose(k, true) }, kind = app.kairo.ui.components.BtnKind.Secondary)
+                app.kairo.ui.components.KButton(k.b, { onChoose(k, false) }, kind = app.kairo.ui.components.BtnKind.Secondary)
             }
         }
     }
@@ -198,11 +220,31 @@ private fun MdTable(t: Block.Table, sources: List<Source>) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).border(1.dp, c.line, androidx.compose.foundation.shape.RoundedCornerShape(12.dp))) {
         // Narrow tables stretch to the full width; wide ones scroll sideways.
         val total = widths.fold(0.dp) { a, b -> a + b }; val scale = if (total < maxWidth) maxWidth / total else 1f
+        // Too wide to read side by side (4+ columns that don't fit): one card per row instead, nothing cut off.
+        if (MdText.tableAsCards(t.head.size, total.value, maxWidth.value)) { TableCards(t, sources); return@BoxWithConstraints }
         val w = widths.map { it * scale }
         Column(Modifier.horizontalScroll(rememberScrollState()).width(IntrinsicSize.Max)) {
             Row(Modifier.fillMaxWidth().background(c.surfaceAlt)) { t.head.forEachIndexed { i, h -> Text(inline(h, sources), style = K.t.bodyStrong, color = c.ink, modifier = Modifier.width(w[i]).padding(Space.x3)) } }
             t.rows.forEach { r -> Box(Modifier.fillMaxWidth().height(1.dp).background(c.line)); Row { t.head.indices.forEach { i -> val v = r.getOrElse(i) { "" }
                 Text(inline(v, sources), style = K.t.body.forText(v), color = c.ink, modifier = Modifier.width(w[i]).padding(Space.x3)) } } }
+        }
+    }
+}
+
+/** A wide table as cards: the first column is the card title, every other column is a "Header: value" line. */
+@Composable
+private fun TableCards(t: Block.Table, sources: List<Source>) {
+    val c = K.c
+    Column(Modifier.fillMaxWidth().background(c.surface).padding(Space.x2), verticalArrangement = Arrangement.spacedBy(Space.x2)) {
+        t.rows.forEach { r ->
+            Column(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(c.surfaceAlt).padding(Space.x3), verticalArrangement = Arrangement.spacedBy(Space.x1)) {
+                val first = r.getOrElse(0) { "" }
+                Text(inline(first, sources), style = K.t.bodyStrong.forText(first), color = c.ink)
+                t.head.indices.drop(1).forEach { i -> val v = r.getOrElse(i) { "" }; if (v.isNotBlank()) Row {
+                    Text(MdText.strip(t.head[i]) + ": ", style = K.t.body, color = c.inkSoft)
+                    Text(inline(v, sources), style = K.t.body.forText(v), color = c.ink)
+                } }
+            }
         }
     }
 }

@@ -43,7 +43,7 @@ fun YouScreen(app: AppState) {
 @Composable
 private fun YouHome(app: AppState) {
     val c = K.c; val s by app.store.settings.collectAsState(); val mem by app.store.memory.collectAsState(); val u by app.store.usage.collectAsState()
-    Column(Modifier.fillMaxSize().statusBarsPadding().verticalScrollSafe().padding(horizontal = Space.screen).padding(bottom = 140.dp), verticalArrangement = Arrangement.spacedBy(Space.x2)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().verticalScrollSafe().padding(horizontal = Space.screen).padding(bottom = belowTabBar()), verticalArrangement = Arrangement.spacedBy(Space.x2)) {
         ScreenTitle(S.tabYou(), sub = s.name.ifBlank { null })
         val rows = listOf(
             Triple(S.memory(), Lucide.brain, "memory") to "${mem.size}",
@@ -145,6 +145,7 @@ private fun ConnectedPage(app: AppState) {
         KCard(Modifier.fillMaxWidth(), accentEdge = if (app.k.bridge.installed()) c.accentAI else null) {
             IconLabel(Lucide.globe, S.connBrowser(), c.accentAI)
             Text(if (app.k.bridge.installed()) S.connBrowserOn() else S.connBrowserOff(), style = K.t.body, color = c.ink)
+            if (!app.k.bridge.installed()) { Spacer(Modifier.height(Space.x3)); KButton(S.installBrowser(), { app.k.bridge.install() }, kind = BtnKind.Secondary, icon = Lucide.globe) }
         }
         Text(S.perAccount(), style = K.t.caption, color = c.inkSoft)
         SectionHeader(S.connEmail()); Text(S.connEmailSub(), style = K.t.caption, color = c.inkSoft)

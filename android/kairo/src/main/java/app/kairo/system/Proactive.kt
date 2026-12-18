@@ -3,6 +3,7 @@ package app.kairo.system
 import android.content.Context
 import app.kairo.core.*
 import app.kairo.data.*
+import app.kairo.l10n.L
 import app.kairo.l10n.S
 import org.json.JSONObject
 import java.time.LocalDate
@@ -85,7 +86,8 @@ class Proactive(private val k: Kairo) {
     }
 
     /** Builds today's brief from what Kairo already knows (no AI call, so it always arrives) and saves it in Make. */
-    fun brief(): Doc {
+    /** [notify] false when the user asked for it in chat: it shows right there, no push. */
+    fun brief(notify: Boolean = true): Doc {
         val since = System.currentTimeMillis() - 24 * 3_600_000L
         val recent = store.cards.value.filter { it.at >= since && !it.dismissed }
         fun p(c: Card) = runCatching { JSONObject(c.payload) }.getOrElse { JSONObject() }
@@ -102,9 +104,9 @@ class Proactive(private val k: Kairo) {
         store.putDoc(d)
         store.putCard(Card("brief-" + today(), Trigger.Brief.name, S.dailyBrief(), b.bullets.joinToString("\n"), S.nBriefWhy("%d:%02d".format(store.settings.value.briefHour, store.settings.value.briefMinute)),
             System.currentTimeMillis(), listOf("open"), JSONObject().put("t", "brief").put("doc", d.id).put("glance", b.glance).toString(), pushed = true))
-        k.notifier.brief(d.id, b.glance, S.nBriefWhy("%d:%02d".format(store.settings.value.briefHour, store.settings.value.briefMinute)))
+        if (notify) k.notifier.brief(d.id, b.glance, S.nBriefWhy("%d:%02d".format(store.settings.value.briefHour, store.settings.value.briefMinute)))
         store.audit.append(AuditLog.Type.Notify, "-", "brief delivered ${today()}")
-        prefs.edit().putString("last_brief", today()).apply()
+        if (notify) prefs.edit().putString("last_brief", today()).apply()
         return d
     }
 }
@@ -114,7 +116,14 @@ object LocalBriefText : BriefText {
     override val title get() = S.dailyBrief(); override val hCalendar get() = S.briefCalendar(); override val hEmails get() = S.briefEmails()
     override val hTasks get() = S.briefTasks(); override val hMoney get() = S.briefMoney(); override val hBatched get() = S.briefBatched(); override val hProud get() = S.briefProud()
     override val none get() = S.briefNothing(); override val allDay get() = S.briefAllDay(); override val calm get() = S.briefCalm(); override val proudDefault get() = S.briefProudDefault()
-    override fun glance(events: Int, replies: Int, tasks: Int, bills: Int) = S.briefGlanceLine(events, replies, tasks, bills)
+    /** Only the counts that aren't zero: "Aaj 3 meeting aur 1 kaam." (no "0 bill"). */
+    override fun glance(events: Int, replies: Int, tasks: Int, bills: Int): String {
+        val parts = listOfNotNull(events.takeIf { it > 0 }?.let { S.glanceEvents(it) }, replies.takeIf { it > 0 }?.let { S.glanceReplies(it) },
+            tasks.takeIf { it > 0 }?.let { S.glanceTasks(it) }, bills.takeIf { it > 0 }?.let { S.glanceBills(it) })
+        if (parts.isEmpty()) return calm
+        val list = if (parts.size == 1) parts[0] else parts.dropLast(1).joinToString(", ") + " " + S.glanceAnd() + " " + parts.last()
+        return S.glanceToday() + (if (L.lang == app.kairo.l10n.Lang.English) ": " else " ") + list + if (L.lang == app.kairo.l10n.Lang.Hindi) "।" else "."
+    }
     override fun conflict(a: String, b: String, at: String) = S.briefConflictLine(a, b, at)
     override fun firstEvent(title: String, at: String) = S.briefFirstLine(title, at)
     override fun reply(from: String, subject: String) = S.briefReplyLine(from, subject)

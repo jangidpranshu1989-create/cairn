@@ -35,7 +35,7 @@ fun TasksScreen(app: AppState) {
         runs.filter { it.active || it.status == RunStatus.Paused },
         runs.filter { it.status == RunStatus.Done || it.status == RunStatus.Cancelled },
     )
-    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(start = Space.screen, end = Space.screen, bottom = 140.dp), verticalArrangement = Arrangement.spacedBy(Space.x3)) {
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(start = Space.screen, end = Space.screen, bottom = belowTabBar()), verticalArrangement = Arrangement.spacedBy(Space.x3)) {
         item { ScreenTitle(S.tabTasks()) }
         item { Row(horizontalArrangement = Arrangement.spacedBy(Space.x2)) {
             listOf(S.tasksNeedsYou(), S.tasksRunning(), S.tasksDone()).forEachIndexed { i, l -> KChip("$l · ${lists[i].size}", selected = filter == i, tone = if (filter == i) ChipTone.Primary else ChipTone.Neutral, onClick = { filter = i }) }

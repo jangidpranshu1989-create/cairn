@@ -20,7 +20,7 @@ import app.kairo.l10n.S
 class Notifier(private val ctx: Context) {
     companion object {
         const val CH_TASKS = "kairo_tasks"; const val CH_PROACTIVE = "kairo_proactive"; const val CH_BRIEF = "kairo_brief"; const val CH_RUNNING = "kairo_running"
-        const val EXTRA_RUN = "run"; const val EXTRA_CARD = "card"; const val EXTRA_TAB = "tab"; const val EXTRA_DOC = "doc"
+        const val EXTRA_RUN = "run"; const val EXTRA_CARD = "card"; const val EXTRA_TAB = "tab"; const val EXTRA_DOC = "doc"; const val EXTRA_VOICE = "voice"
     }
     /** Channels are created on first use, not at app start (keeps cold start light). */
     private val channels by lazy {

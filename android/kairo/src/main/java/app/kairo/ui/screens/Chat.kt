@@ -60,11 +60,13 @@ fun ChatScreen(app: AppState) {
                 // The newest reply gets Regenerate. A new chat has only the user's message until the reply arrives.
                 val lastReply = msgs.lastOrNull { it.role == "assistant" || it.role == "error" }?.id
                 items(msgs, key = { it.id }) { m -> Message(app, chat!!, m, runs, m.id == lastReply) }
-                if (app.thinking) item { Row(verticalAlignment = Alignment.CenterVertically) { Mascot(MascotState.Thinking, 28.dp); Spacer(Modifier.width(Space.x2)); Skeleton(Modifier.width(160.dp).height(14.dp)) } }
+                if (app.thinking) item(key = "live") { LiveActivity(app.live.toList()) }
             }
         }
         Composer(app)
-        Spacer(Modifier.height(96.dp))
+        // Keyboard open: the tab bar hides behind it, so the composer sits just above the keys. Closed: clear the tab bar.
+        @OptIn(ExperimentalLayoutApi::class) val ime = WindowInsets.isImeVisible
+        Spacer(Modifier.height(if (ime) Space.x2 else belowTabBar(withFab = false)))
     }
     if (history) HistorySheet(app) { history = false }
 }
@@ -94,18 +96,25 @@ private fun Message(app: AppState, chat: Chat, m: Msg, runs: List<Run>, last: Bo
             KButton(S.tryAgain(), { app.regenerate(chat.id) }, kind = BtnKind.Text, icon = Lucide.refreshCw)
         }
         else -> Column(verticalArrangement = Arrangement.spacedBy(Space.x2)) {
+            if (m.steps.isNotEmpty()) StepsSummary(m.steps, m.sources.size)
             Markdown(m.text, sources = m.sources)
+            if (m.kind == "brief") m.docId?.let { BriefInline(app, it) }
+            m.files.forEach { FileCard(app, it) }
+            if (m.kind != "brief" && m.files.none { it.docId == m.docId }) m.docId?.let { DocCard(app, it) }
+            Offers(app, chat, m)
             m.runId?.let { id -> runs.firstOrNull { it.id == id }?.let { RunCard(app, it, primary = false) } }
             m.remembered?.let { mid -> if (app.store.memory.value.any { it.id == mid }) Row(verticalAlignment = Alignment.CenterVertically) {
                 KChip(S.rememberedChip(), tone = ChipTone.AI, icon = Lucide.brain); Spacer(Modifier.width(Space.x2))
                 KButton(S.undo(), { app.store.forget(mid) }, kind = BtnKind.Text) } }
             SourceChips(m.sources) { app.k.bridge.open(it.url) }
-            Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
-                IconBtn(Lucide.copy, S.copy(), { clip.setText(AnnotatedString(MdText.strip(m.text))); app.toast(S.copied()) })
-                IconBtn(Lucide.volume2, S.speak(), { app.voice.speak(MdText.strip(m.text)) })
-                IconBtn(Lucide.thumbsUp, S.like(), { app.store.updateChat(chat.id) { ch -> ch.copy(messages = ch.messages.map { if (it.id == m.id) it.copy(liked = !it.liked) else it }) } }, tint = if (m.liked) c.accentAI else c.inkSoft)
-                IconBtn(Lucide.share2, S.share(), { app.share(MdText.strip(m.text)) })
-                if (last) IconBtn(Lucide.refreshCw, S.regenerate(), { app.regenerate(chat.id) })
+            // Copy / speak / like / share / regenerate only under the latest reply, and small, so older answers stay clean.
+            if (last) Row(horizontalArrangement = Arrangement.spacedBy(0.dp), modifier = Modifier.offset(x = (-8).dp)) {
+                val sz = 40.dp; val ic = 18.dp
+                IconBtn(Lucide.copy, S.copy(), { clip.setText(AnnotatedString(MdText.strip(m.text))); app.toast(S.copied()) }, size = sz, iconSize = ic)
+                IconBtn(Lucide.volume2, S.speak(), { app.voice.speak(MdText.strip(m.text)) }, size = sz, iconSize = ic)
+                IconBtn(Lucide.thumbsUp, S.like(), { app.store.updateChat(chat.id) { ch -> ch.copy(messages = ch.messages.map { if (it.id == m.id) it.copy(liked = !it.liked) else it }) } }, tint = if (m.liked) c.accentAI else c.inkSoft, size = sz, iconSize = ic)
+                IconBtn(Lucide.share2, S.share(), { app.share(MdText.strip(m.text)) }, size = sz, iconSize = ic)
+                IconBtn(Lucide.refreshCw, S.regenerate(), { app.regenerate(chat.id) }, size = sz, iconSize = ic)
             }
         }
     }
@@ -116,19 +125,20 @@ private fun Composer(app: AppState) {
     val c = K.c; var text by remember { mutableStateOf("") }
     val v = app.voice
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.x4)) {
-        if (v.listening || v.partial.isNotBlank()) Row(Modifier.padding(bottom = Space.x2), verticalAlignment = Alignment.CenterVertically) {
-            Mascot(MascotState.Listening, 28.dp); Spacer(Modifier.width(Space.x2))
-            Text(v.partial.ifBlank { S.listening() }, style = K.t.body.forText(v.partial), color = c.accentAI, modifier = Modifier.weight(1f))
-            KButton(S.tapToStop(), { v.stop() }, kind = BtnKind.Text)
+        if (v.listening || v.transcribing) Row(Modifier.padding(bottom = Space.x2).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+            Mascot(if (v.listening) MascotState.Listening else MascotState.Thinking, 28.dp); Spacer(Modifier.width(Space.x2))
+            if (v.listening) Waveform(v.level, Modifier.weight(1f).height(32.dp))
+            else Text(S.transcribing(), style = K.t.body, color = c.accentAI, modifier = Modifier.weight(1f))
+            if (v.listening) IconBtn(Lucide.x, S.cancel(), { v.stop() })
         }
         Row(verticalAlignment = Alignment.Bottom) {
             KInput(text, { text = it }, S.composerHint(), Modifier.weight(1f), singleLine = false, ime = ImeAction.Default, maxLines = 6)
             Spacer(Modifier.width(Space.x2))
             AnimatedContent(text.isNotBlank(), label = "mic-send") { hasText ->
                 Box(Modifier.size(52.dp).clip(CircleShape).background(if (hasText) c.primary else c.surfaceAlt)
-                    .clickable(role = Role.Button) { if (hasText) { app.send(text); text = "" } else if (v.listening) v.stop() else v.start(false) }
-                    .semantics { contentDescription = if (hasText) S.send() else S.voice() }, contentAlignment = Alignment.Center) {
-                    Icon(if (hasText) Lucide.arrowUp else Lucide.mic, null, tint = if (hasText) c.onPrimary else if (v.listening) c.accentAI else c.ink, modifier = Modifier.size(22.dp))
+                    .clickable(role = Role.Button) { if (hasText) { app.send(text); text = "" } else if (v.listening) v.finish() else if (!v.transcribing) v.start(false) }
+                    .semantics { contentDescription = if (hasText || v.listening) S.send() else S.voice() }, contentAlignment = Alignment.Center) {
+                    Icon(if (hasText || v.listening) Lucide.arrowUp else Lucide.mic, null, tint = if (hasText) c.onPrimary else if (v.listening) c.accentAI else c.ink, modifier = Modifier.size(22.dp))
                 }
             }
         }
@@ -157,6 +167,24 @@ private fun HistorySheet(app: AppState, onClose: () -> Unit) {
                 KRow(x.title, subtitle = (x.channel?.let { "# $it · " } ?: "") + dayTime(x.updated), icon = Lucide.messageSquareText, onClick = { app.chatId = x.id; onClose() },
                     trailing = { IconBtn(Lucide.trash2, S.revoke(), { app.store.deleteChat(x.id) }) })
             }
+        }
+    }
+}
+
+/** Live mic level as soft rounded bars (newest on the right), so you can see Kairo hears you. */
+@Composable
+private fun Waveform(level: kotlinx.coroutines.flow.StateFlow<Float>, modifier: Modifier) {
+    val c = K.c
+    val bars = remember { mutableStateListOf<Float>().apply { repeat(28) { add(0f) } } }
+    LaunchedEffect(level) { level.collect { lv -> bars.removeAt(0); bars.add(lv) } }
+    val reduce = K.prefs.reduceMotion
+    androidx.compose.foundation.Canvas(modifier.semantics { contentDescription = S.listening() }) {
+        val n = bars.size; val gap = size.width / n; val w = (gap * 0.55f).coerceAtMost(6.dp.toPx())
+        for (i in 0 until n) {
+            val lv = if (reduce) 0.3f else bars[i]
+            val h = (size.height * (0.12f + 0.88f * kotlin.math.sqrt(lv))).coerceAtLeast(w)
+            drawRoundRect(c.accentAI.copy(alpha = 0.35f + 0.65f * (i + 1) / n), topLeft = androidx.compose.ui.geometry.Offset(i * gap + (gap - w) / 2, (size.height - h) / 2),
+                size = androidx.compose.ui.geometry.Size(w, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(w / 2))
         }
     }
 }

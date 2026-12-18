@@ -24,7 +24,9 @@ class AgentTest {
         val calls = ArrayList<Pair<String, JSONObject>>()
         var failNext = ArrayList<String>()
         var page: (String, JSONObject) -> JSONObject = { _, _ -> JSONObject().put("url", "https://blinkit.com/").put("title", "Blinkit").put("text", "Groceries in minutes") }
-        override suspend fun search(query: String) = JSONObject().put("results", JSONArray().put(JSONObject().put("title", "Amul").put("url", "https://amul.com").put("snippet", "milk ₹27")))
+        var searches = ArrayList<String>()
+        var results: (String) -> JSONObject = { _ -> JSONObject().put("results", JSONArray().put(JSONObject().put("title", "Amul").put("url", "https://amul.com").put("snippet", "milk ₹27"))) }
+        override suspend fun search(query: String): JSONObject { searches += query; return results(query) }
         override suspend fun browse(session: String, action: String, extra: JSONObject): JSONObject {
             calls += action to JSONObject(extra.toString())
             if (failNext.isNotEmpty()) throw IllegalStateException(failNext.removeAt(0))
@@ -40,6 +42,9 @@ class AgentTest {
         override fun calendar(fromDays: Int, days: Int) = emptyList<CalEvent>()
         override fun calendarAllowed() = false
         override fun addGoal(g: Goal) {}
+        /** Real files in a temp folder, like the phone's exporter: the agent must check they exist. */
+        var exportDir: java.io.File? = null
+        override fun export(d: Doc, format: String): java.io.File? = exportDir?.let { java.io.File(it, d.title.replace(" ", "_") + "." + format).apply { writeText(d.md) } }
     }
     private var n = 0
     private fun call(name: String, args: JSONObject) = JSONObject().put("role", "assistant").put("content", JSONObject.NULL)
@@ -193,5 +198,96 @@ class AgentTest {
         assertFalse("OTP dropped after use", vault.otps.containsKey(h))
         agent.work(run.id)
         assertFalse("OTP never reaches the model", store.run(run.id)!!.checkpoint.toString().contains("482913") || t.third.seen.any { it.contains("482913") })
+    }
+
+    // ------------------------------------------------------------------ behaviour fixes (scripted model, real agent code)
+    private fun msgs(vararg t: String) = t.map { Msg(Store.id(), "user", it, Store.now()) }
+
+    @Test fun replyLanguageMirrorsTheUserNotTheSetting() = runBlocking {
+        val (agent, _, t) = setup(say("Haan, aaj ka mausam saaf hai."))
+        app.kairo.l10n.L.lang = app.kairo.l10n.Lang.English // the app is set to English...
+        agent.chatTurn("c1", msgs("aaj mausam kaisa hai?"), null) // ...but the user writes Hinglish
+        val sys = JSONArray(t.third.seen[0]).getJSONObject(0).getString("content")
+        assertTrue(sys, sys.contains("Reply in Hinglish")); assertTrue(sys.contains("their last message is in Hinglish"))
+        assertTrue(sys.contains("Never ask what Kairo already knows"))
+        val (agent2, _, t2) = setup(say("Sunny."))
+        app.kairo.l10n.L.lang = app.kairo.l10n.Lang.Hinglish
+        agent2.chatTurn("c2", msgs("kal ka plan", "What is the weather today?"), null)
+        assertTrue(JSONArray(t2.third.seen[0]).getJSONObject(0).getString("content").contains("Reply in English"))
+    }
+
+    @Test fun unrelatedSearchResultsAreDroppedBeforeTheModelSeesThem() = runBlocking {
+        val (agent, _, t) = setup(call("web_search", JSONObject().put("query", "PM Surya Ghar solar subsidy")), say("Subsidy per kW milti hai [1]."))
+        val (bridge, _, script) = t
+        bridge.results = { _ -> JSONObject().put("results", JSONArray()
+            .put(JSONObject().put("title", "PM Surya Ghar subsidy").put("url", "https://pmsuryaghar.gov.in/").put("snippet", "solar rooftop subsidy per kW"))
+            .put(JSONObject().put("title", "Pizza - Wikipedia").put("url", "https://en.m.wikipedia.org/wiki/Pizza").put("snippet", "Italian dish"))) }
+        val r = agent.chatTurn("c", msgs("PM Surya Ghar solar subsidy kitni hai"), null) {}
+        assertEquals(listOf("https://pmsuryaghar.gov.in/"), r.sources.map { it.url })
+        assertTrue(script.seen.last().contains("pmsuryaghar.gov.in")); assertFalse(script.seen.last().contains("Pizza"))
+    }
+
+    @Test fun researchNeedsEightSourcesPlanCitationsAndStreamsEverySteplive() = runBlocking {
+        val (agent, _, t) = setup(
+            call("update_plan", JSONObject().put("sentence", "Specs, battery, camera aur price check karunga")),
+            call("web_search", JSONObject().put("query", "iPhone 16 vs Pixel 9 specs")),
+            say("Pixel 9 halka hai [1]."), // too early: 3 sources only
+            call("web_search", JSONObject().put("query", "iPhone 16 battery test")),
+            call("web_search", JSONObject().put("query", "Pixel 9 price India")),
+            call("browse", JSONObject().put("action", "open").put("url", "https://www.gsmarena.com/compare")),
+            say("## Faisla\n- Pixel 9 halka hai [1]\n- iPhone 16 ki battery lambi [4]\n- Pixel 9 India mein sasta [7]\n\nKya main inme se koi page khol doon?"),
+        )
+        val (bridge, _, script) = t
+        var q = 0
+        bridge.results = { query -> q++; JSONObject().put("results", JSONArray().apply { repeat(3) { i -> put(JSONObject().put("title", "$query $i").put("url", "https://site$q-$i.example/a").put("snippet", "fact $i")) } }) }
+        bridge.page = { _, _ -> JSONObject().put("url", "https://www.gsmarena.com/compare").put("title", "GSMArena compare").put("text", "Pixel 9: 198 g. iPhone 16: 170 g.") }
+        val live = ArrayList<Step>()
+        val r = agent.chatTurn("c1", msgs("iPhone 16 vs Pixel 9 compare karo"), null) { live += it }
+        assertEquals("3 searches, all run", 3, bridge.searches.size)
+        assertTrue("at least 8 distinct sources", r.sources.map { it.url }.distinct().size >= 8)
+        val nudge = script.seen.any { it.contains("research needs at least 8") }; assertTrue("Kairo pushed back when the model answered with 3 sources", nudge)
+        assertTrue(script.seen[0].contains("Research mode"))
+        assertFalse("closing question removed", r.text.contains("khol doon"))
+        assertTrue(r.text.contains("[4]") && r.text.contains("[7]"))
+        // numbering is global across searches: result 1 of the 2nd search is [4], so citations point at the right source
+        assertTrue(script.seen.last().contains("[4] iPhone 16 battery test 0"))
+        assertEquals(live, r.steps)
+        val kinds = live.map { it.kind }
+        assertEquals("think", kinds.first()); assertTrue(kinds.indexOf("plan") < kinds.indexOf("search"))
+        assertTrue(live.any { it.kind == "search" && it.text.contains("iPhone 16 vs Pixel 9 specs") })
+        assertTrue(live.any { it.kind == "read" && it.text.contains("gsmarena.com") })
+        assertEquals("source count grows after each search", listOf("3", "6", "9"), live.filter { it.kind == "found" }.map { it.text.substringBefore(' ') })
+        assertEquals("plus the page read = 10", 10, r.sources.size)
+    }
+
+    @Test fun fileIsReadyOnlyWhenItExistsAndMakeHasNoDuplicates() = runBlocking {
+        val dir = Files.createTempDirectory("files").toFile()
+        val doc = JSONObject().put("format", "pdf").put("title", "Climate Notes").put("markdown", "# Climate\nCO2 is 420 ppm [1].")
+        val (agent, store, t) = setup(call("make_file", doc), say("PDF ready hai."), call("make_file", JSONObject(doc.toString()).put("markdown", "# Climate v2")), say("Updated PDF ready."))
+        t.second.exportDir = dir
+        val r = agent.chatTurn("c1", msgs("climate change pe PDF bana do"), null)
+        assertEquals(1, r.files.size); val f = java.io.File(r.files[0].path)
+        assertTrue(f.isFile); assertEquals(f.length(), r.files[0].size); assertTrue(r.files[0].size > 0); assertEquals("application/pdf", r.files[0].mime)
+        assertEquals("PDF ready hai.", r.text)
+        agent.chatTurn("c1", msgs("climate change pe PDF bana do", "thoda update karo"), null)
+        assertEquals("asking twice updates the same doc in Make", 1, store.docs.value.count { it.title == "Climate Notes" })
+        assertEquals("# Climate v2", store.docs.value.first { it.title == "Climate Notes" }.md)
+    }
+
+    @Test fun whenExportFailsKairoNeverSaysReady() = runBlocking {
+        val (agent, _, t) = setup(call("make_file", JSONObject().put("format", "pdf").put("title", "X").put("markdown", "x")), say("Aapki PDF ready hai!"))
+        t.second.exportDir = null // export fails
+        val r = agent.chatTurn("c1", msgs("PDF bana do"), null)
+        assertTrue(r.files.isEmpty()); assertTrue(t.third.seen.last().contains("File NOT created"))
+        // the model ignored the tool and still said ready: there is a doc in Make, but no file, so the file guard adds the honest line
+        val (agent2, _, _) = setup(say("Aapki PDF ready hai!"))
+        val r2 = agent2.chatTurn("c2", msgs("PDF bana do"), null)
+        assertTrue(r2.text, r2.text.contains(app.kairo.l10n.S.fileNotMade.of(app.kairo.l10n.Lang.Hinglish)))
+    }
+
+    @Test fun downloadsAreVerifiedAndFailuresAreHonest() = runBlocking {
+        val (agent, _, t) = setup(call("download_file", JSONObject().put("url", "http://insecure.example/p.pdf")), say("Nahi ho paya."))
+        val r = agent.chatTurn("c1", msgs("ye paper download karo"), null)
+        assertTrue(r.files.isEmpty()); assertTrue(t.third.seen.last().contains("only direct https links"))
     }
 }

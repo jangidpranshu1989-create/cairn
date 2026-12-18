@@ -46,7 +46,7 @@ fun SubPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.
             IconBtn(Lucide.chevronLeft, app.kairo.l10n.S.back(), onBack)
             Text(title, style = K.t.title2.forText(title), color = K.c.ink, modifier = Modifier.semantics { heading() })
         }
-        Column(Modifier.fillMaxSize().verticalScrollSafe().padding(horizontal = Space.screen).padding(bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(Space.x3), content = content)
+        Column(Modifier.fillMaxSize().verticalScrollSafe().padding(horizontal = Space.screen).padding(bottom = belowTabBar()), verticalArrangement = Arrangement.spacedBy(Space.x3), content = content)
     }
 }
 
@@ -84,3 +84,11 @@ fun SwitchRow(checked: Boolean, onChange: (Boolean) -> Unit, label: String, sub:
         app.kairo.ui.components.KSwitch(checked, onChange, label)
     }
 }
+
+/**
+ * Space to leave under scrolling content so the last item clears the floating tab bar (80dp), the Ask Kairo button
+ * (56dp) and the phone's own navigation bar (0dp with gestures, about 48dp with buttons).
+ */
+@Composable
+fun belowTabBar(withFab: Boolean = false): androidx.compose.ui.unit.Dp =
+    androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + (if (withFab) 140.dp else 84.dp)

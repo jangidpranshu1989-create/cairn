@@ -138,6 +138,12 @@ fun KairoTheme(mode: ThemeMode = ThemeMode.System, prefs: KairoPrefsLocal = Kair
     // Material components (text selection, ripples, dialogs) follow the same tokens.
     val m3 = if (dark) darkColorScheme(primary = c.primary, onPrimary = c.onPrimary, background = c.bg, onBackground = c.ink, surface = c.surface, onSurface = c.ink, surfaceVariant = c.surfaceAlt, onSurfaceVariant = c.inkSoft, outline = c.line, error = c.danger, secondary = c.accentAI)
     else lightColorScheme(primary = c.primary, onPrimary = c.onPrimary, background = c.bg, onBackground = c.ink, surface = c.surface, onSurface = c.ink, surfaceVariant = c.surfaceAlt, onSurfaceVariant = c.inkSoft, outline = c.line, error = c.danger, secondary = c.accentAI)
+    // Status and navigation bar icons follow Kairo's theme, not the phone's: dark icons on Chai Cream, light on Raat Chai.
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.SideEffect {
+        val w = (view.context as? android.app.Activity)?.window
+        if (w != null) runCatching { androidx.core.view.WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } }
+    }
     CompositionLocalProvider(LocalKairoColors provides c, LocalKairoType provides KairoType.Default, LocalKairoPrefs provides prefs) {
         MaterialTheme(colorScheme = m3, content = content)
     }

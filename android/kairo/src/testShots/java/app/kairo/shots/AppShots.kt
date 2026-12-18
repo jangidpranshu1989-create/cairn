@@ -2,6 +2,9 @@ package app.kairo.shots
 
 import android.content.Intent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import app.cash.paparazzi.DeviceConfig
@@ -56,11 +59,25 @@ class AppShots {
         s.upsertChat(Chat("ch2", "Kal ka mausam", null, listOf(Msg("m3", "user", "Kal Jaipur ka mausam kaisa rahega?", now)), now))
     }
 
-    @Composable private fun Screen(theme: String, tab: String, page: String? = null, approval: String? = null, chat: String = "ch1", thinking: Boolean = false) {
+    @Composable private fun Screen(theme: String, tab: String, page: String? = null, approval: String? = null, chat: String = "ch1", thinking: Boolean = false, fontScale: Float = 1f) {
+        val d = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides Density(d.density, fontScale)) { Inner(theme, tab, page, approval, chat, thinking) }
+    }
+
+    @Composable private fun Inner(theme: String, tab: String, page: String?, approval: String?, chat: String, thinking: Boolean) {
         val ctx = LocalContext.current
         val app = remember { val k = Kairo.get(ctx); seed(k.store, theme); AppState(k, MainScope(), stub).also { it.tab = tab; it.chatId = chat; it.thinking = thinking; it.page = page; it.approvalFor = approval } }
         KairoRoot(app)
     }
+
+    // Phase 1 pass rule: nothing clipped at 130% font size, both themes.
+    @Test fun todayLightFont130() = paparazzi.snapshot { Screen("Light", "today", fontScale = 1.3f) }
+    @Test fun todayDarkFont130() = paparazzi.snapshot { Screen("Dark", "today", fontScale = 1.3f) }
+    @Test fun chatLightFont130() = paparazzi.snapshot { Screen("Light", "chat", fontScale = 1.3f) }
+    @Test fun chatDarkFont130() = paparazzi.snapshot { Screen("Dark", "chat", fontScale = 1.3f) }
+    @Test fun tasksLightFont130() = paparazzi.snapshot { Screen("Light", "tasks", fontScale = 1.3f) }
+    @Test fun youDarkFont130() = paparazzi.snapshot { Screen("Dark", "you", fontScale = 1.3f) }
+    @Test fun makeLightFont130() = paparazzi.snapshot { Screen("Light", "make", fontScale = 1.3f) }
 
     @Test fun todayLight() = paparazzi.snapshot { Screen("Light", "today") }
     @Test fun todayDark() = paparazzi.snapshot { Screen("Dark", "today") }

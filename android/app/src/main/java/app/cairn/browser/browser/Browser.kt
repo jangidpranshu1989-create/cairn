@@ -58,6 +58,10 @@ class Tab(val id: Long, val incognito: Boolean, initialUrl: String = "") {
     var opener: Tab? = null
     /** Opened by window.open(): an about:blank popup is a real page here (payment gateways write into it), not the NTP. */
     var popup = false
+    /** Opened by another app (VIEW intent / Custom Tab): its sign-in redirect back to that app is always allowed. */
+    var external = false
+    /** Last time a sign-in page was open in this tab (see AuthFlow). */
+    @Volatile var authAt = 0L
     /** Last tap on the page; lets an app link that arrives via redirect right after a tap open the app. */
     @Volatile var gestureAt = 0L
     /** Last time the page content scrolled; pull-to-refresh is ignored right after a scroll/fling. */
@@ -206,6 +210,7 @@ object Browser {
     private fun destroy(t: Tab) {
         t.web?.let { w -> (t.view?.parent as? ViewGroup)?.removeView(t.view); w.stopLoading(); w.loadUrl("about:blank"); w.destroy() }
         t.web = null; t.view = null
+        DevLog.drop(t)
     }
 
     private fun wipePrivate() {
@@ -443,7 +448,8 @@ object Browser {
             textZoom = Prefs.textZoom
             mediaPlaybackRequiresUserGesture = true
             setSupportMultipleWindows(true)
-            javaScriptCanOpenWindowsAutomatically = Prefs.popups
+            // Always let pages ask; onCreateWindow decides (taps, sign-in popups and allowed sites only).
+            javaScriptCanOpenWindowsAutomatically = true
             // Like Chrome: insecure scripts/iframes are blocked, but old http:// images/media inside https pages still
             // load (NEVER_ALLOW broke many Indian government, bank and news sites that still serve images over http).
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
@@ -472,7 +478,6 @@ object Browser {
     fun applySettings() {
         tabs.forEach { t -> t.web?.let { w ->
             w.settings.javaScriptEnabled = Prefs.javascript; w.settings.textZoom = Prefs.textZoom
-            w.settings.javaScriptCanOpenWindowsAutomatically = Prefs.popups
             CookieManager.getInstance().setAcceptThirdPartyCookies(w, !Prefs.blockThirdPartyCookies)
             if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) WebSettingsCompat.setAlgorithmicDarkeningAllowed(w.settings, Prefs.darkPages)
         } }
@@ -511,6 +516,7 @@ object Browser {
             setDistanceToTriggerSync((resources.displayMetrics.density * 110).toInt())
         }
         w.addJavascriptInterface(ScrollBridge(t), "CairnScroll")
+        w.addJavascriptInterface(app.cairn.browser.ui.PickBridge.Js(), "CairnDevPick")
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
             runCatching { androidx.webkit.WebViewCompat.addDocumentStartJavaScript(w, SCROLL_JS, setOf("*")) }
         w.setOnScrollChangeListener { _, _, y, _, oldY -> if (y != oldY) t.lastScrollAt = System.currentTimeMillis(); activity.onPageScrolled(t, y - oldY, y) }
@@ -552,6 +558,12 @@ addEventListener('focusout',function(){try{CairnScroll.secure(false)}catch(x){}}
         }
     }
 
+    /** After a sign-in handed back to the calling app: close the throwaway tab the app opened (as a Custom Tab would). */
+    private fun finishExternalAuth(t: Tab) {
+        if (!t.external) return
+        activity.webHost.postDelayed({ if (t in tabs && tabs.size > 1) close(t) }, 800)
+    }
+
     private class Client(val t: Tab) : WebViewClient() {
         /** Origin of the page being loaded in this tab (set from the main-frame request, read on the network thread). */
         @Volatile var pageSite = ""
@@ -560,7 +572,13 @@ addEventListener('focusout',function(){try{CairnScroll.secure(false)}catch(x){}}
             val u = req.url; val s = u.scheme?.lowercase() ?: return false
             if (req.hasGesture()) t.gestureAt = System.currentTimeMillis()
             if ((s == "http" || s == "https") && app.cairn.browser.ui.OneTap.intercept(t, u, req.isForMainFrame)) return true
-            if (s == "http" || s == "https" || s == "about" || s == "data" || s == "blob" || s == "javascript") return false
+            if (s == "http" || s == "https") {
+                // A sign-in that finishes on an app's own https callback (App Link) goes back to that app, like Chrome.
+                if (AuthFlow.handToApp(activity, t, u, req.isForMainFrame)) { finishExternalAuth(t); return true }
+                if (req.isForMainFrame) AuthFlow.track(t, u)
+                return false
+            }
+            if (s == "about" || s == "data" || s == "blob" || s == "javascript") return false
             if (s == "cairn" && u.host == "auth-callback") return app.cairn.browser.ui.PasskeyLogin.callback(t, u)
             if (s == "cairn" && u.host == "ask") {
                 // "Ask a follow-up" from a Cairn Search page continues in the assistant, with that page as context.
@@ -572,6 +590,19 @@ addEventListener('focusout',function(){try{CairnScroll.secure(false)}catch(x){}}
             // Payment/UPI/WhatsApp links usually arrive through a redirect, which never carries the gesture flag.
             // Treat anything within a few seconds of the user's tap as user-initiated (as Chrome does).
             val recentTap = System.currentTimeMillis() - t.gestureAt < 5000
+            // The last step of an OAuth sign-in (myapp://callback?code=…) arrives as a redirect without any tap, often
+            // straight away when the app was approved before. Inside a sign-in flow it always goes back to the app.
+            if (AuthFlow.inFlow(t) || AuthFlow.isCallback(u)) {
+                val ok = activity.openExternal(u, true)
+                if (ok) finishExternalAuth(t)
+                return ok
+            }
+            if (!(req.hasGesture() || recentTap) && s !in setOf("intent", "upi", "tel", "mailto", "sms", "geo")) {
+                // Never drop it silently: ask, like Chrome's "Open in app?".
+                val origin = runCatching { Uri.parse(t.url).host }.getOrNull() ?: "This site"
+                view.post { app.cairn.browser.ui.Ui.prompt = app.cairn.browser.ui.SitePrompt(origin, "open another app ($s:)", "app") { allow, _ -> if (allow) activity.openExternal(u, true) } }
+                return true
+            }
             return activity.openExternal(u, req.isForMainFrame && (req.hasGesture() || recentTap))
         }
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
@@ -622,6 +653,8 @@ addEventListener('focusout',function(){try{CairnScroll.secure(false)}catch(x){}}
             t.canBack = view.canGoBack(); t.canForward = view.canGoForward()
         }
         override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse? {
+            val blockedNow = Prefs.shield && !req.isForMainFrame && Shield.isBlocked(req.url.host) && !shieldOff()
+            runCatching { DevLog.request(t, req.url.toString(), req.method ?: "GET", req.isForMainFrame, req.requestHeaders ?: emptyMap(), blockedNow) }
             if (req.url.host == app.cairn.browser.data.CairnSearch.HOST) return app.cairn.browser.data.CairnSearch.intercept(req, app.cairn.browser.ui.C.dark)
             if (req.isForMainFrame && (req.url.scheme == "http" || req.url.scheme == "https")) {
                 val u = req.url.toString(); val host = req.url.host
@@ -646,7 +679,11 @@ addEventListener('focusout',function(){try{CairnScroll.secure(false)}catch(x){}}
             }
             return null
         }
+        override fun onReceivedHttpError(view: WebView, req: WebResourceRequest, res: WebResourceResponse) {
+            DevLog.httpError(t, req.url.toString(), res.statusCode, res.reasonPhrase.orEmpty())
+        }
         override fun onReceivedError(view: WebView, req: WebResourceRequest, err: WebResourceError) {
+            DevLog.failed(t, req.url.toString(), err.description?.toString() ?: "error ${err.errorCode}")
             if (!req.isForMainFrame) return
             if (err.errorCode == ERROR_UNSUPPORTED_SCHEME) return
             t.error = PageError(req.url.toString(), err.errorCode, err.description?.toString() ?: "")
@@ -679,6 +716,10 @@ addEventListener('focusout',function(){try{CairnScroll.secure(false)}catch(x){}}
     }
 
     private class Chrome(val t: Tab) : WebChromeClient() {
+        override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
+            DevLog.console(t, m.messageLevel()?.name?.lowercase() ?: "log", m.message().orEmpty(), m.sourceId().orEmpty(), m.lineNumber())
+            return false
+        }
         override fun onProgressChanged(view: WebView, p: Int) { t.progress = p; if (p == 100) t.loading = false }
         override fun onReceivedTitle(view: WebView, title: String?) {
             if (!title.isNullOrBlank() && title != view.url) { t.title = title; if (!t.incognito && t.error == null) { val u = view.url ?: t.url; Speed.io.execute { runCatching { BrowserDb.updateTitle(u, title) } } } }
@@ -690,7 +731,9 @@ addEventListener('focusout',function(){try{CairnScroll.secure(false)}catch(x){}}
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
             val site = runCatching { Uri.parse(t.url).let { "${it.scheme}://${it.authority}" } }.getOrDefault("")
             val allowed = BrowserDb.perm(site, "popups") ?: Prefs.popups
-            if (!isUserGesture && !allowed) { activity.toast("Pop-up blocked · allow it in Site settings"); return false }
+            // Sign-in popups (window.open after an async step) count as user-initiated for a few seconds after a tap.
+            val recentTap = System.currentTimeMillis() - t.gestureAt < 5000
+            if (!isUserGesture && !allowed && !recentTap && !AuthFlow.inFlow(t)) { activity.toast("Pop-up blocked · allow it in Site settings"); return false }
             val nt = Tab(ids.incrementAndGet(), t.incognito, "about:blank").apply { popup = true; opener = t; desktop = t.desktop }
             val idx = (tabs.indexOf(t) + 1 + tabs.count { o -> o.opener == t }).coerceAtMost(tabs.size)
             tabs.add(idx, nt)

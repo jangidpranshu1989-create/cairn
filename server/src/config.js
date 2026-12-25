@@ -66,7 +66,7 @@ export const config = {
   nvidiaModel: process.env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b',
   nvidiaFastModel: process.env.NVIDIA_FAST_MODEL || 'nvidia/nemotron-3.5-bolt-e4b',
   // Image understanding needs multimodal models (the text models above reject images).
-  groqVisionModel: process.env.GROQ_VISION_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct',
+  groqVisionModel: process.env.GROQ_VISION_MODEL || 'qwen/qwen3.8-27b',
   nvidiaVisionModel: process.env.NVIDIA_VISION_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b',
   // Optional: Google Gemini (free tier key from aistudio.google.com) as another vision + chat provider.
   geminiKey: process.env.GEMINI_API_KEY || '',

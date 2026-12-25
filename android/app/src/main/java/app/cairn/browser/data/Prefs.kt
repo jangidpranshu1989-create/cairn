@@ -112,6 +112,11 @@ object Prefs {
     // Several free keys at once: when one hits its rate limit (429) the next one answers immediately.
     var geminiKey by secret("geminiKeyV1")
     var openrouterKey by secret("openrouterKeyV1")
+    /** Your keys answer before Cairn Cloud (no cold-start wait). Order of personal providers, comma separated. */
+    var ownKeysFirst by bool("ownKeysFirst", true)
+    /** Developer tools: lets a computer inspect Cairn's tabs over USB at chrome://inspect. */
+    var remoteDebug by bool("remoteDebug", false)
+    var providerOrder by str("providerOrder", "groq,nvidia,gemini,openrouter")
     // ---- Agent payments (UPI autopay up to a limit) ----
     var autopay by bool("autopay", false)
     var upiId by secret("upiId")

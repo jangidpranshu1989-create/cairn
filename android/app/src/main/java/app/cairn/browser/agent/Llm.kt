@@ -126,19 +126,40 @@ object Llm {
      *     model per IP, so the models rotate), Pollinations Classic (one request at a time).
      * LLM7 is gone from the chain: since November 2026 it needs a token and answered every anonymous call with 429.
      */
-    private fun directs(): List<Direct> = buildList {
+    private fun directs(): List<Direct> = (ownDirects() + keylessDirects()).let { all -> val now = System.currentTimeMillis(); all.filter { (coolUntil[it.name] ?: 0L) < now }.ifEmpty { all } }
+
+    /** Personal keys only, in the order set in Settings → AI (default Groq → NVIDIA NIM → Gemini → OpenRouter). */
+    private fun ownDirects(): List<Direct> {
         // Legacy single key (2.6.0) counts for its provider if the new per-provider field is empty.
         val legacy = Prefs.aiKey.trim(); val lp = Prefs.aiKeyProvider
         fun keyOf(p: String, v: String): String = v.trim().ifEmpty { if (lp == p) legacy else "" }
-        val groq = keyOf("groq", Prefs.groqKey); val gem = keyOf("gemini", Prefs.geminiKey); val orKey = keyOf("openrouter", Prefs.openrouterKey)
-        if (groq.isNotEmpty()) add(Direct("Groq (your key)", "https://api.groq.com/openai/v1/chat/completions", groq,
-            listOf("openai/gpt-oss-120b", "llama-3.1-8b-instant"), listOf("openai/gpt-oss-20b", "llama-3.1-8b-instant"),
-            visionModels = listOf("meta-llama/llama-4-scout-17b-16e-instruct")))
-        if (gem.isNotEmpty()) add(Direct("Gemini (your key)", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", gem,
-            listOf("gemini-flash-latest", "gemini-flash-lite-latest"), listOf("gemini-flash-lite-latest", "gemini-flash-latest"),
-            visionModels = listOf("gemini-flash-latest")))
-        if (orKey.isNotEmpty()) add(Direct("OpenRouter (your key)", "https://openrouter.ai/api/v1/chat/completions", orKey, listOf("openrouter/free"), json = false,
-            visionModels = listOf("openrouter/free")))
+        val groq = keyOf("groq", Prefs.groqKey); val nim = keyOf("nvidia", Prefs.nvidiaKey); val gem = keyOf("gemini", Prefs.geminiKey); val orKey = keyOf("openrouter", Prefs.openrouterKey)
+        val byId = linkedMapOf<String, Direct>()
+        if (groq.isNotEmpty()) byId["groq"] = Direct("Groq (your key)", "https://api.groq.com/openai/v1/chat/completions", groq,
+            listOf("openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"), listOf("openai/gpt-oss-20b", "qwen/qwen3.8-27b"),
+            visionModels = listOf("qwen/qwen3.8-27b"))
+        if (nim.isNotEmpty()) byId["nvidia"] = Direct("NVIDIA NIM (your key)", "https://integrate.api.nvidia.com/v1/chat/completions", nim,
+            (listOf(Prefs.nvidiaModel.trim()) + NIM_SMART).filter { it.isNotEmpty() }.distinct(), (listOf(Prefs.nvidiaFastModel.trim()) + NIM_FAST).filter { it.isNotEmpty() }.distinct(),
+            json = false, visionModels = NIM_VISION)
+        if (gem.isNotEmpty()) byId["gemini"] = Direct("Gemini (your key)", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", gem,
+            listOf("gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest"), listOf("gemini-flash-lite-latest", "gemini-flash-latest", "gemini-2.5-flash-lite"),
+            visionModels = listOf("gemini-flash-latest", "gemini-2.5-flash"))
+        if (orKey.isNotEmpty()) byId["openrouter"] = Direct("OpenRouter (your key)", "https://openrouter.ai/api/v1/chat/completions", orKey, listOf("openrouter/free"), json = false,
+            visionModels = listOf("openrouter/free"))
+        val order = Prefs.providerOrder.split(',').map { it.trim() }.filter { it in byId } + byId.keys
+        return order.distinct().mapNotNull { byId[it] }
+    }
+    /** NVIDIA NIM catalogue fallbacks (integrate.api.nvidia.com): tried after the model chosen in Settings. */
+    internal val NIM_SMART = listOf("nvidia/llama-3.3-nemotron-super-49b-v1.5", "meta/llama-3.3-70b-instruct", "qwen/qwen3-next-80b-a3b-instruct")
+    internal val NIM_FAST = listOf("meta/llama-3.1-8b-instruct", "nvidia/nvidia-nemotron-nano-9b-v2")
+    internal val NIM_VISION = listOf("meta/llama-4-maverick-17b-128e-instruct", "meta/llama-3.2-90b-vision-instruct")
+
+    /** True when at least one personal key is saved: those then answer first (no wake-up wait for Cairn Cloud). */
+    val hasOwnKeys get() = ownDirects().isNotEmpty()
+    private fun ownFirst() = Prefs.ownKeysFirst && hasOwnKeys
+
+    /** Keyless public gateways, used after your keys and Cairn Cloud. */
+    private fun keylessDirects(): List<Direct> = buildList {
         add(Direct("Kilo", "https://ai-gateway.kilo.ai/api/v1/chat/completions", null,
             listOf("nvidia/nemotron-3.5-lightning:free", "nvidia/nemotron-3.5-super-vl:free", "openrouter/free"),
             listOf("nvidia/nemotron-3.5-lightning:free", "nvidia/nemotron-3.5-super-vl:free"), json = false,
@@ -147,7 +168,8 @@ object Llm {
             listOf("gpt-oss-120b", "Qwen3.8-27B", "Meta-Llama-3_3-70B-Instruct"), listOf("gpt-oss-20b", "Qwen3.8-27B", "Mistral-Small-3.2-24B-Instruct-2506"),
             visionModels = listOf("qwen3-vl-30b-a3b", "Qwen2.5-VL-72B-Instruct")))
         add(Direct("Pollinations", "https://text.pollinations.ai/openai", null, listOf("openai"), json = false))
-    }.let { all -> val now = System.currentTimeMillis(); all.filter { (coolUntil[it.name] ?: 0L) < now }.ifEmpty { all } }
+    }
+    private fun healthy(list: List<Direct>): List<Direct> { val now = System.currentTimeMillis(); return list.filter { (coolUntil[it.name] ?: 0L) < now }.ifEmpty { list } }
 
     /** Skip the server only when the phone can't reach it at all (offline / DNS), and only briefly. */
     @Volatile private var cloudDownUntil = 0L
@@ -196,12 +218,19 @@ object Llm {
                 if (cancelled(e)) throw e
                 last = e as? ApiException ?: ApiException(0, reason(e))
                 if (e is java.net.UnknownHostException || e is java.net.ConnectException) break // host unreachable: no other model will do better
-                if (last!!.status == 429) { limited++; if (!d.keyless) Thread.sleep(1200) }
+                if (last!!.status == 429) limited++
                 // 401/403 on a personal key: the key itself is wrong, other models won't help.
                 if (!d.keyless && (last!!.status == 401 || last!!.status == 403)) break
             }
         }
-        if (limited == models.size) coolUntil[d.name] = System.currentTimeMillis() + 45_000
+        // Circuit breaker: a provider that is rate limited, down (5xx) or timing out is skipped for a while, so the
+        // next request goes straight to a healthy one instead of waiting on it again.
+        val st = last?.status ?: 0
+        when {
+            limited == models.size -> coolUntil[d.name] = System.currentTimeMillis() + 45_000
+            st >= 500 || st == 0 -> coolUntil[d.name] = System.currentTimeMillis() + 20_000
+            !d.keyless && (st == 401 || st == 403) -> coolUntil[d.name] = System.currentTimeMillis() + 10 * 60_000
+        }
         throw last ?: ApiException(0, "failed")
     }
 
@@ -248,6 +277,14 @@ object Llm {
     private fun route(messages: JSONArray, tools: JSONArray?, tier: String, json: Boolean, maxTokens: Int, temperature: Double): JSONObject {
         val fails = mutableListOf<String>()
         val payload = body(messages, tools, tier, json, maxTokens, temperature, false).toString()
+        val own = healthy(ownDirects())
+        val first = if (ownFirst()) own else emptyList()
+        // 1. Your own keys (Groq → NVIDIA NIM → Gemini …): instant, no server wake-up wait.
+        for (d in first) {
+            try { return directChat(d, messages, tools, tier, json, maxTokens, temperature) }
+            catch (e: Exception) { if (cancelled(e)) throw e; fails += "${d.name} ${reason(e)}"; onStatus?.invoke("${d.name.substringBefore(" (")} busy, switching…") }
+        }
+        // 2. Cairn Cloud (server-side Groq → NVIDIA NIM → Gemini).
         val tryCloud = System.currentTimeMillis() > cloudDownUntil
         if (tryCloud) try { return cloudChat(payload) } catch (e: Exception) {
             if (cancelled(e)) throw e
@@ -260,7 +297,8 @@ object Llm {
             if (e is java.net.UnknownHostException || e is java.net.ConnectException) cloudDownUntil = System.currentTimeMillis() + 20_000
             warm()
         }
-        for (d in directs()) {
+        // 3. Personal keys not tried yet (when "own keys first" is off), then keyless gateways.
+        for (d in directs().filter { it !in first && first.none { f -> f.name == it.name } }) {
             try { return directChat(d, messages, tools, tier, json, maxTokens, temperature) }
             catch (e: Exception) { if (cancelled(e)) throw e; fails += "${d.name} ${reason(e)}" }
         }
@@ -269,6 +307,151 @@ object Llm {
         if (System.currentTimeMillis() - downAt > 30_000) cloudPatient(payload, fails)?.let { return it }
         downAt = System.currentTimeMillis()
         throw AiUnavailableException(fails)
+    }
+
+    /** A stream that broke after some text arrived: the next provider continues from [partial] instead of starting over. */
+    private class PartialStream(val partial: String, cause: Throwable) : java.io.IOException("stream broke: ${cause.message}", cause)
+
+    /** Stalled streams fail fast (no bytes for 25 s) so the answer moves on to the next provider. */
+    private val streamHttp by lazy { http.newBuilder().readTimeout(25, TimeUnit.SECONDS).callTimeout(0, TimeUnit.SECONDS).build() }
+
+    /**
+     * Reads an OpenAI-style SSE stream into one assistant message (content + tool calls). [prefix] is text already shown
+     * from an earlier provider; [onText] always receives prefix + everything streamed so far.
+     */
+    private fun readStreamMessage(r: okhttp3.Response, prefix: String, onText: ((String) -> Unit)?): JSONObject {
+        val content = StringBuilder()
+        val calls = sortedMapOf<Int, JSONObject>()
+        r.use {
+            if (!it.isSuccessful) {
+                val t = runCatching { it.body?.string().orEmpty() }.getOrDefault("")
+                val j = runCatching { JSONObject(t) }.getOrNull()
+                val edge = it.header("x-render-routing")?.takeIf { h -> h.isNotBlank() }
+                throw ApiException(it.code, when { j?.optString("code") == "quota" -> QUOTA + (j.optString("error")); edge != null -> EDGE + edge; else -> "stream ${it.code} ${t.take(160)}" })
+            }
+            val src = it.body!!.source()
+            try {
+                while (!src.exhausted()) {
+                    val line = src.readUtf8Line() ?: break
+                    if (!line.startsWith("data:")) continue
+                    val d = line.removePrefix("data:").trim()
+                    if (d == "[DONE]") break
+                    val obj = runCatching { JSONObject(d) }.getOrNull() ?: continue
+                    obj.optJSONObject("error")?.let { e -> throw ApiException(e.optInt("code", 502).takeIf { c -> c in 100..599 } ?: 502, e.optString("message").take(160)) }
+                    val delta = obj.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta") ?: continue
+                    delta.optString("content").takeIf { c -> c.isNotEmpty() && c != "null" }?.let { c -> content.append(c); onText?.invoke(prefix + content.toString()) }
+                    delta.optJSONArray("tool_calls")?.let { tc ->
+                        for (k in 0 until tc.length()) {
+                            val c = tc.getJSONObject(k); val i = c.optInt("index", k)
+                            val acc = calls.getOrPut(i) { JSONObject().put("id", "call_$i").put("type", "function").put("function", JSONObject().put("name", "").put("arguments", "")) }
+                            c.optString("id").takeIf { x -> x.isNotEmpty() && x != "null" }?.let { x -> acc.put("id", x) }
+                            c.optJSONObject("function")?.let { f ->
+                                val af = acc.getJSONObject("function")
+                                f.optString("name").takeIf { x -> x.isNotEmpty() && x != "null" }?.let { x -> af.put("name", af.optString("name") + x) }
+                                f.optString("arguments").takeIf { x -> x.isNotEmpty() && x != "null" }?.let { x -> af.put("arguments", af.optString("arguments") + x) }
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                if (cancelled(e)) throw e
+                // Text already on screen is kept; a half-written tool call is useless, so then the turn restarts elsewhere.
+                if (calls.isEmpty() && stripThinking(content.toString()).isNotBlank()) throw PartialStream(prefix + content.toString(), e)
+                throw e
+            }
+        }
+        val m = JSONObject().put("role", "assistant").put("content", content.toString())
+        val list = calls.values.filter { it.getJSONObject("function").optString("name").isNotBlank() }
+        if (list.isNotEmpty()) m.put("tool_calls", JSONArray(list))
+        if (content.isBlank() && list.isEmpty()) throw ApiException(204, "empty reply")
+        return m
+    }
+
+    /** Streams from one of your own providers (Groq / NVIDIA NIM / Gemini / OpenRouter), trying its models in order. */
+    private fun directStream(d: Direct, messages: JSONArray, tools: JSONArray?, tier: String, maxTokens: Int, temperature: Double, prefix: String, onText: ((String) -> Unit)?): JSONObject {
+        val models = when (tier) { "vision" -> d.visionModels; "fast" -> d.fastModels; else -> d.models }
+        if (models.isEmpty()) throw ApiException(0, "no model")
+        var last: Exception? = null
+        for (model in models) {
+            val b = JSONObject().put("model", model).put("messages", messages).put("temperature", temperature).put("max_tokens", maxTokens).put("stream", true)
+            if (tools != null) b.put("tools", tools).put("tool_choice", "auto")
+            if (tools != null && model.startsWith("llama-3.1")) b.put("parallel_tool_calls", false)
+            val rq = Request.Builder().url(d.url).post(b.toString().toRequestBody(JSON_T)).header("Accept", "text/event-stream")
+                .header("User-Agent", "Cairn/${app.cairn.browser.BuildConfig.VERSION_NAME} (Android)").apply { d.key?.let { header("Authorization", "Bearer $it") } }.build()
+            try {
+                val m = readStreamMessage(streamHttp.newCall(rq).execute(), prefix, onText)
+                m.remove("reasoning"); m.remove("reasoning_content")
+                lastProvider = "${d.name} · $model"; downAt = 0; return m
+            } catch (e: Exception) {
+                if (cancelled(e) || e is PartialStream) throw e
+                last = e
+                if (e is java.net.UnknownHostException || e is java.net.ConnectException) break
+                val st = (e as? ApiException)?.status ?: 0
+                if (!d.keyless && (st == 401 || st == 403)) { coolUntil[d.name] = System.currentTimeMillis() + 10 * 60_000; break }
+            }
+        }
+        val st = (last as? ApiException)?.status ?: 0
+        coolUntil[d.name] = System.currentTimeMillis() + if (st == 429) 45_000 else 20_000
+        throw last ?: ApiException(0, "failed")
+    }
+
+    /** One streaming route: a name and how to run it with the current messages and already-shown text. */
+    private class Hop(val name: String, val run: (JSONArray, String, ((String) -> Unit)?) -> JSONObject)
+
+    /** Streaming routes in order: your keys → Cairn Cloud → (any keys not yet tried). Keyless gateways come via [route]. */
+    private fun streamHops(tools: JSONArray?, tier: String, maxTokens: Int, temperature: Double): List<Hop> = buildList {
+        val own = healthy(ownDirects())
+        val cloud = Hop("Cairn Cloud") { msgs, prefix, cb ->
+            if (System.currentTimeMillis() <= cloudDownUntil) throw ApiException(503, "Cairn Cloud skipped")
+            val r = cloudCall("/ai/chat") { header("Accept", "text/event-stream"); post(body(msgs, tools, tier, false, maxTokens, temperature, true).toString().toRequestBody(JSON_T)) }
+            readStreamMessage(r, prefix, cb).also { lastProvider = "cloud (stream)"; cloudDownUntil = 0; lastCloudOk = System.currentTimeMillis(); downAt = 0 }
+        }
+        val mine = own.map { d -> Hop(d.name) { msgs, prefix, cb -> directStream(d, msgs, tools, tier, maxTokens, temperature, prefix, cb) } }
+        if (ownFirst()) { addAll(mine); add(cloud) } else { add(cloud); addAll(mine) }
+    }
+
+    /** Messages that ask the next provider to carry on exactly where the broken stream stopped. */
+    private fun continuation(messages: JSONArray, partial: String): JSONArray {
+        val out = JSONArray(); for (i in 0 until messages.length()) out.put(messages.get(i))
+        out.put(JSONObject().put("role", "assistant").put("content", partial))
+        out.put(JSONObject().put("role", "user").put("content", "Your previous reply was cut off by a network error. Continue it exactly from where it stopped, in the same language and format. Do not repeat anything already written and do not mention the interruption."))
+        return out
+    }
+    /** Joins a continuation onto the text already shown, trimming a repeated overlap if the model restated the last words. */
+    internal fun join(prefix: String, more: String): String {
+        val m = stripThinking(more)
+        if (prefix.isEmpty()) return m
+        for (n in minOf(prefix.length, m.length, 120) downTo 12) if (prefix.endsWith(m.substring(0, n))) return prefix + m.substring(n)
+        val sep = if (prefix.last().isWhitespace() || m.firstOrNull()?.let { it.isWhitespace() || it in ".,;:!?)" } == true) "" else " "
+        return prefix + sep + m
+    }
+
+    /**
+     * Streams a turn across providers. If one fails before any text, the next starts fresh; if one breaks mid-answer,
+     * the next continues the same answer from the last word shown. Ends with the non-streamed [route] chain.
+     */
+    private fun streamAcross(messages: JSONArray, tools: JSONArray?, tier: String, maxTokens: Int, temperature: Double, onText: (String) -> Unit): JSONObject {
+        var shown = ""
+        var msgs = messages
+        val fails = mutableListOf<String>()
+        for (hop in streamHops(tools, tier, maxTokens, temperature)) {
+            try {
+                val m = hop.run(msgs, shown, onText)
+                if (shown.isNotEmpty()) m.put("content", join(shown, m.optString("content")))
+                return m
+            } catch (e: Exception) {
+                if (cancelled(e)) throw e
+                if (e is ApiException && e.status == 429 && e.message?.contains("daily", true) == true && !hasOwnKeys) throw e
+                fails += "${hop.name} ${reason(e.cause.takeIf { e is PartialStream } ?: e)}"
+                if (e is PartialStream) { shown = e.partial; msgs = continuation(messages, shown) }
+                onStatus?.invoke("${hop.name.substringBefore(" (")} stopped, continuing on the next AI…")
+            }
+        }
+        val m = route(msgs, tools, tier, false, maxTokens, temperature)
+        val text = m.optString("content").takeIf { it.isNotBlank() && it != "null" }
+        if (text != null) { val full = join(shown, text); m.put("content", full); onText(full) }
+        else if (shown.isNotEmpty()) m.put("content", shown)
+        return m
     }
 
     /** Cairn Cloud over Server-Sent Events, assembled back into one chat message (content + tool calls). */
@@ -338,13 +521,7 @@ object Llm {
      * whole reply so far each time, so a fallback to a non-streamed provider simply replaces it.
      */
     suspend fun chatStream(messages: JSONArray, tools: JSONArray?, tier: String = "smart", maxTokens: Int = 3000, temperature: Double = 0.6, onText: (String) -> Unit): JSONObject =
-        runInterruptible(Dispatchers.IO) {
-            var got: JSONObject? = null
-            if (System.currentTimeMillis() > cloudDownUntil) try {
-                got = cloudStreamMessage(body(messages, tools, tier, false, maxTokens, temperature, true).toString(), onText)
-            } catch (e: Exception) { if (cancelled(e)) throw e; if (e is ApiException && e.status == 429 && e.message?.contains("daily", true) == true) throw e }
-            got ?: route(messages, tools, tier, false, maxTokens, temperature).also { m -> m.optString("content").takeIf { it.isNotBlank() && it != "null" }?.let(onText) }
-        }
+        runInterruptible(Dispatchers.IO) { streamAcross(messages, tools, tier, maxTokens, temperature, onText) }
 
     /** What to show of a reply that is still streaming: hidden reasoning (<think>…) stays hidden until it closes. */
     fun visible(partial: String): String = if (partial.contains("<think>") && !partial.contains("</think>")) "" else stripThinking(partial)
@@ -371,18 +548,15 @@ object Llm {
      * Falls back to a single non-streamed call, delivering the whole text as one chunk.
      */
     fun streamBlocking(messages: JSONArray, tier: String = "smart", maxTokens: Int = 1600, onDelta: (String) -> Unit): String {
-        val partial = StringBuilder()
-        val track: (String) -> Unit = { partial.append(it); onDelta(it) }
-        try {
-            val payload = body(messages, null, tier, false, maxTokens, 0.3, true).toString()
-            if (System.currentTimeMillis() > cloudDownUntil) {
-                val t = readSse(cloudCall("/ai/chat") { header("Accept", "text/event-stream"); post(payload.toRequestBody(JSON_T)) }, track)
-                if (t.isNotEmpty()) { lastProvider = "cloud"; return t }
-            }
-        } catch (e: java.io.InterruptedIOException) { if (partial.isNotEmpty()) return partial.toString(); throw e
-        } catch (e: Exception) { if (partial.isNotEmpty()) return partial.toString() }
-        val t = stripThinking(route(messages, null, tier, false, maxTokens, 0.3).optString("content").trim())
-        onDelta(t); return t
+        var sent = 0
+        val m = streamAcross(messages, null, tier, maxTokens, 0.3) { full ->
+            // Only new text is written out; hidden <think> blocks never reach the page.
+            val vis = visible(full)
+            if (vis.length > sent) { onDelta(vis.substring(sent)); sent = vis.length }
+        }
+        val t = stripThinking(m.optString("content").takeIf { it != "null" }.orEmpty()).trim()
+        if (t.length > sent) onDelta(t.substring(sent))
+        return t
     }
 
     suspend fun complete(system: String, user: String, tier: String = "smart", maxTokens: Int = 1500, json: Boolean = false): String {
@@ -411,6 +585,10 @@ object Llm {
             .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$jpegB64")))
         val msgs = JSONArray().put(JSONObject().put("role", "user").put("content", content))
         val payload = body(msgs, null, "vision", false, maxTokens, 0.2, false).toString()
+        if (ownFirst()) for (d in healthy(ownDirects()).filter { it.visionModels.isNotEmpty() }) {
+            try { return@runInterruptible stripThinking(directChat(d, msgs, null, "vision", false, maxTokens, 0.2).optString("content")) }
+            catch (x: Exception) { if (cancelled(x)) throw x }
+        }
         try {
             val j = JSONObject(okText(cloudCall("/ai/chat") { post(payload.toRequestBody(JSON_T)) }))
             lastProvider = j.optString("_provider", "cloud")

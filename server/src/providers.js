@@ -135,7 +135,7 @@ async function callProvider(p, opts, cfg) {
     // Groq free tier: on 429 back off 1.5 s and retry once on the small instant model (higher limits).
     if (r.status === 429 && p === 'groq' && !opts._small && !opts.stream && opts.tier !== 'vision') {
       await new Promise(res => setTimeout(res, 1500));
-      return callProvider('groq', { ...opts, _small: true, provider: 'groq', model: cfg.groqSmallModel || 'llama-3.1-8b-instant' }, cfg);
+      return callProvider('groq', { ...opts, _small: true, provider: 'groq', model: cfg.groqSmallModel || 'openai/gpt-oss-20b' }, cfg);
     }
     throw err;
   }

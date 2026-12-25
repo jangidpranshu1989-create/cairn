@@ -853,14 +853,28 @@ fun AiSettings() {
         }
         SectionLabel("AI connection")
         AiConnectionTest()
-        SectionLabel("Your free AI keys (optional)")
+        SectionLabel("Your AI keys: Groq, NVIDIA NIM, Gemini")
         Group {
-            Text("Add one or more free keys. Cairn rotates between them: if one hits its limit (429), the next answers instantly. Keys stay encrypted on this phone.",
+            Text("Paste your free keys below. Cairn uses them in the order you pick; if one is down, rate limited or cuts off mid-answer, the next one takes over instantly and finishes the same answer. Keys stay encrypted on this phone and are never sent to Cairn Cloud.",
                 color = C.faint, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp))
-            KeyField("Groq key", "console.groq.com/keys", Prefs.groqKey.ifEmpty { if (Prefs.aiKeyProvider == "groq") Prefs.aiKey else "" }) { Prefs.groqKey = it; if (Prefs.aiKeyProvider == "groq") Prefs.aiKey = "" }
-            KeyField("Gemini key", "aistudio.google.com/apikey", Prefs.geminiKey.ifEmpty { if (Prefs.aiKeyProvider == "gemini") Prefs.aiKey else "" }) { Prefs.geminiKey = it; if (Prefs.aiKeyProvider == "gemini") Prefs.aiKey = "" }
-            KeyField("OpenRouter key", "openrouter.ai/keys", Prefs.openrouterKey.ifEmpty { if (Prefs.aiKeyProvider == "openrouter") Prefs.aiKey else "" }) { Prefs.openrouterKey = it; if (Prefs.aiKeyProvider == "openrouter") Prefs.aiKey = "" }
-            Spacer(Modifier.height(10.dp))
+            KeyField("Groq API key", "gsk_… · console.groq.com/keys", Prefs.groqKey.ifEmpty { if (Prefs.aiKeyProvider == "groq") Prefs.aiKey else "" }) { Prefs.groqKey = it; if (Prefs.aiKeyProvider == "groq") Prefs.aiKey = "" }
+            KeyField("NVIDIA NIM API key", "nvapi-… · build.nvidia.com", Prefs.nvidiaKey) { Prefs.nvidiaKey = it }
+            KeyField("Gemini API key", "AIza… · aistudio.google.com/apikey", Prefs.geminiKey.ifEmpty { if (Prefs.aiKeyProvider == "gemini") Prefs.aiKey else "" }) { Prefs.geminiKey = it; if (Prefs.aiKeyProvider == "gemini") Prefs.aiKey = "" }
+            KeyField("OpenRouter key (optional)", "openrouter.ai/keys", Prefs.openrouterKey.ifEmpty { if (Prefs.aiKeyProvider == "openrouter") Prefs.aiKey else "" }) { Prefs.openrouterKey = it; if (Prefs.aiKeyProvider == "openrouter") Prefs.aiKey = "" }
+            Spacer(Modifier.height(6.dp)); Divider()
+            var ownFirst by remember { mutableStateOf(Prefs.ownKeysFirst) }
+            Toggle(Ic.Speed, "Use my keys first", if (ownFirst) "Your keys answer first, Cairn Cloud is the backup" else "Cairn Cloud answers first, your keys are the backup", ownFirst) { ownFirst = it; Prefs.ownKeysFirst = it }
+            Divider()
+            Choice("Fallback order", listOf(
+                "groq,nvidia,gemini,openrouter" to "Groq → NVIDIA NIM → Gemini",
+                "nvidia,groq,gemini,openrouter" to "NVIDIA NIM → Groq → Gemini",
+                "gemini,groq,nvidia,openrouter" to "Gemini → Groq → NVIDIA NIM",
+                "groq,gemini,nvidia,openrouter" to "Groq → Gemini → NVIDIA NIM"), Prefs.providerOrder, { Prefs.providerOrder = it }, Ic.Brain)
+            Divider()
+            var nimModel by remember { mutableStateOf(Prefs.nvidiaModel) }
+            OutlinedTextField(nimModel, { nimModel = it.trim(); Prefs.nvidiaModel = nimModel }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(), label = { Text("NVIDIA NIM model (optional)") },
+                placeholder = { Text("e.g. meta/llama-3.3-70b-instruct") }, singleLine = true, colors = fieldColors(), shape = RoundedCornerShape(12.dp))
+            Text("Tap Test AI connection above to check every key.", color = C.faint, fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 12.dp))
         }
         SectionLabel("Read aloud")
         Group {

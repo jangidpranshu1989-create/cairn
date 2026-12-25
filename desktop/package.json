@@ -1,6 +1,6 @@
 {
   "name": "cairn-browser",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",

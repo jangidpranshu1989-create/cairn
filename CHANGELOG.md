@@ -12,6 +12,13 @@ All notable changes to Cairn (browser for desktop and Android, Cairn Chat and Ca
 - Today shows your next calendar event.
 - Kairo now calls the browser just "the browser" and the AI service "Kairo Cloud".
 
+## [4.1.0] — 2026-12-25
+
+- AI now uses your own Groq, NVIDIA NIM and Gemini keys (Settings → AI). If one provider is down, rate-limited or cuts off mid-answer, Cairn switches to the next one instantly and the answer continues from where it stopped. Fallback order is configurable, and failing providers are cooled down so they are skipped quickly.
+- Groq models updated (gpt-oss-120b, qwen3.8-27b, gpt-oss-20b); vision uses qwen3.8-27b.
+- New Developer tools (menu → Developer tools): Console with JS eval, Elements with pick-on-page and live HTML/style editing, Network log with timings and copy as cURL, Storage (local, session, cookies), Sources, Performance, a full Eruda inspector and USB remote debugging.
+- Fixed: signing in with GitHub, Google and other OAuth providers from other apps now returns to the app that asked. Cairn can act as a Custom Tabs browser, popups for sign-in open correctly and app redirects are no longer silently dropped.
+
 ## [4.0.1] — 2026-12-17 (Kairo 1.0.1)
 
 - Kairo no longer closes ("Kairo keeps stopping") when you send the first message in a new chat.

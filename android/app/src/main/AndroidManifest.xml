@@ -30,6 +30,7 @@
         <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="upi" /></intent>
         <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="market" /></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+        <intent><action android:name="android.support.customtabs.action.CustomTabsService" /></intent>
         <intent><action android:name="android.intent.action.SEND" /><data android:mimeType="*/*" /></intent>
         <package android:name="app.cairn.chat" />
     </queries>
@@ -51,6 +52,9 @@
         <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="true" />
         <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
 
+        <service android:name=".service.TabsService" android:exported="true" tools:ignore="ExportedService">
+            <intent-filter><action android:name="android.support.customtabs.action.CustomTabsService" /></intent-filter>
+        </service>
         <activity
             android:name=".ui.BrowserActivity"
             android:exported="true"

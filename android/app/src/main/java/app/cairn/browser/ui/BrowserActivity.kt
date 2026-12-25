@@ -109,6 +109,7 @@ class BrowserActivity : FragmentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         Browser.activity = this
+        runCatching { android.webkit.WebView.setWebContentsDebuggingEnabled(app.cairn.browser.data.Prefs.remoteDebug || app.cairn.browser.BuildConfig.DEBUG) }
         Haptics.view = window.decorView
         webHost = FrameLayout(this)
         bgHost = FrameLayout(this).apply { clipChildren = true; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }
@@ -176,7 +177,15 @@ class BrowserActivity : FragmentActivity() {
             Intent.ACTION_VIEW -> {
                 val u = i.data ?: return
                 if (u.scheme == "cairn" && u.host == "pair") { Ui.pairLink = u; Ui.go("settings/pair"); return }
-                if (u.scheme == "http" || u.scheme == "https") { Browser.newTab(u.toString()); Ui.screen = null }
+                if (u.scheme == "http" || u.scheme == "https") {
+                    // Opened by another app (often a "Sign in with …" flow, sometimes as a Custom Tab): remember it so the
+                    // final redirect back to that app is allowed even without a tap (see AuthFlow).
+                    val fromApp = referrer?.host?.let { it != packageName } ?: true
+                    val t = Browser.newTab(u.toString())
+                    t.external = fromApp || i.hasExtra("android.support.customtabs.extra.SESSION")
+                    if (t.external) app.cairn.browser.browser.AuthFlow.track(t, u)
+                    Ui.screen = null
+                }
             }
             Intent.ACTION_WEB_SEARCH, Intent.ACTION_SEARCH -> i.getStringExtra("query")?.let { Browser.open(it, Browser.newTab()); Ui.screen = null }
             Intent.ACTION_SEND -> i.getStringExtra(Intent.EXTRA_TEXT)?.let { t ->

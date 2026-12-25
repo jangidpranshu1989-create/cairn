@@ -173,6 +173,7 @@ fun App(webHost: FrameLayout, bgHost: FrameLayout) {
         if (Ui.profile) ProfileSheet { Ui.profile = false }
         // Live preview of background agent pages floats above everything except dialogs
         Box(hide.statusBarsPadding().navigationBarsPadding()) { LivePreview(Modifier.align(Alignment.TopEnd).padding(top = 64.dp, end = 12.dp)) }
+        DevToolsPanel()
         if (Ui.menu) MainMenu()
         if (Ui.siteInfo) SiteInfoSheet()
         TranslateSheet()
@@ -829,6 +830,7 @@ fun MainMenu() {
                         CairnSwitch(shieldOn) { shieldOn = it; Browser.setShieldOff(site, !it); close(); Browser.reload(tab) }
                     }
                 }
+                MenuRow(Ic.Code, "Developer tools") { close(); DevTools.open = true }
                 MenuRow(Ic.AddToHomeScreen, "Add to Home screen") { close(); addToHome(ctx, tab) }
                 MenuRow(Ic.FileDownload, "Download page") { close(); Agent.quick("pdf") }
                 MenuRow(Ic.CloudOff, "Save for offline") {
@@ -927,7 +929,7 @@ fun SitePromptDialog(p: SitePrompt) {
     var remember by remember { mutableStateOf(true) }
     fun done(allow: Boolean) { Ui.prompt = null; p.decide(allow, remember) }
     AlertDialog(onDismissRequest = { done(false) }, containerColor = C.surface2, shape = RoundedCornerShape(22.dp),
-        icon = { Icon(when (p.icon) { "camera" -> Ic.Videocam; "mic" -> Ic.Mic; "notifications" -> Ic.Notifications; else -> Ic.LocationOn }, null, tint = C.text) },
+        icon = { Icon(when (p.icon) { "camera" -> Ic.Videocam; "mic" -> Ic.Mic; "notifications" -> Ic.Notifications; "app" -> Ic.OpenInNew; else -> Ic.LocationOn }, null, tint = C.text) },
         title = { Text("${hostOf(p.origin)} wants to ${p.what}", color = C.text, fontSize = 17.sp, textAlign = TextAlign.Center) },
         text = {
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { remember = !remember }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
